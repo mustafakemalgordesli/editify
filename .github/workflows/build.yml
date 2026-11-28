@@ -35,8 +35,9 @@ jobs:
       - name: Test
         run: |
           cargo test --locked
-          # Transcription tests need the 550 MB model, which CI doesn't download.
-          cargo test --locked -- --ignored --skip transcribes_
+          # Tests that need the 550 MB Whisper model or macOS voices skip
+          # themselves when those aren't available.
+          cargo test --locked -- --ignored
 
       - uses: taiki-e/install-action@v2
         with:
