@@ -6,6 +6,8 @@ Set-Location $Root
 
 if (-not (Test-Path "vendor\ffmpeg\windows-x64\ffmpeg.exe")) { throw "Run scripts/fetch-ffmpeg-windows.ps1 first" }
 $Version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+$CfgVersion = (Select-String -Path packaging\windows.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+if ($Version -ne $CfgVersion) { throw "packaging/windows.toml version ($CfgVersion) != Cargo.toml ($Version)" }
 
 cargo packager -c packaging/windows.toml --release -f nsis
 if ($LASTEXITCODE -ne 0) { throw "cargo packager failed" }

@@ -8,6 +8,8 @@ cd "$ROOT"
 [[ -x vendor/ffmpeg/macos-arm64/ffmpeg ]] || { echo "Run scripts/build-ffmpeg-macos.sh first"; exit 1; }
 
 VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+CFG_VERSION="$(grep -m1 '^version' packaging/macos.toml | cut -d'"' -f2)"
+[[ "$VERSION" == "$CFG_VERSION" ]] || { echo "packaging/macos.toml version ($CFG_VERSION) != Cargo.toml ($VERSION)"; exit 1; }
 cargo packager -c packaging/macos.toml --release -f app
 
 APP="dist/macos/Editify.app"
