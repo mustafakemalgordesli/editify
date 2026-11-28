@@ -1,0 +1,123 @@
+use eframe::egui::{self, Align, Color32, Layout, Rect, RichText, Sense, Vec2, pos2, vec2};
+
+use super::ACCENT;
+use crate::app::EditorApp;
+use crate::util::fmt_time;
+
+impl EditorApp {
+    pub(crate) fn top_bar(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::top("top_bar").show(ui, |ui| {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Editify").strong().size(16.0));
+                ui.separator();
+                let enabled = self.ffmpeg_ok;
+                if ui
+                    .add_enabled(enabled, egui::Button::new("+ Klip Ekle"))
+                    .clicked()
+                {
+                    self.open_dialog();
+                }
+                let can_export = enabled && !self.project.clips.is_empty();
+                if ui
+                    .add_enabled(can_export, egui::Button::new("Dışa Aktar"))
+                    .clicked()
+                {
+                    let ctx = ui.ctx().clone();
+                    self.start_export(&ctx);
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if let Some((msg, is_err)) = &self.message {
+                        let color = if *is_err {
+                            ACCENT
+                        } else {
+                            ui.visuals().weak_text_color()
+                        };
+                        ui.label(RichText::new(msg).color(color));
+                    }
+                });
+            });
+            ui.add_space(4.0);
+        });
+    }
+
+    pub(crate) fn preview(&mut self, ui: &mut egui::Ui) {
+        egui::CentralPanel::default().show(ui, |ui| {
+            let transport_h = 34.0;
+            let avail = ui.available_size();
+            let (rect, _) = ui.allocate_exact_size(
+                vec2(avail.x, (avail.y - transport_h).max(80.0)),
+                Sense::hover(),
+            );
+            let painter = ui.painter_at(rect);
+            painter.rect_filled(rect, 4.0, Color32::BLACK);
+
+            match &self.texture {
+                Some(tex) if !self.project.clips.is_empty() => {
+                    let size = tex.size_vec2();
+                    let scale = (rect.width() / size.x).min(rect.height() / size.y);
+                    let img = Rect::from_center_size(rect.center(), size * scale);
+                    painter.image(
+                        tex.id(),
+                        img,
+                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                }
+                _ => {
+                    painter.text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "Video eklemek için \"+ Klip Ekle\"ye tıklayın\nya da dosyaları buraya sürükleyin",
+                        egui::FontId::proportional(15.0),
+                        ui.visuals().weak_text_color(),
+                    );
+                }
+            }
+
+            self.transport(ui);
+        });
+    }
+
+    fn transport(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let has_clips = !self.project.clips.is_empty();
+            let play_label = if self.playing { "⏸" } else { "▶" };
+            if ui
+                .add_enabled(
+                    has_clips,
+                    egui::Button::new(RichText::new(play_label).size(16.0))
+                        .min_size(Vec2::new(36.0, 22.0)),
+                )
+                .on_hover_text("Oynat / Duraklat (Space)")
+                .clicked()
+            {
+                self.toggle_play();
+            }
+            if ui
+                .add_enabled(has_clips, egui::Button::new("⏮"))
+                .on_hover_text("Başa dön (Home)")
+                .clicked()
+            {
+                self.seek(0.0);
+            }
+
+            let dur = self.project.duration();
+            ui.label(
+                RichText::new(format!("{} / {}", fmt_time(self.playhead), fmt_time(dur)))
+                    .monospace(),
+            );
+
+            let mut t = self.playhead;
+            ui.spacing_mut().slider_width = ui.available_width() - 8.0;
+            let resp = ui.add_enabled(
+                has_clips,
+                egui::Slider::new(&mut t, 0.0..=dur.max(0.001)).show_value(false),
+            );
+            if resp.changed() {
+                self.seek(t);
+            }
+        });
+    }
+}

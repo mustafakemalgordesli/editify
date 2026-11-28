@@ -1,0 +1,21 @@
+mod inspector;
+mod preview;
+mod timeline;
+
+use eframe::egui::Color32;
+
+pub const ACCENT: Color32 = Color32::from_rgb(0xE8, 0x5D, 0x4A);
+pub const PANEL_BG: Color32 = Color32::from_rgb(0x1B, 0x1C, 0x20);
+
+/// Muted per-clip colours, picked by clip id so they stay stable across reorders.
+pub fn clip_color(id: u64) -> Color32 {
+    const PALETTE: [Color32; 6] = [
+        Color32::from_rgb(0x3D, 0x6F, 0xA8),
+        Color32::from_rgb(0x4E, 0x8A, 0x6A),
+        Color32::from_rgb(0x8A, 0x5E, 0xA8),
+        Color32::from_rgb(0xA8, 0x7A, 0x3D),
+        Color32::from_rgb(0x3D, 0x8F, 0x95),
+        Color32::from_rgb(0xA0, 0x52, 0x6E),
+    ];
+    PALETTE[(id as usize) % PALETTE.len()]
+}

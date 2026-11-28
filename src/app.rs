@@ -1,0 +1,549 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use crossbeam_channel::{Receiver, Sender, unbounded};
+use eframe::egui::{self, Key, TextureHandle, TextureOptions};
+use rodio::{MixerDeviceSink, Player};
+
+use crate::media::audio::AudioStream;
+use crate::media::decoder::{Frame, Poll, VideoStream};
+use crate::media::enhance::{self, Analysis};
+use crate::media::export::{ExportJob, ExportStatus};
+use crate::media::probe::probe;
+use crate::project::{EnhanceState, Project};
+use crate::util::ffmpeg_available;
+
+pub const VIDEO_EXTS: &[&str] = &[
+    "mp4", "mov", "m4v", "mkv", "webm", "avi", "mts", "m2ts", "flv", "wmv", "3gp",
+];
+
+/// If the shown frame falls this far behind the playhead, the decoder is restarted.
+const MAX_LAG: f64 = 0.6;
+
+/// (clip id, analysed source range, result)
+type AnalysisResult = (u64, (f64, f64), Result<Analysis, String>);
+
+struct ActiveVideo {
+    stream: VideoStream,
+    single: bool,
+    started: Instant,
+}
+
+pub struct EditorApp {
+    pub(crate) project: Project,
+    pub(crate) selected: Option<u64>,
+    pub(crate) playhead: f64,
+    pub(crate) playing: bool,
+    play_anchor: (Instant, f64),
+
+    video: Option<ActiveVideo>,
+    pending: Option<Frame>,
+    pub(crate) texture: Option<TextureHandle>,
+    shown_t: f64,
+    still_needed: bool,
+
+    audio_out: Option<(MixerDeviceSink, Arc<Player>)>,
+    audio: Option<AudioStream>,
+    audio_key: Option<(u64, u64)>,
+
+    pub(crate) export: Option<ExportJob>,
+    pub(crate) message: Option<(String, bool)>,
+    pub(crate) ffmpeg_ok: bool,
+    pub(crate) drag_from: Option<usize>,
+
+    analysis_tx: Sender<AnalysisResult>,
+    analysis_rx: Receiver<AnalysisResult>,
+}
+
+impl EditorApp {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        cc.egui_ctx.set_visuals(egui::Visuals::dark());
+
+        let audio_out = rodio::DeviceSinkBuilder::open_default_sink()
+            .ok()
+            .map(|sink| {
+                let player = Arc::new(Player::connect_new(sink.mixer()));
+                (sink, player)
+            });
+
+        let ffmpeg_ok = ffmpeg_available();
+        let message = (!ffmpeg_ok).then(|| {
+            (
+                "ffmpeg/ffprobe bulunamadı. Kurulum: brew install ffmpeg".to_string(),
+                true,
+            )
+        });
+
+        let (analysis_tx, analysis_rx) = unbounded();
+        Self {
+            project: Project::default(),
+            selected: None,
+            playhead: 0.0,
+            playing: false,
+            play_anchor: (Instant::now(), 0.0),
+            video: None,
+            pending: None,
+            texture: None,
+            shown_t: 0.0,
+            still_needed: true,
+            audio_out,
+            audio: None,
+            audio_key: None,
+            export: None,
+            message,
+            ffmpeg_ok,
+            drag_from: None,
+            analysis_tx,
+            analysis_rx,
+        }
+    }
+
+    // ---------- project actions ----------
+
+    pub(crate) fn info(&mut self, msg: impl Into<String>) {
+        self.message = Some((msg.into(), false));
+    }
+
+    pub(crate) fn error(&mut self, msg: impl Into<String>) {
+        self.message = Some((msg.into(), true));
+    }
+
+    pub(crate) fn open_dialog(&mut self) {
+        if let Some(files) = rfd::FileDialog::new()
+            .add_filter("Video", VIDEO_EXTS)
+            .add_filter("Tüm dosyalar", &["*"])
+            .pick_files()
+        {
+            self.add_files(files);
+        }
+    }
+
+    pub(crate) fn add_files(&mut self, files: Vec<PathBuf>) {
+        let mut added = 0;
+        for path in files {
+            match probe(&path) {
+                Ok(info) => {
+                    self.project.add(path, info);
+                    added += 1;
+                }
+                Err(e) => {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    self.error(format!("{name}: {e}"));
+                }
+            }
+        }
+        if added > 0 {
+            if self.selected.is_none() {
+                self.selected = self.project.clips.first().map(|c| c.id);
+            }
+            self.info(format!("{added} klip eklendi"));
+            self.still_needed = true;
+        }
+    }
+
+    pub(crate) fn selected_index(&self) -> Option<usize> {
+        self.selected.and_then(|id| self.project.index_of(id))
+    }
+
+    pub(crate) fn split_at_playhead(&mut self) {
+        if self.project.split_at(self.playhead) {
+            if let Some((i, _)) = self.project.locate(self.playhead) {
+                self.selected = Some(self.project.clips[i].id);
+            }
+        } else {
+            self.error("Burada bölünemez (klip kenarına çok yakın)");
+        }
+    }
+
+    pub(crate) fn delete_selected(&mut self) {
+        if let Some(i) = self.selected_index() {
+            self.project.remove(i);
+            let n = self.project.clips.len();
+            self.selected = (n > 0).then(|| self.project.clips[i.min(n - 1)].id);
+            self.seek(self.playhead.min(self.project.duration()));
+        }
+    }
+
+    /// Sets the selected clip's in (`is_in`) or out point to the playhead.
+    pub(crate) fn mark(&mut self, is_in: bool) {
+        let Some((i, src)) = self.project.locate(self.playhead) else {
+            return;
+        };
+        let c = &mut self.project.clips[i];
+        let min = crate::project::MIN_LEN;
+        if is_in {
+            if c.out_s - src < min {
+                return;
+            }
+            c.in_s = src;
+        } else {
+            if src - c.in_s < min {
+                return;
+            }
+            c.out_s = src;
+        }
+        self.selected = Some(c.id);
+        self.project.touch();
+        let start = self.project.clip_start(i);
+        let t = if is_in {
+            start
+        } else {
+            start + self.project.clips[i].timeline_len() - 1e-3
+        };
+        self.seek(t);
+    }
+
+    pub(crate) fn start_export(&mut self, ctx: &egui::Context) {
+        if self.project.clips.is_empty() {
+            self.error("Dışa aktarılacak klip yok");
+            return;
+        }
+        if self.project.clips.iter().any(|c| c.enhance_pending()) {
+            self.error("Ses analizi henüz bitmedi; birkaç saniye sonra tekrar deneyin");
+            return;
+        }
+        let Some(out) = rfd::FileDialog::new()
+            .set_file_name("editify_export.mp4")
+            .add_filter("MP4", &["mp4"])
+            .save_file()
+        else {
+            return;
+        };
+        self.pause();
+        match ExportJob::start(&self.project, out, ctx.clone()) {
+            Ok(job) => self.export = Some(job),
+            Err(e) => self.error(format!("Dışa aktarma başlatılamadı: {e}")),
+        }
+    }
+
+    // ---------- transport ----------
+
+    pub(crate) fn seek(&mut self, t: f64) {
+        self.playhead = t.clamp(0.0, self.project.duration());
+        if self.playing {
+            self.play_anchor = (Instant::now(), self.playhead);
+            self.video = None;
+            self.pending = None;
+            self.audio_key = None;
+        } else {
+            self.still_needed = true;
+        }
+    }
+
+    pub(crate) fn toggle_play(&mut self) {
+        if self.playing {
+            self.pause();
+        } else if !self.project.clips.is_empty() {
+            if self.playhead >= self.project.duration() - 0.01 {
+                self.playhead = 0.0;
+            }
+            self.playing = true;
+            self.play_anchor = (Instant::now(), self.playhead);
+            self.video = None;
+            self.pending = None;
+            self.audio_key = None;
+        }
+    }
+
+    pub(crate) fn pause(&mut self) {
+        self.playing = false;
+        self.stop_audio();
+        self.video = None;
+        self.pending = None;
+    }
+
+    fn stop_audio(&mut self) {
+        self.audio = None;
+        self.audio_key = None;
+        if let Some((_, p)) = &self.audio_out {
+            p.clear();
+        }
+    }
+
+    fn show_frame(&mut self, ctx: &egui::Context, f: Frame) {
+        self.shown_t = f.t;
+        match &mut self.texture {
+            Some(t) => t.set(f.image, TextureOptions::LINEAR),
+            None => {
+                self.texture = Some(ctx.load_texture("preview", f.image, TextureOptions::LINEAR))
+            }
+        }
+    }
+
+    /// Advances the playhead and keeps decoder/audio streams in sync with it.
+    fn tick(&mut self, ctx: &egui::Context) {
+        let dur = self.project.duration();
+        if self.playing {
+            self.playhead = self.play_anchor.1 + self.play_anchor.0.elapsed().as_secs_f64();
+            if self.playhead >= dur {
+                self.playhead = dur;
+                self.pause();
+            }
+            ctx.request_repaint();
+        }
+        self.playhead = self.playhead.clamp(0.0, dur);
+
+        let Some((idx, src)) = self.project.locate(self.playhead.min(dur - 1e-3)) else {
+            self.video = None;
+            self.pending = None;
+            self.stop_audio();
+            if self.project.clips.is_empty() {
+                self.texture = None;
+            }
+            return;
+        };
+        let (clip_id, fps) = {
+            let c = &self.project.clips[idx];
+            (c.id, c.info.fps.min(30.0))
+        };
+        let rev = self.project.revision;
+        let stale = self
+            .video
+            .as_ref()
+            .is_none_or(|v| v.stream.clip_id != clip_id || v.stream.revision != rev);
+
+        if self.playing {
+            let lagging = self.video.as_ref().is_some_and(|v| {
+                v.started.elapsed().as_secs_f64() > MAX_LAG
+                    && self.playhead - self.shown_t > MAX_LAG
+            });
+            if stale || lagging || self.video.as_ref().is_some_and(|v| v.single) {
+                self.start_video(ctx, idx, src, false);
+            }
+            loop {
+                let next = match self.pending.take() {
+                    Some(f) => Poll::Frame(f),
+                    None => match &self.video {
+                        Some(v) => v.stream.poll(),
+                        None => Poll::Empty,
+                    },
+                };
+                match next {
+                    Poll::Frame(f) if f.t <= self.playhead + 0.5 / fps => self.show_frame(ctx, f),
+                    Poll::Frame(f) => {
+                        self.pending = Some(f);
+                        break;
+                    }
+                    Poll::Empty | Poll::Finished => break,
+                }
+            }
+
+            if self.audio_key != Some((clip_id, rev)) {
+                self.restart_audio(idx, src);
+            }
+        } else {
+            if self.still_needed || stale {
+                self.still_needed = false;
+                self.start_video(ctx, idx, src, true);
+            }
+            if let Some(v) = &self.video
+                && let Poll::Frame(f) = v.stream.poll()
+            {
+                self.show_frame(ctx, f);
+            }
+        }
+    }
+
+    fn start_video(&mut self, ctx: &egui::Context, idx: usize, src: f64, single: bool) {
+        self.pending = None;
+        let clip = &self.project.clips[idx];
+        let start = self.project.clip_start(idx);
+        match VideoStream::start(clip, start, src, self.project.revision, single, ctx.clone()) {
+            Ok(stream) => {
+                self.video = Some(ActiveVideo {
+                    stream,
+                    single,
+                    started: Instant::now(),
+                })
+            }
+            Err(e) => {
+                self.video = None;
+                self.error(format!("Önizleme hatası: {e}"));
+            }
+        }
+    }
+
+    fn restart_audio(&mut self, idx: usize, src: f64) {
+        self.stop_audio();
+        let clip = &self.project.clips[idx];
+        self.audio_key = Some((clip.id, self.project.revision));
+        let Some((_, player)) = &self.audio_out else {
+            return;
+        };
+        player.play();
+        if clip.plays_audio() {
+            match AudioStream::start(clip, src, player.clone()) {
+                Ok(a) => self.audio = Some(a),
+                Err(e) => self.message = Some((format!("Ses hatası: {e}"), true)),
+            }
+        }
+    }
+
+    // ---------- audio enhancement ----------
+
+    /// Collects finished analyses and starts new ones for clips that need them.
+    fn update_enhance(&mut self, ctx: &egui::Context) {
+        let mut changed = false;
+        while let Ok((id, range, result)) = self.analysis_rx.try_recv() {
+            let Some(i) = self.project.index_of(id) else {
+                continue;
+            };
+            let c = &mut self.project.clips[i];
+            c.enhance_state = match result {
+                Ok(analysis) => EnhanceState::Ready { range, analysis },
+                Err(error) => EnhanceState::Failed { range, error },
+            };
+            // Only matters for playback/export if it applies to the current trim.
+            changed |= c.enhance_ready().is_some();
+        }
+        if changed {
+            self.project.touch();
+        }
+
+        for c in self.project.clips.iter_mut().filter(|c| c.needs_analysis()) {
+            let range = c.range();
+            c.enhance_state = EnhanceState::Analyzing { range };
+            let (id, path, tx, ctx) = (c.id, c.path.clone(), self.analysis_tx.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let r = enhance::analyze(&path, Some((range.0, range.1 - range.0)))
+                    .map_err(|e| e.to_string());
+                let _ = tx.send((id, range, r));
+                ctx.request_repaint();
+            });
+        }
+    }
+
+    // ---------- input ----------
+
+    fn handle_input(&mut self, ctx: &egui::Context) {
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| p.is_file())
+                .collect()
+        });
+        if !dropped.is_empty() {
+            self.add_files(dropped);
+        }
+
+        if ctx.egui_wants_keyboard_input() || self.export.is_some() {
+            return;
+        }
+        let (space, s, del, key_i, key_o, left, right, shift, home) = ctx.input(|i| {
+            (
+                i.key_pressed(Key::Space),
+                i.key_pressed(Key::S),
+                i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
+                i.key_pressed(Key::I),
+                i.key_pressed(Key::O),
+                i.key_pressed(Key::ArrowLeft),
+                i.key_pressed(Key::ArrowRight),
+                i.modifiers.shift,
+                i.key_pressed(Key::Home),
+            )
+        });
+        if space {
+            self.toggle_play();
+        }
+        if s {
+            self.split_at_playhead();
+        }
+        if del {
+            self.delete_selected();
+        }
+        if key_i {
+            self.mark(true);
+        }
+        if key_o {
+            self.mark(false);
+        }
+        if home {
+            self.seek(0.0);
+        }
+        let step = if shift { 1.0 } else { 1.0 / 30.0 };
+        if left {
+            self.seek(self.playhead - step);
+        }
+        if right {
+            self.seek(self.playhead + step);
+        }
+    }
+
+    fn export_modal(&mut self, ctx: &egui::Context) {
+        let Some(job) = &self.export else { return };
+        let status = job.status();
+        let mut close = false;
+        let mut cancel = false;
+        egui::Modal::new(egui::Id::unique("export_modal")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            match &status {
+                ExportStatus::Running(p) => {
+                    ui.heading("Dışa aktarılıyor…");
+                    ui.add_space(8.0);
+                    ui.add(egui::ProgressBar::new(*p).show_percentage());
+                    ui.add_space(8.0);
+                    if ui.button("İptal").clicked() {
+                        cancel = true;
+                    }
+                }
+                ExportStatus::Done(path) => {
+                    ui.heading("Tamamlandı");
+                    ui.label(path.display().to_string());
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Finder'da göster").clicked() {
+                            let _ = std::process::Command::new("open")
+                                .arg("-R")
+                                .arg(path)
+                                .spawn();
+                        }
+                        if ui.button("Kapat").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                ExportStatus::Failed(e) => {
+                    ui.heading("Dışa aktarma başarısız");
+                    egui::ScrollArea::vertical()
+                        .max_height(200.0)
+                        .show(ui, |ui| {
+                            ui.monospace(e);
+                        });
+                    if ui.button("Kapat").clicked() {
+                        close = true;
+                    }
+                }
+                ExportStatus::Cancelled => close = true,
+            }
+        });
+        if cancel {
+            job.cancel();
+            close = true;
+            self.info("Dışa aktarma iptal edildi");
+        }
+        if close {
+            self.export = None;
+        }
+    }
+}
+
+impl eframe::App for EditorApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.handle_input(&ctx);
+        self.update_enhance(&ctx);
+        self.tick(&ctx);
+
+        self.top_bar(ui);
+        self.inspector(ui);
+        self.timeline(ui);
+        self.preview(ui);
+        self.export_modal(&ctx);
+    }
+}

@@ -1,0 +1,467 @@
+//! Rendering the timeline to a single MP4 with one ffmpeg `filter_complex`.
+
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+
+use anyhow::{Context, Result, bail};
+
+use super::{ChildHandle, kill};
+use crate::project::Project;
+use crate::util::{num, tool};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ExportStatus {
+    Running(f32),
+    Done(PathBuf),
+    Failed(String),
+    Cancelled,
+}
+
+/// ffmpeg's `atempo` accepts 0.5–2.0 per instance, so larger changes are chained.
+pub fn atempo_chain(speed: f64) -> Vec<String> {
+    let mut s = speed.clamp(0.01, 100.0);
+    let mut out = Vec::new();
+    while s > 2.0 {
+        out.push("atempo=2".to_string());
+        s /= 2.0;
+    }
+    while s < 0.5 {
+        out.push("atempo=0.5".to_string());
+        s /= 0.5;
+    }
+    if (s - 1.0).abs() > 1e-6 || out.is_empty() {
+        out.push(format!("atempo={}", num(s)));
+    }
+    out
+}
+
+/// Output size and frame rate: taken from the first clip (after rotation).
+pub fn output_format(project: &Project) -> (u32, u32, f64) {
+    let Some(c) = project.clips.first() else {
+        return (1280, 720, 30.0);
+    };
+    let (w, h) = c.display_size();
+    let even = |v: u32| (v / 2 * 2).max(2);
+    (even(w), even(h), c.info.fps.clamp(1.0, 120.0))
+}
+
+pub fn build_filter_graph(project: &Project) -> String {
+    let (w, h, fps) = output_format(project);
+    let mut g = String::new();
+    let mut concat = String::new();
+    for (i, c) in project.clips.iter().enumerate() {
+        let len = num(c.timeline_len());
+
+        g.push_str(&format!("[{i}:v]setpts=(PTS-STARTPTS)/{}", num(c.speed)));
+        if let Some(r) = c.rotation.filter() {
+            g.push(',');
+            g.push_str(r);
+        }
+        g.push_str(&format!(
+            ",scale={w}:{h}:force_original_aspect_ratio=decrease,\
+             pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={},format=yuv420p,\
+             trim=duration={len}[v{i}];",
+            num(fps)
+        ));
+
+        if c.plays_audio() {
+            g.push_str(&format!("[{i}:a]asetpts=PTS-STARTPTS"));
+            for f in c.audio_filters() {
+                g.push(',');
+                g.push_str(&f);
+            }
+            g.push_str(",aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo");
+        } else {
+            g.push_str("anullsrc=r=48000:cl=stereo");
+        }
+        // Pad/cut so audio always matches the video length of the segment.
+        g.push_str(&format!(
+            ",apad,atrim=duration={len},asetpts=PTS-STARTPTS[a{i}];"
+        ));
+        concat.push_str(&format!("[v{i}][a{i}]"));
+    }
+    g.push_str(&format!(
+        "{concat}concat=n={}:v=1:a=1[outv][outa]",
+        project.clips.len()
+    ));
+    g
+}
+
+pub fn build_args(project: &Project, out: &Path) -> Vec<String> {
+    let mut a: Vec<String> = [
+        "-y",
+        "-hide_banner",
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-nostats",
+    ]
+    .map(String::from)
+    .to_vec();
+    a.extend(["-progress".into(), "pipe:1".into()]);
+    for c in &project.clips {
+        a.extend([
+            "-ss".into(),
+            num(c.in_s),
+            "-t".into(),
+            num(c.source_len()),
+            "-i".into(),
+            c.path.to_string_lossy().into_owned(),
+        ]);
+    }
+    a.extend(["-filter_complex".into(), build_filter_graph(project)]);
+    a.extend(
+        [
+            "-map",
+            "[outv]",
+            "-map",
+            "[outa]",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "medium",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+        ]
+        .map(String::from),
+    );
+    a.push(out.to_string_lossy().into_owned());
+    a
+}
+
+pub struct ExportJob {
+    pub status: Arc<Mutex<ExportStatus>>,
+    child: ChildHandle,
+}
+
+impl ExportJob {
+    pub fn start(project: &Project, out: PathBuf, ctx: eframe::egui::Context) -> Result<Self> {
+        if project.clips.is_empty() {
+            bail!("Timeline boş");
+        }
+        let total = project.duration().max(0.001);
+        let mut child = std::process::Command::new(tool("ffmpeg"))
+            .args(build_args(project, &out))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .context("ffmpeg başlatılamadı")?;
+        let stdout = child.stdout.take().context("ffmpeg çıktısı yok")?;
+        let mut stderr = child.stderr.take().context("ffmpeg hata çıktısı yok")?;
+        let child: ChildHandle = Arc::new(Mutex::new(Some(child)));
+        let status = Arc::new(Mutex::new(ExportStatus::Running(0.0)));
+
+        let err_text = Arc::new(Mutex::new(String::new()));
+        let err_t = err_text.clone();
+        std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = stderr.read_to_string(&mut s);
+            *err_t.lock().unwrap() = s;
+        });
+
+        let (status_t, child_t) = (status.clone(), child.clone());
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                // `out_time_ms` is actually microseconds, same as `out_time_us`.
+                if let Some(v) = line
+                    .strip_prefix("out_time_us=")
+                    .or(line.strip_prefix("out_time_ms="))
+                    && let Ok(us) = v.trim().parse::<f64>()
+                {
+                    let p = (us / 1e6 / total).clamp(0.0, 1.0) as f32;
+                    let mut s = status_t.lock().unwrap();
+                    if matches!(*s, ExportStatus::Running(_)) {
+                        *s = ExportStatus::Running(p);
+                    }
+                    ctx.request_repaint();
+                }
+            }
+            // stdout closed: ffmpeg is exiting. Take it out so waiting doesn't hold the lock.
+            let taken = child_t.lock().unwrap().take();
+            let exit = taken.map(|mut c| c.wait());
+            let mut s = status_t.lock().unwrap();
+            if *s != ExportStatus::Cancelled {
+                *s = match exit {
+                    Some(Ok(code)) if code.success() => ExportStatus::Done(out),
+                    _ => {
+                        // Give the stderr reader a moment to finish.
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                        let e = err_text.lock().unwrap().trim().to_string();
+                        ExportStatus::Failed(if e.is_empty() {
+                            "ffmpeg başarısız oldu".into()
+                        } else {
+                            e
+                        })
+                    }
+                };
+            }
+            ctx.request_repaint();
+        });
+
+        Ok(Self { status, child })
+    }
+
+    pub fn status(&self) -> ExportStatus {
+        self.status.lock().unwrap().clone()
+    }
+
+    pub fn cancel(&self) {
+        *self.status.lock().unwrap() = ExportStatus::Cancelled;
+        kill(&self.child);
+    }
+}
+
+impl Drop for ExportJob {
+    fn drop(&mut self) {
+        if matches!(self.status(), ExportStatus::Running(_)) {
+            self.cancel();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::probe::MediaInfo;
+    use crate::project::Rotation;
+
+    fn info(w: u32, h: u32, audio: bool) -> MediaInfo {
+        MediaInfo {
+            duration: 10.0,
+            width: w,
+            height: h,
+            fps: 30.0,
+            has_audio: audio,
+        }
+    }
+
+    #[test]
+    fn atempo_chains_outside_range() {
+        assert_eq!(atempo_chain(1.0), vec!["atempo=1"]);
+        assert_eq!(atempo_chain(1.5), vec!["atempo=1.5"]);
+        assert_eq!(atempo_chain(4.0), vec!["atempo=2", "atempo=2"]);
+        assert_eq!(atempo_chain(0.25), vec!["atempo=0.5", "atempo=0.5"]);
+        assert_eq!(atempo_chain(3.0), vec!["atempo=2", "atempo=1.5"]);
+    }
+
+    #[test]
+    fn filter_graph_covers_every_clip() {
+        let mut p = Project::default();
+        p.add("a.mp4".into(), info(1280, 720, true));
+        p.add("b.mp4".into(), info(640, 480, false));
+        p.clips[0].speed = 2.0;
+        p.clips[0].in_s = 2.0;
+        p.clips[1].muted = true;
+        p.clips[1].rotation = Rotation::R90;
+
+        let g = build_filter_graph(&p);
+        assert!(g.contains("[0:v]setpts=(PTS-STARTPTS)/2,scale=1280:720"));
+        assert!(g.contains("[0:a]asetpts=PTS-STARTPTS,atempo=2,"));
+        assert!(g.contains("trim=duration=4[v0]"));
+        assert!(g.contains("[1:v]setpts=(PTS-STARTPTS)/1,transpose=1,scale=1280:720"));
+        assert!(g.contains(
+            "anullsrc=r=48000:cl=stereo,apad,atrim=duration=10,asetpts=PTS-STARTPTS[a1]"
+        ));
+        assert!(!g.contains("[1:a]"));
+        assert!(g.ends_with("[v0][a0][v1][a1]concat=n=2:v=1:a=1[outv][outa]"));
+    }
+
+    #[test]
+    fn output_format_follows_first_clip_rotation() {
+        let mut p = Project::default();
+        p.add("a.mp4".into(), info(1921, 1080, true));
+        p.clips[0].rotation = Rotation::R270;
+        assert_eq!(output_format(&p), (1080, 1920, 30.0));
+    }
+
+    #[test]
+    fn args_seek_each_input() {
+        let mut p = Project::default();
+        p.add("a.mp4".into(), info(1280, 720, true));
+        p.clips[0].in_s = 1.5;
+        p.clips[0].out_s = 4.0;
+        let a = build_args(&p, Path::new("out.mp4"));
+        let i = a.iter().position(|x| x == "-ss").unwrap();
+        assert_eq!(&a[i..i + 6], ["-ss", "1.5", "-t", "2.5", "-i", "a.mp4"]);
+        assert_eq!(a.last().unwrap(), "out.mp4");
+    }
+
+    /// Renders real files with ffmpeg: `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn end_to_end_export() {
+        use crate::media::probe::probe;
+        use std::process::Command;
+
+        let dir = std::env::temp_dir().join("editify_e2e");
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.mp4");
+        let b = dir.join("b.mp4");
+        let ff = |args: &[&str]| {
+            assert!(
+                Command::new(tool("ffmpeg"))
+                    .args(args)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        ff(&[
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=10:size=1280x720:rate=30",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=10",
+            "-shortest",
+            "-pix_fmt",
+            "yuv420p",
+            a.to_str().unwrap(),
+        ]);
+        ff(&[
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=duration=6:size=640x480:rate=25",
+            "-pix_fmt",
+            "yuv420p",
+            b.to_str().unwrap(),
+        ]);
+
+        let mut p = Project::default();
+        p.add(a.clone(), probe(&a).unwrap());
+        p.add(b.clone(), probe(&b).unwrap());
+        // a: trimmed 2..8 at 2x -> 3s; split into two pieces. b: muted + rotated -> 6s.
+        p.clips[0].in_s = 2.0;
+        p.clips[0].out_s = 8.0;
+        p.clips[0].speed = 2.0;
+        assert!(p.split_at(1.0));
+        p.clips[2].rotation = Rotation::R90;
+        p.clips[2].muted = true;
+        p.move_clip(2, 0);
+        assert!((p.duration() - 9.0).abs() < 1e-6);
+
+        let out = dir.join("out.mp4");
+        let ok = Command::new(tool("ffmpeg"))
+            .args(build_args(&p, &out))
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(ok.success());
+
+        // First clip is b rotated 90° -> 480x640 output.
+        let info = probe(&out).unwrap();
+        assert_eq!((info.width, info.height), (480, 640));
+        assert!(info.has_audio);
+        assert!(
+            (info.duration - 9.0).abs() < 0.2,
+            "duration {}",
+            info.duration
+        );
+    }
+
+    /// Export with the enhancement chain on: output must land on -14 LUFS.
+    #[test]
+    #[ignore]
+    fn end_to_end_enhanced_export() {
+        use crate::media::enhance::{TARGET_I, analyze};
+        use crate::media::probe::probe;
+        use crate::project::EnhanceState;
+        use std::process::Command;
+
+        let dir = std::env::temp_dir().join("editify_e2e");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("quiet_noisy.mp4");
+        let ok = Command::new(tool("ffmpeg"))
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=8:size=320x240:rate=25",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=300:duration=8,volume='0.15*lt(mod(t,2),1.2)':eval=frame",
+                "-f",
+                "lavfi",
+                "-i",
+                "anoisesrc=a=0.004:c=pink:d=8",
+                "-filter_complex",
+                "[1][2]amix=inputs=2:normalize=0[a]",
+                "-map",
+                "0:v",
+                "-map",
+                "[a]",
+                "-shortest",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&src)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+
+        let mut p = Project::default();
+        p.add(src.clone(), probe(&src).unwrap());
+        p.clips[0].in_s = 1.0;
+        p.clips[0].out_s = 7.0;
+        p.clips[0].enhance = true;
+        assert!(p.clips[0].needs_analysis());
+        let range = p.clips[0].range();
+        let analysis = analyze(&src, Some((range.0, range.1 - range.0))).unwrap();
+        p.clips[0].enhance_state = EnhanceState::Ready { range, analysis };
+        assert!(p.clips[0].enhance_ready().is_some());
+        assert!(build_filter_graph(&p).contains("loudnorm="));
+
+        let out = dir.join("enhanced_out.mp4");
+        let ok = Command::new(tool("ffmpeg"))
+            .args(build_args(&p, &out))
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(ok.success());
+
+        let log = Command::new(tool("ffmpeg"))
+            .args(["-hide_banner", "-nostdin", "-i"])
+            .arg(&out)
+            .args([
+                "-vn",
+                "-af",
+                "loudnorm=print_format=json",
+                "-f",
+                "null",
+                "-",
+            ])
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&log.stderr);
+        let i: f64 = log
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("\"input_i\" : \""))
+            .and_then(|v| v.trim_end_matches(['"', ',']).parse().ok())
+            .expect("loudness measured");
+        assert!((i - TARGET_I).abs() < 1.0, "output loudness {i}");
+    }
+}

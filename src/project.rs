@@ -1,0 +1,339 @@
+use std::path::PathBuf;
+
+use crate::media::enhance::Analysis;
+use crate::media::export::atempo_chain;
+use crate::media::probe::MediaInfo;
+
+/// Shortest clip segment a split or trim may leave behind, in source seconds.
+pub const MIN_LEN: f64 = 0.1;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Rotation {
+    #[default]
+    R0,
+    R90,
+    R180,
+    R270,
+}
+
+impl Rotation {
+    pub fn next(self) -> Self {
+        match self {
+            Self::R0 => Self::R90,
+            Self::R90 => Self::R180,
+            Self::R180 => Self::R270,
+            Self::R270 => Self::R0,
+        }
+    }
+
+    pub fn degrees(self) -> u32 {
+        match self {
+            Self::R0 => 0,
+            Self::R90 => 90,
+            Self::R180 => 180,
+            Self::R270 => 270,
+        }
+    }
+
+    /// Clockwise rotation as an ffmpeg filter.
+    pub fn filter(self) -> Option<&'static str> {
+        match self {
+            Self::R0 => None,
+            Self::R90 => Some("transpose=1"),
+            Self::R180 => Some("hflip,vflip"),
+            Self::R270 => Some("transpose=2"),
+        }
+    }
+
+    pub fn swaps_dims(self) -> bool {
+        matches!(self, Self::R90 | Self::R270)
+    }
+}
+
+/// Automatic audio enhancement state. The source range the analysis was made
+/// for is kept, so trimming a clip triggers a fresh analysis.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum EnhanceState {
+    #[default]
+    Idle,
+    Analyzing {
+        range: (f64, f64),
+    },
+    Ready {
+        range: (f64, f64),
+        analysis: Analysis,
+    },
+    Failed {
+        range: (f64, f64),
+        error: String,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct Clip {
+    pub id: u64,
+    pub path: PathBuf,
+    pub info: MediaInfo,
+    /// Source in/out points in seconds.
+    pub in_s: f64,
+    pub out_s: f64,
+    pub speed: f64,
+    pub muted: bool,
+    pub rotation: Rotation,
+    /// Whether the automatic speech enhancement chain is on.
+    pub enhance: bool,
+    pub enhance_state: EnhanceState,
+}
+
+impl Clip {
+    pub fn name(&self) -> String {
+        self.path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "klip".into())
+    }
+
+    pub fn source_len(&self) -> f64 {
+        (self.out_s - self.in_s).max(0.0)
+    }
+
+    pub fn timeline_len(&self) -> f64 {
+        self.source_len() / self.speed
+    }
+
+    /// Displayed size after the clip's rotation.
+    pub fn display_size(&self) -> (u32, u32) {
+        let (w, h) = (self.info.width, self.info.height);
+        if self.rotation.swaps_dims() {
+            (h, w)
+        } else {
+            (w, h)
+        }
+    }
+
+    /// Whether this clip contributes audio.
+    pub fn plays_audio(&self) -> bool {
+        self.info.has_audio && !self.muted
+    }
+
+    pub fn range(&self) -> (f64, f64) {
+        (self.in_s, self.out_s)
+    }
+
+    /// The analysis to apply, if enhancement is on and up to date for the current trim.
+    pub fn enhance_ready(&self) -> Option<&Analysis> {
+        match &self.enhance_state {
+            EnhanceState::Ready { range, analysis } if self.enhance && *range == self.range() => {
+                Some(analysis)
+            }
+            _ => None,
+        }
+    }
+
+    /// Enhancement is on but the analysis for the current trim is missing.
+    pub fn enhance_pending(&self) -> bool {
+        self.enhance && self.plays_audio() && self.enhance_ready().is_none()
+    }
+
+    /// True when a new analysis should be started (none running, none for this range).
+    pub fn needs_analysis(&self) -> bool {
+        if !self.enhance || !self.plays_audio() {
+            return false;
+        }
+        match &self.enhance_state {
+            EnhanceState::Idle => true,
+            EnhanceState::Analyzing { .. } => false,
+            EnhanceState::Ready { range, .. } | EnhanceState::Failed { range, .. } => {
+                *range != self.range()
+            }
+        }
+    }
+
+    /// Audio filters for this clip after trimming: enhancement, then speed.
+    pub fn audio_filters(&self) -> Vec<String> {
+        let mut f = Vec::new();
+        if let Some(a) = self.enhance_ready() {
+            f.push(crate::media::enhance::filter_chain(a));
+        }
+        if (self.speed - 1.0).abs() > 1e-6 {
+            f.extend(atempo_chain(self.speed));
+        }
+        f
+    }
+}
+
+#[derive(Default)]
+pub struct Project {
+    pub clips: Vec<Clip>,
+    next_id: u64,
+    /// Bumped on every edit, so cached preview streams know to restart.
+    pub revision: u64,
+}
+
+impl Project {
+    pub fn add(&mut self, path: PathBuf, info: MediaInfo) {
+        self.next_id += 1;
+        let out_s = info.duration;
+        self.clips.push(Clip {
+            id: self.next_id,
+            path,
+            info,
+            in_s: 0.0,
+            out_s,
+            speed: 1.0,
+            muted: false,
+            rotation: Rotation::R0,
+            enhance: false,
+            enhance_state: EnhanceState::Idle,
+        });
+        self.touch();
+    }
+
+    pub fn touch(&mut self) {
+        self.revision += 1;
+    }
+
+    pub fn duration(&self) -> f64 {
+        self.clips.iter().map(Clip::timeline_len).sum()
+    }
+
+    pub fn index_of(&self, id: u64) -> Option<usize> {
+        self.clips.iter().position(|c| c.id == id)
+    }
+
+    /// Timeline time at which clip `idx` starts.
+    pub fn clip_start(&self, idx: usize) -> f64 {
+        self.clips[..idx].iter().map(Clip::timeline_len).sum()
+    }
+
+    /// Maps a timeline time to `(clip index, source time)`.
+    pub fn locate(&self, t: f64) -> Option<(usize, f64)> {
+        if t < 0.0 {
+            return None;
+        }
+        let mut start = 0.0;
+        for (i, c) in self.clips.iter().enumerate() {
+            let len = c.timeline_len();
+            if t < start + len {
+                return Some((i, c.in_s + (t - start) * c.speed));
+            }
+            start += len;
+        }
+        None
+    }
+
+    /// Splits the clip under `t` in two. Returns false if `t` is too close to an edge.
+    pub fn split_at(&mut self, t: f64) -> bool {
+        let Some((i, src)) = self.locate(t) else {
+            return false;
+        };
+        let c = &self.clips[i];
+        if src - c.in_s < MIN_LEN || c.out_s - src < MIN_LEN {
+            return false;
+        }
+        self.next_id += 1;
+        let mut second = c.clone();
+        second.id = self.next_id;
+        second.in_s = src;
+        self.clips[i].out_s = src;
+        self.clips.insert(i + 1, second);
+        self.touch();
+        true
+    }
+
+    pub fn move_clip(&mut self, from: usize, to: usize) {
+        if from >= self.clips.len() {
+            return;
+        }
+        let to = to.min(self.clips.len() - 1);
+        if from != to {
+            let c = self.clips.remove(from);
+            self.clips.insert(to, c);
+            self.touch();
+        }
+    }
+
+    pub fn remove(&mut self, idx: usize) {
+        if idx < self.clips.len() {
+            self.clips.remove(idx);
+            self.touch();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info(d: f64) -> MediaInfo {
+        MediaInfo {
+            duration: d,
+            width: 1280,
+            height: 720,
+            fps: 30.0,
+            has_audio: true,
+        }
+    }
+
+    fn project() -> Project {
+        let mut p = Project::default();
+        p.add("a.mp4".into(), info(10.0));
+        p.add("b.mp4".into(), info(4.0));
+        p
+    }
+
+    #[test]
+    fn timeline_len_respects_trim_and_speed() {
+        let mut p = project();
+        p.clips[0].in_s = 2.0;
+        p.clips[0].out_s = 8.0;
+        p.clips[0].speed = 2.0;
+        assert_eq!(p.clips[0].timeline_len(), 3.0);
+        assert_eq!(p.duration(), 7.0);
+    }
+
+    #[test]
+    fn locate_maps_into_source_time() {
+        let mut p = project();
+        p.clips[0].in_s = 2.0;
+        p.clips[0].out_s = 8.0;
+        p.clips[0].speed = 2.0;
+        assert_eq!(p.locate(0.0), Some((0, 2.0)));
+        assert_eq!(p.locate(1.5), Some((0, 5.0)));
+        assert_eq!(p.locate(3.0), Some((1, 0.0)));
+        assert_eq!(p.locate(4.0), Some((1, 1.0)));
+        assert_eq!(p.locate(7.0), None);
+        assert_eq!(p.clip_start(1), 3.0);
+    }
+
+    #[test]
+    fn split_creates_two_adjacent_clips() {
+        let mut p = project();
+        assert!(p.split_at(4.0));
+        assert_eq!(p.clips.len(), 3);
+        assert_eq!((p.clips[0].in_s, p.clips[0].out_s), (0.0, 4.0));
+        assert_eq!((p.clips[1].in_s, p.clips[1].out_s), (4.0, 10.0));
+        assert_ne!(p.clips[0].id, p.clips[1].id);
+        assert_eq!(p.duration(), 14.0);
+        // Too close to a boundary.
+        assert!(!p.split_at(4.01));
+    }
+
+    #[test]
+    fn move_and_remove() {
+        let mut p = project();
+        let b = p.clips[1].id;
+        p.move_clip(1, 0);
+        assert_eq!(p.clips[0].id, b);
+        p.remove(0);
+        assert_eq!(p.clips.len(), 1);
+        assert_eq!(p.duration(), 10.0);
+    }
+
+    #[test]
+    fn rotation_swaps_display_size() {
+        let mut p = project();
+        p.clips[0].rotation = Rotation::R90;
+        assert_eq!(p.clips[0].display_size(), (720, 1280));
+    }
+}

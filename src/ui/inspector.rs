@@ -1,0 +1,236 @@
+use eframe::egui::{self, RichText};
+
+use super::PANEL_BG;
+use crate::app::EditorApp;
+use crate::project::{EnhanceState, MIN_LEN};
+use crate::util::fmt_time;
+
+impl EditorApp {
+    pub(crate) fn inspector(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::right("inspector")
+            .resizable(false)
+            .exact_size(270.0)
+            .frame(egui::Frame::new().fill(PANEL_BG).inner_margin(12.0))
+            .show(ui, |ui| {
+                let Some(idx) = self.selected_index() else {
+                    ui.label(RichText::new("Klip seçilmedi").color(ui.visuals().weak_text_color()));
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("Düzenlemek için timeline'dan bir klibe tıklayın.")
+                            .small()
+                            .color(ui.visuals().weak_text_color()),
+                    );
+                    return;
+                };
+                self.clip_inspector(ui, idx);
+            });
+    }
+
+    fn clip_inspector(&mut self, ui: &mut egui::Ui, idx: usize) {
+        let under_playhead = self
+            .project
+            .locate(self.playhead)
+            .filter(|(i, _)| *i == idx)
+            .map(|(_, s)| s);
+        let n = self.project.clips.len();
+        let mut changed = false;
+        let mut action: Option<&str> = None;
+
+        {
+            let c = &mut self.project.clips[idx];
+            ui.label(RichText::new(c.name()).strong().size(14.0));
+            ui.label(
+                RichText::new(format!(
+                    "{}×{} · {:.2} fps · {}{}",
+                    c.info.width,
+                    c.info.height,
+                    c.info.fps,
+                    fmt_time(c.info.duration),
+                    if c.info.has_audio {
+                        ""
+                    } else {
+                        " · sessiz kaynak"
+                    }
+                ))
+                .small()
+                .color(ui.visuals().weak_text_color()),
+            );
+            ui.separator();
+
+            ui.label(RichText::new("Kırp").strong());
+            egui::Grid::new("trim")
+                .num_columns(3)
+                .spacing([8.0, 6.0])
+                .show(ui, |ui| {
+                    ui.label("Giriş");
+                    let max_in = (c.out_s - MIN_LEN).max(0.0);
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut c.in_s)
+                                .range(0.0..=max_in)
+                                .speed(0.05)
+                                .max_decimals(2)
+                                .suffix(" sn"),
+                        )
+                        .changed();
+                    if ui
+                        .add_enabled(
+                            under_playhead.is_some(),
+                            egui::Button::new("⇤ Playhead").small(),
+                        )
+                        .on_hover_text("Girişi playhead'e ayarla (I)")
+                        .clicked()
+                    {
+                        action = Some("in");
+                    }
+                    ui.end_row();
+
+                    ui.label("Çıkış");
+                    let min_out = c.in_s + MIN_LEN;
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut c.out_s)
+                                .range(min_out..=c.info.duration)
+                                .speed(0.05)
+                                .max_decimals(2)
+                                .suffix(" sn"),
+                        )
+                        .changed();
+                    if ui
+                        .add_enabled(
+                            under_playhead.is_some(),
+                            egui::Button::new("⇥ Playhead").small(),
+                        )
+                        .on_hover_text("Çıkışı playhead'e ayarla (O)")
+                        .clicked()
+                    {
+                        action = Some("out");
+                    }
+                    ui.end_row();
+                });
+            if ui.small_button("Kırpmayı sıfırla").clicked() {
+                c.in_s = 0.0;
+                c.out_s = c.info.duration;
+                changed = true;
+            }
+            ui.label(
+                RichText::new(format!(
+                    "Timeline'daki süre: {}",
+                    fmt_time(c.timeline_len())
+                ))
+                .small()
+                .color(ui.visuals().weak_text_color()),
+            );
+            ui.separator();
+
+            ui.label(RichText::new("Hız").strong());
+            changed |= ui
+                .add(
+                    egui::Slider::new(&mut c.speed, 0.25..=4.0)
+                        .logarithmic(true)
+                        .suffix("x")
+                        .max_decimals(2),
+                )
+                .changed();
+            ui.horizontal(|ui| {
+                for s in [0.5, 1.0, 1.5, 2.0] {
+                    if ui
+                        .selectable_label((c.speed - s).abs() < 1e-6, format!("{s}x"))
+                        .clicked()
+                    {
+                        c.speed = s;
+                        changed = true;
+                    }
+                }
+            });
+            ui.separator();
+
+            ui.label(RichText::new("Ses ve görüntü").strong());
+            changed |= ui
+                .add_enabled(
+                    c.info.has_audio,
+                    egui::Checkbox::new(&mut c.muted, "Sesi kapat"),
+                )
+                .changed();
+            if ui
+                .button(format!("↻ 90° döndür  (şu an {}°)", c.rotation.degrees()))
+                .clicked()
+            {
+                c.rotation = c.rotation.next();
+                changed = true;
+            }
+            ui.separator();
+
+            ui.label(RichText::new("Ses iyileştirme").strong());
+            changed |= ui
+                .add_enabled(
+                    c.plays_audio(),
+                    egui::Checkbox::new(&mut c.enhance, "Otomatik iyileştir"),
+                )
+                .on_hover_text(
+                    "Gürültü azaltma → EQ → kompresör → de-esser → \
+                     loudness (-14 LUFS) → limiter",
+                )
+                .changed();
+            if c.enhance && c.plays_audio() {
+                let weak = ui.visuals().weak_text_color();
+                if let Some(a) = c.enhance_ready() {
+                    ui.label(RichText::new(a.summary()).small().color(weak));
+                } else if let EnhanceState::Failed { range, error } = &c.enhance_state
+                    && *range == c.range()
+                {
+                    ui.label(RichText::new(error).small().color(super::ACCENT));
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(RichText::new("Ses analiz ediliyor…").small().color(weak));
+                    });
+                }
+            }
+        }
+        ui.separator();
+
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(idx > 0, egui::Button::new("◀ Sola"))
+                .clicked()
+            {
+                action = Some("left");
+            }
+            if ui
+                .add_enabled(idx + 1 < n, egui::Button::new("Sağa ▶"))
+                .clicked()
+            {
+                action = Some("right");
+            }
+        });
+        ui.horizontal(|ui| {
+            if ui.button("✂ Playhead'de böl").on_hover_text("S").clicked() {
+                action = Some("split");
+            }
+            if ui.button("Sil").on_hover_text("Delete").clicked() {
+                action = Some("delete");
+            }
+        });
+
+        if changed {
+            self.project.touch();
+            self.seek(self.playhead.min(self.project.duration()));
+        }
+        match action {
+            Some("in") => self.mark(true),
+            Some("out") => self.mark(false),
+            Some("left") => {
+                self.project.move_clip(idx, idx - 1);
+                self.seek(self.playhead);
+            }
+            Some("right") => {
+                self.project.move_clip(idx, idx + 1);
+                self.seek(self.playhead);
+            }
+            Some("split") => self.split_at_playhead(),
+            Some("delete") => self.delete_selected(),
+            _ => {}
+        }
+    }
+}
