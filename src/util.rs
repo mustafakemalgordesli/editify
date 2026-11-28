@@ -1,27 +1,85 @@
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-/// Resolves an ffmpeg-family binary. Apps launched from Finder don't inherit
-/// the shell PATH, so the usual Homebrew locations are checked first.
-pub fn tool(name: &str) -> PathBuf {
-    for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
-        let p = PathBuf::from(dir).join(name);
-        if p.is_file() {
-            return p;
+/// Folder name under `vendor/ffmpeg/` holding the bundled binaries for this platform.
+pub const PLATFORM_DIR: &str = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    "macos-arm64"
+} else if cfg!(target_os = "macos") {
+    "macos-x64"
+} else if cfg!(target_os = "windows") {
+    "windows-x64"
+} else {
+    "linux-x64"
+};
+
+fn exe_file(name: &str) -> String {
+    if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    }
+}
+
+/// Places a bundled tool can live, in order of preference.
+fn candidates(name: &str) -> Vec<PathBuf> {
+    let file = exe_file(name);
+    let mut c = Vec::new();
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|p| p.to_path_buf()))
+    {
+        // Windows installer / portable zip: next to editify.exe.
+        c.push(dir.join(&file));
+        // macOS .app bundle: Contents/MacOS/editify -> Contents/Resources/.
+        c.push(dir.join("../Resources").join(&file));
+    }
+    // Development checkout: binaries fetched/built by scripts/ into vendor/.
+    c.push(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("vendor/ffmpeg")
+            .join(PLATFORM_DIR)
+            .join(&file),
+    );
+    // Debug builds may fall back to a system install (e.g. Homebrew); release
+    // builds must ship their own so users never need to install anything.
+    if cfg!(debug_assertions) {
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+            c.push(PathBuf::from(dir).join(&file));
         }
     }
-    PathBuf::from(name)
+    c
+}
+
+/// Resolves an ffmpeg-family binary, preferring the copy shipped with the app.
+pub fn tool(name: &str) -> PathBuf {
+    candidates(name)
+        .into_iter()
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| PathBuf::from(exe_file(name)))
+}
+
+/// A `Command` for a bundled tool. On Windows it runs without flashing a console window.
+pub fn command(name: &str) -> Command {
+    #[allow(unused_mut)]
+    let mut c = Command::new(tool(name));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    c
 }
 
 pub fn ffmpeg() -> Command {
-    let mut c = Command::new(tool("ffmpeg"));
+    let mut c = command("ffmpeg");
     c.args(["-hide_banner", "-nostdin", "-loglevel", "error"]);
     c
 }
 
 pub fn ffmpeg_available() -> bool {
     ["ffmpeg", "ffprobe"].iter().all(|t| {
-        Command::new(tool(t))
+        command(t)
             .arg("-version")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -29,6 +87,31 @@ pub fn ffmpeg_available() -> bool {
             .map(|s| s.success())
             .unwrap_or(false)
     })
+}
+
+/// Reveals a file in Finder / Explorer.
+pub fn reveal_in_file_manager(path: &std::path::Path) {
+    let _ = if cfg!(target_os = "macos") {
+        Command::new("open").arg("-R").arg(path).spawn()
+    } else if cfg!(windows) {
+        Command::new("explorer")
+            .arg(format!("/select,{}", path.display()))
+            .spawn()
+    } else {
+        Command::new("xdg-open")
+            .arg(path.parent().unwrap_or(path))
+            .spawn()
+    };
+}
+
+/// Modifier symbol for shortcut labels: ⌘ on macOS, Ctrl elsewhere.
+pub fn shortcut(key: &str, shift: bool) -> String {
+    match (cfg!(target_os = "macos"), shift) {
+        (true, false) => format!("⌘{key}"),
+        (true, true) => format!("⇧⌘{key}"),
+        (false, false) => format!("Ctrl+{key}"),
+        (false, true) => format!("Ctrl+Shift+{key}"),
+    }
 }
 
 /// `mm:ss.cc` (or `h:mm:ss.cc` past an hour).

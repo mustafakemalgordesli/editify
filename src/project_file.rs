@@ -193,8 +193,9 @@ mod tests {
         let dir = temp_dir("cl");
         std::fs::write(dir.join("c.mp4"), b"x").unwrap();
         let json = format!(
-            r#"{{"version":1,"clips":[{{"path":"{}","in_s":2,"out_s":30,"speed":9,"muted":false,"rotation":45}}]}}"#,
-            dir.join("c.mp4").display()
+            r#"{{"version":1,"clips":[{{"path":{},"in_s":2,"out_s":30,"speed":9,"muted":false,"rotation":45}}]}}"#,
+            // JSON-escaped, so Windows backslashes stay valid.
+            serde_json::to_string(&dir.join("c.mp4")).unwrap()
         );
         let loaded = from_json(&json, &dir, |_| Ok(info(8.0))).unwrap();
         let c = &loaded.project.clips[0];

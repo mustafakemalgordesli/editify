@@ -3,7 +3,7 @@ use eframe::egui::{self, Align, Color32, Layout, Rect, RichText, Sense, Vec2, po
 use super::ACCENT;
 use crate::app::EditorApp;
 use crate::file_actions::PendingAction;
-use crate::util::fmt_time;
+use crate::util::{fmt_time, shortcut};
 
 impl EditorApp {
     pub(crate) fn top_bar(&mut self, ui: &mut egui::Ui) {
@@ -16,30 +16,30 @@ impl EditorApp {
                     let item = |ui: &mut egui::Ui, text: &str, key: &str| {
                         ui.add(egui::Button::new(text).shortcut_text(key)).clicked()
                     };
-                    if item(ui, "Yeni", "⌘N") {
+                    if item(ui, "Yeni", &shortcut("N", false)) {
                         self.request(PendingAction::New);
                     }
-                    if item(ui, "Aç…", "⌘O") {
+                    if item(ui, "Aç…", &shortcut("O", false)) {
                         self.request_open();
                     }
                     ui.separator();
-                    if item(ui, "Kaydet", "⌘S") {
+                    if item(ui, "Kaydet", &shortcut("S", false)) {
                         self.save();
                     }
-                    if item(ui, "Farklı kaydet…", "⇧⌘S") {
+                    if item(ui, "Farklı kaydet…", &shortcut("S", true)) {
                         self.save_as();
                     }
                 });
                 if ui
                     .add_enabled(self.history.can_undo(), egui::Button::new("↶"))
-                    .on_hover_text("Geri al (⌘Z)")
+                    .on_hover_text(format!("Geri al ({})", shortcut("Z", false)))
                     .clicked()
                 {
                     self.undo();
                 }
                 if ui
                     .add_enabled(self.history.can_redo(), egui::Button::new("↷"))
-                    .on_hover_text("Yinele (⇧⌘Z)")
+                    .on_hover_text(format!("Yinele ({})", shortcut("Z", true)))
                     .clicked()
                 {
                     self.redo();

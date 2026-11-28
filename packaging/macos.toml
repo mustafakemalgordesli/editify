@@ -1,0 +1,21 @@
+# cargo packager -c packaging/macos.toml --release -f dmg
+name = "editify"
+product-name = "Editify"
+identifier = "app.editify.desktop"
+description = "Minimal video editor with automatic audio enhancement and subtitles"
+category = "Video"
+out-dir = "../dist/macos"
+binaries-dir = "../target/release"
+before-packaging-command = "cargo build --release"
+icons = ["icons/icon_32.png", "icons/icon_128.png", "icons/icon_256.png", "icons/icon_512.png"]
+binaries = [{ path = "editify", main = true }]
+resources = [
+  { src = "../vendor/ffmpeg/macos-arm64/ffmpeg", target = "ffmpeg" },
+  { src = "../vendor/ffmpeg/macos-arm64/ffprobe", target = "ffprobe" },
+  { src = "../vendor/ffmpeg/macos-arm64/FFMPEG-LICENSE.txt", target = "licenses/FFMPEG-LICENSE.txt" },
+  { src = "../vendor/ffmpeg/macos-arm64/FFMPEG-BUILD.txt", target = "licenses/FFMPEG-BUILD.txt" },
+  { src = "../LICENSES", target = "licenses" },
+]
+
+[macos]
+minimum-system-version = "12.0"

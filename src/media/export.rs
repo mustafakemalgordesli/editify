@@ -7,9 +7,10 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
 
+use super::encoder::{self, VideoEncoder};
 use super::{ChildHandle, kill};
 use crate::project::Project;
-use crate::util::{num, tool};
+use crate::util::{command, num};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ExportStatus {
@@ -89,7 +90,7 @@ pub fn build_filter_graph(project: &Project) -> String {
     g
 }
 
-pub fn build_args(project: &Project, out: &Path) -> Vec<String> {
+pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<String> {
     let mut a: Vec<String> = [
         "-y",
         "-hide_banner",
@@ -112,29 +113,10 @@ pub fn build_args(project: &Project, out: &Path) -> Vec<String> {
         ]);
     }
     a.extend(["-filter_complex".into(), build_filter_graph(project)]);
-    a.extend(
-        [
-            "-map",
-            "[outv]",
-            "-map",
-            "[outa]",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "medium",
-            "-crf",
-            "20",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k",
-            "-movflags",
-            "+faststart",
-        ]
-        .map(String::from),
-    );
+    a.extend(["-map", "[outv]", "-map", "[outa]"].map(String::from));
+    let (w, h, fps) = output_format(project);
+    a.extend(enc.args(w, h, fps));
+    a.extend(["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"].map(String::from));
     a.push(out.to_string_lossy().into_owned());
     a
 }
@@ -149,9 +131,11 @@ impl ExportJob {
         if project.clips.is_empty() {
             bail!("Timeline boş");
         }
+        let enc = encoder::detect()
+            .context("Bu sistemde kullanılabilir bir H.264 kodlayıcı bulunamadı")?;
         let total = project.duration().max(0.001);
-        let mut child = std::process::Command::new(tool("ffmpeg"))
-            .args(build_args(project, &out))
+        let mut child = command("ffmpeg")
+            .args(build_args(project, &out, enc))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -291,7 +275,7 @@ mod tests {
         p.add("a.mp4".into(), info(1280, 720, true));
         p.clips[0].in_s = 1.5;
         p.clips[0].out_s = 4.0;
-        let a = build_args(&p, Path::new("out.mp4"));
+        let a = build_args(&p, Path::new("out.mp4"), VideoEncoder::X264);
         let i = a.iter().position(|x| x == "-ss").unwrap();
         assert_eq!(&a[i..i + 6], ["-ss", "1.5", "-t", "2.5", "-i", "a.mp4"]);
         assert_eq!(a.last().unwrap(), "out.mp4");
@@ -302,20 +286,13 @@ mod tests {
     #[ignore]
     fn end_to_end_export() {
         use crate::media::probe::probe;
-        use std::process::Command;
 
         let dir = std::env::temp_dir().join("editify_e2e");
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.mp4");
         let b = dir.join("b.mp4");
         let ff = |args: &[&str]| {
-            assert!(
-                Command::new(tool("ffmpeg"))
-                    .args(args)
-                    .status()
-                    .unwrap()
-                    .success()
-            );
+            assert!(command("ffmpeg").args(args).status().unwrap().success());
         };
         ff(&[
             "-y",
@@ -361,8 +338,8 @@ mod tests {
         assert!((p.duration() - 9.0).abs() < 1e-6);
 
         let out = dir.join("out.mp4");
-        let ok = Command::new(tool("ffmpeg"))
-            .args(build_args(&p, &out))
+        let ok = command("ffmpeg")
+            .args(build_args(&p, &out, encoder::detect().unwrap()))
             .stdout(Stdio::null())
             .status()
             .unwrap();
@@ -386,12 +363,11 @@ mod tests {
         use crate::media::enhance::{TARGET_I, analyze};
         use crate::media::probe::probe;
         use crate::project::EnhanceState;
-        use std::process::Command;
 
         let dir = std::env::temp_dir().join("editify_e2e");
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("quiet_noisy.mp4");
-        let ok = Command::new(tool("ffmpeg"))
+        let ok = command("ffmpeg")
             .args([
                 "-y",
                 "-loglevel",
@@ -436,14 +412,14 @@ mod tests {
         assert!(build_filter_graph(&p).contains("loudnorm="));
 
         let out = dir.join("enhanced_out.mp4");
-        let ok = Command::new(tool("ffmpeg"))
-            .args(build_args(&p, &out))
+        let ok = command("ffmpeg")
+            .args(build_args(&p, &out, encoder::detect().unwrap()))
             .stdout(Stdio::null())
             .status()
             .unwrap();
         assert!(ok.success());
 
-        let log = Command::new(tool("ffmpeg"))
+        let log = command("ffmpeg")
             .args(["-hide_banner", "-nostdin", "-i"])
             .arg(&out)
             .args([

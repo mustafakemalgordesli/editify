@@ -2,12 +2,11 @@
 //! enhancement chain to a file without opening the editor.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
 use crate::media::enhance::{analyze, filter_chain};
-use crate::util::tool;
+use crate::util::command;
 
 const USAGE: &str = "Kullanım: editify enhance <girdi> [-o <çıktı>]";
 
@@ -67,7 +66,7 @@ pub fn enhance(args: &[String]) -> Result<()> {
     eprintln!("{}", analysis.summary());
 
     eprintln!("İşleniyor → {}", output.display());
-    let status = Command::new(tool("ffmpeg"))
+    let status = command("ffmpeg")
         .args(["-y", "-hide_banner", "-nostdin", "-loglevel", "error", "-i"])
         .arg(&input)
         .args(["-af", &filter_chain(&analysis)])

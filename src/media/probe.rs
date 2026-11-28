@@ -3,7 +3,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
-use crate::util::tool;
+use crate::util::command;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MediaInfo {
@@ -63,7 +63,7 @@ fn rotation_of(s: &Stream) -> i64 {
 }
 
 pub fn probe(path: &Path) -> Result<MediaInfo> {
-    let out = std::process::Command::new(tool("ffprobe"))
+    let out = command("ffprobe")
         .args([
             "-v",
             "error",

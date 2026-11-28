@@ -8,11 +8,11 @@
 //!    render can use accurate two-pass, linear loudness normalisation.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use anyhow::{Context, Result, bail};
 
-use crate::util::{num, tool};
+use crate::util::{command, num};
 
 pub const TARGET_I: f64 = -14.0;
 pub const TARGET_TP: f64 = -1.5;
@@ -124,7 +124,7 @@ pub fn filter_chain(a: &Analysis) -> String {
 }
 
 fn run_pass(path: &Path, range: Option<(f64, f64)>, af: &str) -> Result<String> {
-    let mut cmd = Command::new(tool("ffmpeg"));
+    let mut cmd = command("ffmpeg");
     cmd.args(["-hide_banner", "-nostdin", "-nostats", "-loglevel", "info"]);
     if let Some((start, len)) = range {
         cmd.args(["-ss", &num(start), "-t", &num(len)]);

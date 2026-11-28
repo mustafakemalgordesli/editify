@@ -79,9 +79,13 @@ impl EditorApp {
             });
 
         let ffmpeg_ok = ffmpeg_available();
+        if ffmpeg_ok {
+            // Encoder detection runs test encodes; do it before the first export.
+            std::thread::spawn(crate::media::encoder::detect);
+        }
         let message = (!ffmpeg_ok).then(|| {
             (
-                "ffmpeg/ffprobe bulunamadı. Kurulum: brew install ffmpeg".to_string(),
+                "Uygulamayla gelen ffmpeg bulunamadı; Editify'ı yeniden indirip kurun".to_string(),
                 true,
             )
         });
@@ -562,11 +566,15 @@ impl EditorApp {
                     ui.label(path.display().to_string());
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Finder'da göster").clicked() {
-                            let _ = std::process::Command::new("open")
-                                .arg("-R")
-                                .arg(path)
-                                .spawn();
+                        if ui
+                            .button(if cfg!(windows) {
+                                "Klasörde göster"
+                            } else {
+                                "Finder'da göster"
+                            })
+                            .clicked()
+                        {
+                            crate::util::reveal_in_file_manager(path);
                         }
                         if ui.button("Kapat").clicked() {
                             close = true;
