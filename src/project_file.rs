@@ -46,10 +46,14 @@ struct ProjectFile {
     fill: Fill,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     music: Option<Music>,
+    /// In a recovery file: the project file this autosave belongs to, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    autosave_of: Option<PathBuf>,
 }
 
-fn to_json(project: &Project) -> Result<String> {
+fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
     let file = ProjectFile {
+        autosave_of: autosave_of.map(Path::to_path_buf),
         version: VERSION,
         clips: project
             .clips
@@ -75,7 +79,16 @@ fn to_json(project: &Project) -> Result<String> {
 }
 
 pub fn save(project: &Project, path: &Path) -> Result<()> {
-    let json = to_json(project)?;
+    save_with(project, path, None)
+}
+
+/// Saves `project`; `autosave_of` marks a recovery copy of that project file.
+pub fn save_with(project: &Project, path: &Path, autosave_of: Option<&Path>) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)
+            .with_context(|| format!("{} oluşturulamadı", dir.display()))?;
+    }
+    let json = to_json(project, autosave_of)?;
     // Write to a temp file first so a failed save never truncates the project.
     let tmp = path.with_extension("editify.tmp");
     std::fs::write(&tmp, json).with_context(|| format!("{} yazılamadı", tmp.display()))?;
@@ -87,6 +100,8 @@ pub fn save(project: &Project, path: &Path) -> Result<()> {
 pub struct Loaded {
     pub project: Project,
     pub missing: Vec<String>,
+    /// Set when this was a recovery file: the project file it was autosaved from.
+    pub autosave_of: Option<PathBuf>,
 }
 
 /// Finds a clip's media: the stored path, or a file with the same name next to
@@ -156,7 +171,11 @@ fn from_json(
             _ => missing.push(m.path.display().to_string()),
         }
     }
-    Ok(Loaded { project, missing })
+    Ok(Loaded {
+        project,
+        missing,
+        autosave_of: file.autosave_of,
+    })
 }
 
 pub fn open(path: &Path) -> Result<Loaded> {
@@ -221,7 +240,7 @@ mod tests {
             ..Default::default()
         });
 
-        let json = to_json(&p).unwrap();
+        let json = to_json(&p, None).unwrap();
         let loaded = from_json(&json, &dir, |_| Ok(info(10.0)), |_| Ok(60.0)).unwrap();
         assert!(loaded.missing.is_empty());
         let c = &loaded.project.clips[0];

@@ -1,0 +1,168 @@
+//! Autosave and crash recovery.
+//!
+//! While there are unsaved changes, the project is written every
+//! [`INTERVAL`] to a recovery file in the user's data folder. If Editify
+//! closes without the user saving or discarding (a crash, power loss, quit
+//! from the Dock), the next start offers to restore it. Projects that already
+//! have a file can also be autosaved in place (a setting, on by default).
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+
+use crate::project::Project;
+use crate::project_file::{self, Loaded};
+
+pub const INTERVAL: Duration = Duration::from_secs(30);
+
+fn data_dir() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Editify")
+}
+
+pub fn recovery_path() -> PathBuf {
+    data_dir().join("recovery").join("recovery.editify")
+}
+
+pub fn write_recovery(project: &Project, original: Option<&Path>) -> Result<()> {
+    project_file::save_with(project, &recovery_path(), original)
+}
+
+pub fn clear_recovery() {
+    let _ = std::fs::remove_file(recovery_path());
+}
+
+/// A recovery file left behind by a previous session.
+#[derive(Clone, Debug)]
+pub struct Recovery {
+    pub saved: SystemTime,
+    pub path: PathBuf,
+}
+
+impl Recovery {
+    /// "3 dakika önce" style age of the recovery file.
+    pub fn age(&self) -> String {
+        human_age(
+            SystemTime::now()
+                .duration_since(self.saved)
+                .unwrap_or_default(),
+        )
+    }
+}
+
+pub fn find_recovery() -> Option<Recovery> {
+    let path = recovery_path();
+    let saved = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
+    Some(Recovery { saved, path })
+}
+
+pub fn load_recovery(r: &Recovery) -> Result<Loaded> {
+    project_file::open(&r.path)
+}
+
+pub fn human_age(d: Duration) -> String {
+    let s = d.as_secs();
+    match s {
+        0..60 => "az önce".into(),
+        60..3600 => format!("{} dakika önce", s / 60),
+        3600..86_400 => format!("{} saat önce", s / 3600),
+        _ => format!("{} gün önce", s / 86_400),
+    }
+}
+
+/// Settings remembered between runs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Also save projects that have a file into that file automatically.
+    pub autosave_project: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            autosave_project: true,
+        }
+    }
+}
+
+impl Settings {
+    fn path() -> PathBuf {
+        data_dir().join("settings.json")
+    }
+
+    pub fn load() -> Self {
+        std::fs::read_to_string(Self::path())
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let p = Self::path();
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Ok(json) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(p, json);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ages_read_naturally() {
+        assert_eq!(human_age(Duration::from_secs(5)), "az önce");
+        assert_eq!(human_age(Duration::from_secs(150)), "2 dakika önce");
+        assert_eq!(human_age(Duration::from_secs(7200)), "2 saat önce");
+        assert_eq!(human_age(Duration::from_secs(200_000)), "2 gün önce");
+    }
+
+    #[test]
+    fn settings_default_and_tolerate_old_files() {
+        assert!(Settings::default().autosave_project);
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert!(s.autosave_project);
+    }
+
+    #[test]
+    fn recovery_round_trip_keeps_original_path() {
+        use crate::media::probe::MediaInfo;
+        let dir = std::env::temp_dir().join(format!("editify_recovery_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let media = dir.join("clip.mp4");
+        std::fs::write(&media, b"x").unwrap();
+        let mut p = Project::default();
+        p.add(
+            media,
+            MediaInfo {
+                duration: 4.0,
+                width: 640,
+                height: 360,
+                fps: 30.0,
+                has_audio: true,
+            },
+        );
+        let file = dir.join("recovery.editify");
+        let original = dir.join("my.editify");
+        project_file::save_with(&p, &file, Some(&original)).unwrap();
+        let json = std::fs::read_to_string(&file).unwrap();
+        assert!(json.contains("autosave_of"));
+        // Restoring knows which project file it belongs to.
+        let loaded = project_file::open(&file).unwrap();
+        assert_eq!(loaded.autosave_of, Some(original.clone()));
+        // A normal save doesn't carry the marker.
+        project_file::save(&p, &file).unwrap();
+        assert!(
+            !std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("autosave_of")
+        );
+    }
+}

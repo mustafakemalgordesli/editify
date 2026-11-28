@@ -1027,6 +1027,7 @@ dependencies = [
  "ureq",
  "whisper-rs",
  "windows-sys 0.61.2",
+ "winit",
 ]
 
 [[package]]

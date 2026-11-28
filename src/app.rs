@@ -81,6 +81,15 @@ pub struct EditorApp {
     pub(crate) waveforms: HashMap<PathBuf, Waveform>,
     wave_tx: Sender<(PathBuf, Option<Arc<Vec<f32>>>)>,
     wave_rx: Receiver<(PathBuf, Option<Arc<Vec<f32>>>)>,
+
+    pub(crate) settings: crate::autosave::Settings,
+    /// When the last autosave check wrote something.
+    pub(crate) autosave_at: Instant,
+    /// What the last autosave wrote, to avoid rewriting unchanged work.
+    pub(crate) autosaved: crate::history::Snapshot,
+    pub(crate) last_autosave: Option<std::time::SystemTime>,
+    /// A recovery file from an earlier session, offered at start.
+    pub(crate) recovery_offer: Option<crate::autosave::Recovery>,
 }
 
 pub enum Waveform {
@@ -160,6 +169,11 @@ impl EditorApp {
             waveforms: HashMap::new(),
             wave_tx,
             wave_rx,
+            settings: crate::autosave::Settings::load(),
+            autosave_at: Instant::now(),
+            autosaved: Default::default(),
+            last_autosave: None,
+            recovery_offer: crate::autosave::find_recovery(),
         }
     }
 
@@ -566,7 +580,15 @@ impl EditorApp {
             self.add_files(dropped);
         }
 
-        if ctx.egui_wants_keyboard_input() || self.export.is_some() || self.confirm.is_some() {
+        // Cmd+Q / Ctrl+Q always goes through the unsaved-changes prompt.
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::Q)) && self.confirm.is_none() {
+            self.request(PendingAction::Quit);
+        }
+        if ctx.egui_wants_keyboard_input()
+            || self.export.is_some()
+            || self.confirm.is_some()
+            || self.recovery_offer.is_some()
+        {
             return;
         }
 
@@ -708,6 +730,7 @@ impl EditorApp {
 impl eframe::App for EditorApp {
     fn on_exit(&mut self) {
         self.shutdown_captions();
+        self.autosave_on_exit();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -727,6 +750,8 @@ impl eframe::App for EditorApp {
         self.preview(ui);
         self.export_modal(&ctx);
         self.confirm_modal(&ctx);
+        self.recovery_modal(&ctx);
         self.commit_history(&ctx);
+        self.autosave_tick(&ctx);
     }
 }

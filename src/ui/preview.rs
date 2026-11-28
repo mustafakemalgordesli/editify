@@ -31,6 +31,17 @@ impl EditorApp {
                     if item(ui, "Farklı kaydet…", &shortcut("S", true)) {
                         self.save_as();
                     }
+                    ui.separator();
+                    if ui
+                        .checkbox(&mut self.settings.autosave_project, "Otomatik kaydet")
+                        .on_hover_text(
+                            "Kaydedilmiş projeleri 30 saniyede bir kendi dosyasına kaydeder. \
+                             Kapalıyken de çalışmanız bir kurtarma dosyasında saklanır.",
+                        )
+                        .changed()
+                    {
+                        self.settings.save();
+                    }
                 });
                 if ui
                     .add_enabled(self.history.can_undo(), egui::Button::new("↶"))
@@ -80,6 +91,15 @@ impl EditorApp {
                     self.project.touch();
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if let Some(t) = self.last_autosave {
+                        let age = crate::autosave::human_age(t.elapsed().unwrap_or_default());
+                        ui.label(
+                            RichText::new(format!("✓ otomatik kayıt: {age}"))
+                                .small()
+                                .color(ui.visuals().weak_text_color()),
+                        );
+                        ui.separator();
+                    }
                     if let Some((msg, is_err)) = &self.message {
                         let color = if *is_err {
                             ACCENT

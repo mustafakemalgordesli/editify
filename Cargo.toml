@@ -22,6 +22,9 @@ windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 # Speech recognition (whisper.cpp compiled in). Metal GPU on macOS, CPU elsewhere.
 [target.'cfg(target_os = "macos")'.dependencies]
 whisper-rs = { version = "0.16", features = ["metal"] }
+# Same winit as eframe; used to turn off the default app menu so Cmd+Q
+# goes through the unsaved-changes prompt instead of quitting outright.
+winit = "0.30"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 whisper-rs = "0.16"

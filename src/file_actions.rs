@@ -117,6 +117,8 @@ impl EditorApp {
                 Err(e) => self.error(format!("Proje açılamadı: {e:#}")),
             },
             PendingAction::Quit => {
+                // The user saved or chose to discard: no recovery needed.
+                crate::autosave::clear_recovery();
                 self.quit_allowed = true;
                 self.quit_requested = true;
             }
@@ -124,6 +126,11 @@ impl EditorApp {
     }
 
     fn load_project(&mut self, project: Project, path: Option<PathBuf>) {
+        // The previous project was saved or discarded on purpose.
+        if self.recovery_offer.is_none() {
+            crate::autosave::clear_recovery();
+        }
+        self.autosaved = project.snapshot();
         self.reset_playback();
         self.project = project;
         self.selected = self.project.clips.first().map(|c| c.id);
@@ -200,6 +207,117 @@ impl EditorApp {
         }
         if std::mem::take(&mut self.quit_requested) {
             ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+    }
+
+    // ---------- autosave ----------
+
+    /// Called every frame: autosaves unsaved work at most every 30 seconds.
+    /// Saved projects are written to their own file (if enabled); everything
+    /// else goes to the recovery file.
+    pub(crate) fn autosave_tick(&mut self, ctx: &egui::Context) {
+        if self.recovery_offer.is_some() {
+            return; // never overwrite a recovery the user hasn't answered yet
+        }
+        if !self.is_dirty() {
+            return;
+        }
+        if self.autosave_at.elapsed() < crate::autosave::INTERVAL
+            || ctx.input(|i| i.pointer.any_down())
+        {
+            ctx.request_repaint_after(std::time::Duration::from_secs(5));
+            return;
+        }
+        self.autosave_at = std::time::Instant::now();
+        let now = self.project.snapshot();
+        if same_edits(&self.autosaved, &now) {
+            return;
+        }
+        self.autosaved = now;
+        let in_place = self.settings.autosave_project && self.project_path.is_some();
+        let result = match (&self.project_path, in_place) {
+            (Some(path), true) => {
+                let path = path.clone();
+                crate::project_file::save(&self.project, &path).map(|_| {
+                    self.saved = self.project.snapshot();
+                    crate::autosave::clear_recovery();
+                })
+            }
+            _ => crate::autosave::write_recovery(&self.project, self.project_path.as_deref()),
+        };
+        match result {
+            Ok(()) => self.last_autosave = Some(std::time::SystemTime::now()),
+            Err(e) => self.error(format!("Otomatik kayıt başarısız: {e:#}")),
+        }
+    }
+
+    /// On exit: keep a fresh recovery copy if work is unsaved (e.g. quit from
+    /// the Dock skipped the prompt), otherwise remove it.
+    pub(crate) fn autosave_on_exit(&mut self) {
+        if self.recovery_offer.is_some() {
+            return;
+        }
+        if self.is_dirty() && !self.quit_allowed {
+            let _ = crate::autosave::write_recovery(&self.project, self.project_path.as_deref());
+        } else {
+            crate::autosave::clear_recovery();
+        }
+    }
+
+    pub(crate) fn recovery_modal(&mut self, ctx: &egui::Context) {
+        let Some(r) = self.recovery_offer.clone() else {
+            return;
+        };
+        let mut choice = None;
+        egui::Modal::new(egui::Id::unique("recovery_modal")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading("Kaydedilmemiş çalışma bulundu");
+            ui.add_space(4.0);
+            ui.label(format!(
+                "Editify son seferde çalışmanız kaydedilmeden kapandı. Otomatik kayıt: {}.",
+                r.age()
+            ));
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.button(RichText::new("Geri yükle").strong()).clicked() {
+                    choice = Some(true);
+                }
+                if ui.button("Sil").clicked() {
+                    choice = Some(false);
+                }
+            });
+        });
+        match choice {
+            Some(true) => match crate::autosave::load_recovery(&r) {
+                Ok(loaded) => {
+                    let n = loaded.project.clips.len();
+                    let missing = loaded.missing.clone();
+                    self.load_project(loaded.project, loaded.autosave_of);
+                    // Restored work is unsaved until the user saves it.
+                    self.saved = Default::default();
+                    self.recovery_offer = None;
+                    if missing.is_empty() {
+                        self.info(format!(
+                            "Çalışma geri yüklendi ({n} klip). Kaydetmeyi unutmayın."
+                        ));
+                    } else {
+                        self.error(format!(
+                            "Geri yüklendi; {} dosya bulunamadı: {}",
+                            missing.len(),
+                            missing.join(", ")
+                        ));
+                    }
+                }
+                Err(e) => {
+                    self.recovery_offer = None;
+                    self.error(format!("Geri yüklenemedi: {e:#}"));
+                }
+            },
+            Some(false) => {
+                crate::autosave::clear_recovery();
+                self.recovery_offer = None;
+            }
+            None => {}
         }
     }
 

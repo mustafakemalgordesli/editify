@@ -3,6 +3,7 @@
 
 mod app;
 mod autocut;
+mod autosave;
 mod captions;
 mod cli;
 mod file_actions;
@@ -36,6 +37,13 @@ fn main() -> eframe::Result {
     }
 
     let options = eframe::NativeOptions {
+        // macOS: without winit's default menu, Cmd+Q reaches the app and goes
+        // through the unsaved-changes prompt instead of quitting immediately.
+        #[cfg(target_os = "macos")]
+        event_loop_builder: Some(Box::new(|builder| {
+            use winit::platform::macos::EventLoopBuilderExtMacOS;
+            builder.with_default_menu(false);
+        })),
         viewport: egui::ViewportBuilder::default()
             .with_title("Editify")
             .with_inner_size([1280.0, 800.0])

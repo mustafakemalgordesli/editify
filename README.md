@@ -24,7 +24,8 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Çıktı formatı: Orijinal, 9:16 (Reels/Shorts/TikTok), 1:1, 16:9; kırpma ya da bulanık arka plan (aşağıya bakın)
 - Otomatik kesme: uzun sessizlikleri ve "ııı, eee, um" gibi dolgu seslerini tek tıkla keser (aşağıya bakın)
 - Geri al / yinele (100 adım). Bir sürükleme ya da kaydırıcı hareketi tek adım sayılır.
-- Projeyi `.editify` dosyası olarak kaydetme ve açma. Kaydedilmemiş değişiklik varsa pencere başlığında `•` görünür; yeni proje açarken, başka proje açarken ya da çıkarken sorulur.
+- Projeyi `.editify` dosyası olarak kaydetme ve açma. Kaydedilmemiş değişiklik varsa pencere başlığında `•` görünür; yeni proje açarken, başka proje açarken ya da çıkarken (pencereyi kapatma, ⌘Q / Ctrl+Q, Alt+F4) sorulur.
+- Otomatik kaydetme ve çökme sonrası kurtarma (aşağıya bakın)
 - MP4 olarak dışa aktarma (H.264 + AAC). İlerleme çubuğu ve iptal düğmesi var.
   Çıkış çözünürlüğü ve FPS ilk klipten alınır; diğer klipler siyah kenarlıklarla bu boyuta oturtulur.
 
@@ -107,6 +108,12 @@ Nasıl çalışır: kesim noktaları sesin kendisinden (enerji seviyesinden) bul
 | ← / → | 1 kare geri / ileri (Shift ile 1 sn) |
 | Home | Başa dön |
 
+## Otomatik kaydetme ve kurtarma
+- Kaydedilmemiş değişiklik varsa çalışma **30 saniyede bir** otomatik saklanır. Üst çubukta "✓ otomatik kayıt: az önce" görünür.
+- Daha önce kaydedilmiş projeler kendi dosyalarına kaydedilir. Bunu **Proje → Otomatik kaydet** ile kapatabilirsin; ayar hatırlanır.
+- Henüz kaydedilmemiş projeler (ya da otomatik kaydetme kapalıysa her proje) uygulama veri klasöründeki bir kurtarma dosyasına yazılır. Editify çökerse, elektrik giderse ya da Dock'tan kapatılırsa, bir sonraki açılışta **"Kaydedilmemiş çalışma bulundu → Geri yükle / Sil"** sorulur. Geri yüklenen çalışma kaydedilene kadar "kaydedilmemiş" sayılır.
+- Kaydedip ya da "Kaydetme" deyip çıktığında kurtarma dosyası silinir.
+
 ## Proje dosyası
 `.editify` dosyası yalnızca düzenleme kararlarını tutan küçük bir JSON'dur: medya yolları, giriş/çıkış, hız, sessiz, döndürme, ses iyileştirme. Medya bilgisi açılışta yeniden okunur, ses analizi de otomatik olarak yeniden yapılır. Bir video kaydedilen yolda bulunamazsa proje dosyasının yanındaki aynı adlı dosya denenir; o da yoksa açılışta hangi kliplerin eksik olduğu gösterilir.
 
@@ -138,7 +145,8 @@ src/
   project.rs       Clip/Project modeli, timeline ↔ kaynak zaman eşlemesi, bölme
   history.rs       geri al / yinele geçmişi
   project_file.rs  .editify kaydetme / açma
-  file_actions.rs  yeni/aç/kaydet, geri al, kaydedilmemiş değişiklik uyarısı
+  file_actions.rs  yeni/aç/kaydet, geri al, otomatik kayıt, kaydedilmemiş değişiklik uyarısı
+  autosave.rs      kurtarma dosyası ve kalıcı ayarlar
   util.rs          gömülü ffmpeg'i bulma, platform yardımcıları, zaman biçimlendirme
   media/probe.rs   ffprobe ile süre, boyut, fps, ses bilgisi
   media/decoder.rs önizleme kareleri (ffmpeg → ham RGBA)
