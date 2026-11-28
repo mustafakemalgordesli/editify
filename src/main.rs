@@ -1,7 +1,10 @@
 mod app;
 mod cli;
+mod file_actions;
+mod history;
 mod media;
 mod project;
+mod project_file;
 mod ui;
 mod util;
 

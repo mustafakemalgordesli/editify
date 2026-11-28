@@ -6,12 +6,14 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use eframe::egui::{self, Key, TextureHandle, TextureOptions};
 use rodio::{MixerDeviceSink, Player};
 
+use crate::file_actions::PendingAction;
+use crate::history::History;
 use crate::media::audio::AudioStream;
 use crate::media::decoder::{Frame, Poll, VideoStream};
 use crate::media::enhance::{self, Analysis};
 use crate::media::export::{ExportJob, ExportStatus};
 use crate::media::probe::probe;
-use crate::project::{EnhanceState, Project};
+use crate::project::{Clip, EnhanceState, Project};
 use crate::util::ffmpeg_available;
 
 pub const VIDEO_EXTS: &[&str] = &[
@@ -21,8 +23,8 @@ pub const VIDEO_EXTS: &[&str] = &[
 /// If the shown frame falls this far behind the playhead, the decoder is restarted.
 const MAX_LAG: f64 = 0.6;
 
-/// (clip id, analysed source range, result)
-type AnalysisResult = (u64, (f64, f64), Result<Analysis, String>);
+/// (clip id, media path, analysed source range, result)
+type AnalysisResult = (u64, PathBuf, (f64, f64), Result<Analysis, String>);
 
 struct ActiveVideo {
     stream: VideoStream,
@@ -54,6 +56,15 @@ pub struct EditorApp {
 
     analysis_tx: Sender<AnalysisResult>,
     analysis_rx: Receiver<AnalysisResult>,
+
+    pub(crate) history: History,
+    /// Clips as last saved (or opened), to tell whether there are unsaved changes.
+    pub(crate) saved_clips: Vec<Clip>,
+    pub(crate) project_path: Option<PathBuf>,
+    pub(crate) confirm: Option<PendingAction>,
+    pub(crate) window_title: String,
+    pub(crate) quit_allowed: bool,
+    pub(crate) quit_requested: bool,
 }
 
 impl EditorApp {
@@ -96,6 +107,13 @@ impl EditorApp {
             drag_from: None,
             analysis_tx,
             analysis_rx,
+            history: History::default(),
+            saved_clips: Vec::new(),
+            project_path: None,
+            confirm: None,
+            window_title: String::new(),
+            quit_allowed: false,
+            quit_requested: false,
         }
     }
 
@@ -256,6 +274,15 @@ impl EditorApp {
         self.pending = None;
     }
 
+    /// Drops all preview state, e.g. before switching to another project.
+    pub(crate) fn reset_playback(&mut self) {
+        self.pause();
+        self.texture = None;
+        self.playhead = 0.0;
+        self.still_needed = true;
+        self.drag_from = None;
+    }
+
     fn stop_audio(&mut self) {
         self.audio = None;
         self.audio_key = None;
@@ -388,10 +415,14 @@ impl EditorApp {
     /// Collects finished analyses and starts new ones for clips that need them.
     fn update_enhance(&mut self, ctx: &egui::Context) {
         let mut changed = false;
-        while let Ok((id, range, result)) = self.analysis_rx.try_recv() {
+        while let Ok((id, path, range, result)) = self.analysis_rx.try_recv() {
+            // The path check drops results from a project that has since been replaced.
             let Some(i) = self.project.index_of(id) else {
                 continue;
             };
+            if self.project.clips[i].path != path {
+                continue;
+            }
             let c = &mut self.project.clips[i];
             c.enhance_state = match result {
                 Ok(analysis) => EnhanceState::Ready { range, analysis },
@@ -411,7 +442,7 @@ impl EditorApp {
             std::thread::spawn(move || {
                 let r = enhance::analyze(&path, Some((range.0, range.1 - range.0)))
                     .map_err(|e| e.to_string());
-                let _ = tx.send((id, range, r));
+                let _ = tx.send((id, path, range, r));
                 ctx.request_repaint();
             });
         }
@@ -432,10 +463,45 @@ impl EditorApp {
             self.add_files(dropped);
         }
 
-        if ctx.egui_wants_keyboard_input() || self.export.is_some() {
+        if ctx.egui_wants_keyboard_input() || self.export.is_some() || self.confirm.is_some() {
             return;
         }
-        let (space, s, del, key_i, key_o, left, right, shift, home) = ctx.input(|i| {
+
+        // Cmd shortcuts (Ctrl on other platforms).
+        let (cmd, shift) = ctx.input(|i| (i.modifiers.command, i.modifiers.shift));
+        if cmd {
+            let (z, y, s, o, n) = ctx.input(|i| {
+                (
+                    i.key_pressed(Key::Z),
+                    i.key_pressed(Key::Y),
+                    i.key_pressed(Key::S),
+                    i.key_pressed(Key::O),
+                    i.key_pressed(Key::N),
+                )
+            });
+            if (z && shift) || y {
+                self.redo();
+            } else if z {
+                self.undo();
+            }
+            if s {
+                if shift {
+                    self.save_as();
+                } else {
+                    self.save();
+                }
+            }
+            if o {
+                self.request_open();
+            }
+            if n {
+                self.request(PendingAction::New);
+            }
+            // Plain shortcuts below must not fire with Cmd held (Cmd+S is not split).
+            return;
+        }
+
+        let (space, s, del, key_i, key_o, left, right, home) = ctx.input(|i| {
             (
                 i.key_pressed(Key::Space),
                 i.key_pressed(Key::S),
@@ -444,7 +510,6 @@ impl EditorApp {
                 i.key_pressed(Key::O),
                 i.key_pressed(Key::ArrowLeft),
                 i.key_pressed(Key::ArrowRight),
-                i.modifiers.shift,
                 i.key_pressed(Key::Home),
             )
         });
@@ -536,6 +601,7 @@ impl EditorApp {
 impl eframe::App for EditorApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.window_housekeeping(&ctx);
         self.handle_input(&ctx);
         self.update_enhance(&ctx);
         self.tick(&ctx);
@@ -545,5 +611,7 @@ impl eframe::App for EditorApp {
         self.timeline(ui);
         self.preview(ui);
         self.export_modal(&ctx);
+        self.confirm_modal(&ctx);
+        self.commit_history(&ctx);
     }
 }

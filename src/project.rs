@@ -45,6 +45,15 @@ impl Rotation {
         }
     }
 
+    pub fn from_degrees(d: u32) -> Self {
+        match d % 360 {
+            90 => Self::R90,
+            180 => Self::R180,
+            270 => Self::R270,
+            _ => Self::R0,
+        }
+    }
+
     pub fn swaps_dims(self) -> bool {
         matches!(self, Self::R90 | Self::R270)
     }
@@ -187,6 +196,22 @@ impl Project {
             enhance_state: EnhanceState::Idle,
         });
         self.touch();
+    }
+
+    /// Replaces the timeline (undo/redo, opening a project). Ids stay unique.
+    pub fn set_clips(&mut self, clips: Vec<Clip>) {
+        let max = clips.iter().map(|c| c.id).max().unwrap_or(0);
+        self.next_id = self.next_id.max(max);
+        self.clips = clips;
+        self.touch();
+    }
+
+    /// Adds a clip with explicit edit settings (used when loading a project).
+    pub fn add_with(&mut self, path: PathBuf, info: MediaInfo, edit: impl FnOnce(&mut Clip)) {
+        self.add(path, info);
+        if let Some(c) = self.clips.last_mut() {
+            edit(c);
+        }
     }
 
     pub fn touch(&mut self) {

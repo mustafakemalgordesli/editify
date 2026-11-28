@@ -1,0 +1,232 @@
+//! `.editify` project files: the timeline's edit decisions as JSON.
+//!
+//! Only edits are stored. Media info is re-read with ffprobe on open and audio
+//! analysis is redone automatically, so a project never holds stale data.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+
+use crate::media::probe::{MediaInfo, probe};
+use crate::project::{MIN_LEN, Project, Rotation};
+
+pub const EXTENSION: &str = "editify";
+const VERSION: u32 = 1;
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+struct FileClip {
+    path: PathBuf,
+    in_s: f64,
+    out_s: f64,
+    speed: f64,
+    muted: bool,
+    rotation: u32,
+    #[serde(default)]
+    enhance: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+struct ProjectFile {
+    version: u32,
+    clips: Vec<FileClip>,
+}
+
+fn to_json(project: &Project) -> Result<String> {
+    let file = ProjectFile {
+        version: VERSION,
+        clips: project
+            .clips
+            .iter()
+            .map(|c| FileClip {
+                path: c.path.clone(),
+                in_s: c.in_s,
+                out_s: c.out_s,
+                speed: c.speed,
+                muted: c.muted,
+                rotation: c.rotation.degrees(),
+                enhance: c.enhance,
+            })
+            .collect(),
+    };
+    Ok(serde_json::to_string_pretty(&file)?)
+}
+
+pub fn save(project: &Project, path: &Path) -> Result<()> {
+    let json = to_json(project)?;
+    // Write to a temp file first so a failed save never truncates the project.
+    let tmp = path.with_extension("editify.tmp");
+    std::fs::write(&tmp, json).with_context(|| format!("{} yazılamadı", tmp.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("{} kaydedilemedi", path.display()))?;
+    Ok(())
+}
+
+/// A project loaded from disk, plus clips that could not be restored.
+pub struct Loaded {
+    pub project: Project,
+    pub missing: Vec<String>,
+}
+
+/// Finds a clip's media: the stored path, or a file with the same name next to
+/// the project (for projects moved together with their media).
+fn resolve(stored: &Path, project_dir: &Path) -> Option<PathBuf> {
+    if stored.is_file() {
+        return Some(stored.to_path_buf());
+    }
+    let beside = project_dir.join(stored.file_name()?);
+    beside.is_file().then_some(beside)
+}
+
+fn from_json(
+    json: &str,
+    project_dir: &Path,
+    probe: impl Fn(&Path) -> Result<MediaInfo>,
+) -> Result<Loaded> {
+    let file: ProjectFile = serde_json::from_str(json).context("Proje dosyası okunamadı")?;
+    if file.version > VERSION {
+        bail!("Bu proje Editify'ın daha yeni bir sürümüyle kaydedilmiş");
+    }
+    let mut project = Project::default();
+    let mut missing = Vec::new();
+    for fc in file.clips {
+        let name = fc.path.display().to_string();
+        let Some(path) = resolve(&fc.path, project_dir) else {
+            missing.push(name);
+            continue;
+        };
+        let info = match probe(&path) {
+            Ok(i) => i,
+            Err(_) => {
+                missing.push(name);
+                continue;
+            }
+        };
+        let dur = info.duration;
+        project.add_with(path, info, |c| {
+            // The source may have changed since saving; keep the trim valid.
+            c.in_s = fc.in_s.clamp(0.0, (dur - MIN_LEN).max(0.0));
+            c.out_s = fc.out_s.clamp(c.in_s + MIN_LEN, dur.max(c.in_s + MIN_LEN));
+            c.speed = if fc.speed.is_finite() {
+                fc.speed.clamp(0.25, 4.0)
+            } else {
+                1.0
+            };
+            c.muted = fc.muted;
+            c.rotation = Rotation::from_degrees(fc.rotation);
+            c.enhance = fc.enhance;
+        });
+    }
+    Ok(Loaded { project, missing })
+}
+
+pub fn open(path: &Path) -> Result<Loaded> {
+    let json =
+        std::fs::read_to_string(path).with_context(|| format!("{} açılamadı", path.display()))?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    from_json(&json, dir, probe)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info(d: f64) -> MediaInfo {
+        MediaInfo {
+            duration: d,
+            width: 640,
+            height: 360,
+            fps: 30.0,
+            has_audio: true,
+        }
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("editify_pf_{name}_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn round_trips_edits() {
+        let dir = temp_dir("rt");
+        let media = dir.join("a.mp4");
+        std::fs::write(&media, b"x").unwrap();
+
+        let mut p = Project::default();
+        p.add(media.clone(), info(10.0));
+        let c = &mut p.clips[0];
+        c.in_s = 1.5;
+        c.out_s = 6.0;
+        c.speed = 2.0;
+        c.muted = true;
+        c.rotation = Rotation::R270;
+        c.enhance = true;
+
+        let json = to_json(&p).unwrap();
+        let loaded = from_json(&json, &dir, |_| Ok(info(10.0))).unwrap();
+        assert!(loaded.missing.is_empty());
+        let c = &loaded.project.clips[0];
+        assert_eq!(
+            (c.in_s, c.out_s, c.speed, c.muted, c.enhance),
+            (1.5, 6.0, 2.0, true, true)
+        );
+        assert_eq!(c.rotation, Rotation::R270);
+        assert_eq!(c.path, media);
+    }
+
+    #[test]
+    fn finds_moved_media_next_to_project_and_reports_missing() {
+        let dir = temp_dir("mv");
+        std::fs::write(dir.join("b.mp4"), b"x").unwrap();
+        let json = r#"{"version":1,"clips":[
+            {"path":"/old/place/b.mp4","in_s":0,"out_s":5,"speed":1,"muted":false,"rotation":0},
+            {"path":"/old/place/gone.mp4","in_s":0,"out_s":5,"speed":1,"muted":false,"rotation":0}
+        ]}"#;
+        let loaded = from_json(json, &dir, |_| Ok(info(5.0))).unwrap();
+        assert_eq!(loaded.project.clips.len(), 1);
+        assert_eq!(loaded.project.clips[0].path, dir.join("b.mp4"));
+        assert_eq!(loaded.missing, vec!["/old/place/gone.mp4".to_string()]);
+    }
+
+    #[test]
+    fn clamps_trim_to_shorter_source() {
+        let dir = temp_dir("cl");
+        std::fs::write(dir.join("c.mp4"), b"x").unwrap();
+        let json = format!(
+            r#"{{"version":1,"clips":[{{"path":"{}","in_s":2,"out_s":30,"speed":9,"muted":false,"rotation":45}}]}}"#,
+            dir.join("c.mp4").display()
+        );
+        let loaded = from_json(&json, &dir, |_| Ok(info(8.0))).unwrap();
+        let c = &loaded.project.clips[0];
+        assert_eq!((c.in_s, c.out_s, c.speed), (2.0, 8.0, 4.0));
+        assert_eq!(c.rotation, Rotation::R0);
+    }
+
+    #[test]
+    fn rejects_newer_versions_and_garbage() {
+        let dir = temp_dir("bad");
+        assert!(from_json(r#"{"version":99,"clips":[]}"#, &dir, |_| Ok(info(1.0))).is_err());
+        assert!(from_json("not json", &dir, |_| Ok(info(1.0))).is_err());
+    }
+
+    #[test]
+    fn save_writes_readable_file() {
+        let dir = temp_dir("sv");
+        let media = dir.join("d.mp4");
+        std::fs::write(&media, b"x").unwrap();
+        let mut p = Project::default();
+        p.add(media, info(4.0));
+        let file = dir.join("proj.editify");
+        save(&p, &file).unwrap();
+        let json = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            from_json(&json, &dir, |_| Ok(info(4.0)))
+                .unwrap()
+                .project
+                .clips
+                .len()
+                == 1
+        );
+        assert!(!dir.join("proj.editify.tmp").exists());
+    }
+}

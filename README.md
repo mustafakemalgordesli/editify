@@ -18,6 +18,8 @@ cargo run --release
 - Timeline: birden çok klibi sıralama (sürükle ya da ◀/▶), playhead'de bölme, silme
 - Klip başına hız (0.25x–4x), sesi kapatma, 90° döndürme
 - Otomatik ses iyileştirme (klip başına, aşağıya bakın)
+- Geri al / yinele (100 adım). Bir sürükleme ya da kaydırıcı hareketi tek adım sayılır.
+- Projeyi `.editify` dosyası olarak kaydetme ve açma. Kaydedilmemiş değişiklik varsa pencere başlığında `•` görünür; yeni proje açarken, başka proje açarken ya da çıkarken sorulur.
 - MP4 olarak dışa aktarma (H.264 + AAC). İlerleme çubuğu ve iptal düğmesi var.
   Çıkış çözünürlüğü ve FPS ilk klipten alınır; diğer klipler siyah kenarlıklarla bu boyuta oturtulur.
 
@@ -42,6 +44,9 @@ cargo run --release -- enhance kayit.wav -o kayit_temiz.wav        # wav / flac 
 ## Kısayollar
 | Tuş | İşlev |
 |---|---|
+| ⌘Z / ⇧⌘Z | Geri al / yinele |
+| ⌘S / ⇧⌘S | Kaydet / farklı kaydet |
+| ⌘O / ⌘N | Proje aç / yeni proje |
 | Space | Oynat / duraklat |
 | S | Playhead'de böl |
 | I / O | Playhead'deki klibin giriş / çıkış noktasını ayarla |
@@ -49,12 +54,18 @@ cargo run --release -- enhance kayit.wav -o kayit_temiz.wav        # wav / flac 
 | ← / → | 1 kare geri / ileri (Shift ile 1 sn) |
 | Home | Başa dön |
 
+## Proje dosyası
+`.editify` dosyası yalnızca düzenleme kararlarını tutan küçük bir JSON'dur: medya yolları, giriş/çıkış, hız, sessiz, döndürme, ses iyileştirme. Medya bilgisi açılışta yeniden okunur, ses analizi de otomatik olarak yeniden yapılır. Bir video kaydedilen yolda bulunamazsa proje dosyasının yanındaki aynı adlı dosya denenir; o da yoksa açılışta hangi kliplerin eksik olduğu gösterilir.
+
 ## Yapı
 ```
 src/
   main.rs          pencere kurulumu
   app.rs           uygulama durumu, oynatma döngüsü, kısayollar, dışa aktarma penceresi
   project.rs       Clip/Project modeli, timeline ↔ kaynak zaman eşlemesi, bölme
+  history.rs       geri al / yinele geçmişi
+  project_file.rs  .editify kaydetme / açma
+  file_actions.rs  yeni/aç/kaydet, geri al, kaydedilmemiş değişiklik uyarısı
   util.rs          ffmpeg yolu bulma, zaman biçimlendirme
   media/probe.rs   ffprobe ile süre, boyut, fps, ses bilgisi
   media/decoder.rs önizleme kareleri (ffmpeg → ham RGBA)

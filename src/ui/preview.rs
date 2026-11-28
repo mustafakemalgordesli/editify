@@ -2,6 +2,7 @@ use eframe::egui::{self, Align, Color32, Layout, Rect, RichText, Sense, Vec2, po
 
 use super::ACCENT;
 use crate::app::EditorApp;
+use crate::file_actions::PendingAction;
 use crate::util::fmt_time;
 
 impl EditorApp {
@@ -10,6 +11,39 @@ impl EditorApp {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Editify").strong().size(16.0));
+                ui.separator();
+                ui.menu_button("Proje", |ui| {
+                    let item = |ui: &mut egui::Ui, text: &str, key: &str| {
+                        ui.add(egui::Button::new(text).shortcut_text(key)).clicked()
+                    };
+                    if item(ui, "Yeni", "⌘N") {
+                        self.request(PendingAction::New);
+                    }
+                    if item(ui, "Aç…", "⌘O") {
+                        self.request_open();
+                    }
+                    ui.separator();
+                    if item(ui, "Kaydet", "⌘S") {
+                        self.save();
+                    }
+                    if item(ui, "Farklı kaydet…", "⇧⌘S") {
+                        self.save_as();
+                    }
+                });
+                if ui
+                    .add_enabled(self.history.can_undo(), egui::Button::new("↶"))
+                    .on_hover_text("Geri al (⌘Z)")
+                    .clicked()
+                {
+                    self.undo();
+                }
+                if ui
+                    .add_enabled(self.history.can_redo(), egui::Button::new("↷"))
+                    .on_hover_text("Yinele (⇧⌘Z)")
+                    .clicked()
+                {
+                    self.redo();
+                }
                 ui.separator();
                 let enabled = self.ffmpeg_ok;
                 if ui
