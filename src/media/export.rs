@@ -800,9 +800,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         // Voice: speech, then 3 s of silence.
         let speech = dir.join("speech.aiff");
-        assert!(std::process::Command::new("say").args(["-v", "Yelda", "-o"]).arg(&speech)
-            .arg("Merhaba arkadaşlar, bugün size yeni bir özellik göstereceğim. [[slnc 3000]] Tamam.")
-            .status().unwrap().success());
+        if !crate::testing::say(
+            "Yelda",
+            "Merhaba arkadaşlar, bugün size yeni bir özellik göstereceğim. [[slnc 3000]] Tamam.",
+            &speech,
+        ) {
+            return;
+        }
         let video = dir.join("talk.mp4");
         assert!(
             command("ffmpeg")

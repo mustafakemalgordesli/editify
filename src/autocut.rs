@@ -376,15 +376,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let wav = dir.join("speech.aiff");
         let text = "Merhaba arkadaşlar. [[slnc 2500]] Eee, bugün çok güzel bir gün.";
-        assert!(
-            std::process::Command::new("say")
-                .args(["-v", "Yelda", "-o"])
-                .arg(&wav)
-                .arg(text)
-                .status()
-                .unwrap()
-                .success()
-        );
+        if !crate::testing::have_model() || !crate::testing::say("Yelda", text, &wav) {
+            return;
+        }
         let dur: f64 = String::from_utf8(
             crate::util::command("ffprobe")
                 .args([

@@ -16,6 +16,7 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Video ekleme (buton ya da sürükle-bırak), önizleme, sesli oynatma, zaman çubuğunda gezinme
 - Kırpma: klip başına giriş/çıkış noktası
 - Timeline: birden çok klibi sıralama (sürükle ya da ◀/▶), playhead'de bölme, silme
+- Timeline yakınlaştırma, klip kenarını sürükleyerek kırpma, ses dalga formları (aşağıya bakın)
 - Klip başına hız (0.25x–4x), sesi kapatma, 90° döndürme
 - Otomatik ses iyileştirme (klip başına, aşağıya bakın)
 - Renkli otomatik altyazı, Türkçe ve İngilizce (aşağıya bakın)
@@ -57,6 +58,12 @@ Sağ paneldeki **Altyazı** sekmesi:
 Komut satırından `.srt` üretmek için: `editify subtitles video.mp4 -l tr -o video.srt` (`-l tr|en|auto`).
 
 Altyazılar klibe bağlıdır: klibi kırpar, hızlandırır ya da yerini değiştirirsen senkron kalır.
+
+## Timeline
+- **Yakınlaştırma:** ⌘ (Windows'ta Ctrl) + kaydırma tekerleği ya da trackpad'de iki parmakla sıkıştırma; fare imlecinin altındaki an yerinde kalır. Sağ üstte yakınlaştırma kaydırıcısı ve **Sığdır** düğmesi var. Tekerlek yakınlaştırılmış timeline'ı yatay kaydırır; oynatırken timeline playhead'i takip eder.
+- **Kenardan kırpma:** bir klibin sol ya da sağ kenarını tutup sürükle. Önizleme kenardaki kareyi gösterir. Altyazısı olan kliplerde kenar kelime sınırlarına yapışır (serbest kırpmak için Alt'a bas). Her sürükleme tek adımda geri alınır.
+- **Dalga formu:** her klibin üstünde sesinin dalga formu görünür; konuşma ve sessizlikleri kesmeden önce görebilirsin.
+- **Altyazı işaretleri:** klibin üst kenarındaki sarı çizgiler altyazı satırlarının başladığı yerleri gösterir.
 
 ## Arka plan müziği
 Sağ paneldeki **Müzik** sekmesinden bir şarkı ekle (ya da mp3/m4a/wav/flac/ogg dosyasını pencereye sürükle). Müzik videonun tamamının altında çalar ve timeline'da yeşil bir şerit olarak görünür.
@@ -145,6 +152,7 @@ src/
   media/encoder.rs platforma göre H.264 kodlayıcı seçimi
   media/framing.rs çıktı formatı, kırpma / bulanık arka plan filtreleri
   media/music.rs   arka plan müziği: seviye, fade, konuşmada kısma (ducking)
+  media/waveform.rs timeline dalga formları için ses tepe değerleri
   ui/              üst bar + önizleme, timeline, inspector
 ```
 

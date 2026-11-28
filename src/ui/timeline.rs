@@ -4,36 +4,149 @@ use eframe::egui::{
 
 use super::{ACCENT, PANEL_BG, clip_color};
 use crate::app::EditorApp;
+use crate::media::waveform::peak_between;
+use crate::project::MIN_LEN;
 use crate::util::fmt_time;
 
 const RULER_H: f32 = 20.0;
 const PAD: f32 = 10.0;
 const MUSIC_LANE: f32 = 18.0;
+/// Width of the grab zone at each clip edge.
+const EDGE: f32 = 7.0;
+/// Edges snap to caption word boundaries within this many pixels.
+const SNAP_PX: f32 = 8.0;
+pub const MAX_ZOOM: f32 = 200.0;
 
 /// Picks a ruler step so labels are at least ~70px apart.
 fn ruler_step(pps: f32) -> f64 {
-    const STEPS: [f64; 11] = [
-        0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0,
+    const STEPS: [f64; 15] = [
+        0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1200.0, 3600.0,
     ];
     STEPS
         .into_iter()
         .find(|s| *s as f32 * pps >= 70.0)
-        .unwrap_or(1200.0)
+        .unwrap_or(7200.0)
+}
+
+/// Which part of the timeline is on screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    /// 1 = whole video fits the width.
+    pub zoom: f32,
+    /// Timeline time at the left edge, in seconds.
+    pub scroll: f64,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            zoom: 1.0,
+            scroll: 0.0,
+        }
+    }
+}
+
+impl View {
+    /// Pixels per second for a track `width` px wide showing a `total`-second video.
+    pub fn pps(&self, width: f32, total: f64) -> f32 {
+        width / total.max(5.0) as f32 * self.zoom
+    }
+
+    pub fn visible(&self, width: f32, total: f64) -> f64 {
+        width as f64 / self.pps(width, total) as f64
+    }
+
+    pub fn clamp(&mut self, width: f32, total: f64) {
+        self.zoom = self.zoom.clamp(1.0, MAX_ZOOM);
+        let max_scroll = (total.max(5.0) - self.visible(width, total)).max(0.0);
+        self.scroll = self.scroll.clamp(0.0, max_scroll);
+    }
+
+    /// Zooms by `factor`, keeping timeline time `anchor` under the same pixel.
+    pub fn zoom_at(&mut self, factor: f32, anchor: f64, width: f32, total: f64) {
+        let before = self.pps(width, total) as f64;
+        let px = (anchor - self.scroll) * before;
+        self.zoom *= factor;
+        self.clamp(width, total);
+        self.scroll = anchor - px / self.pps(width, total) as f64;
+        self.clamp(width, total);
+    }
+
+    /// Scrolls so `t` stays on screen during playback.
+    pub fn follow(&mut self, t: f64, width: f32, total: f64) {
+        let vis = self.visible(width, total);
+        if t < self.scroll || t > self.scroll + vis * 0.95 {
+            self.scroll = t - vis * 0.1;
+            self.clamp(width, total);
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrimDrag {
+    pub clip: u64,
+    pub left: bool,
+    pub orig_in: f64,
+    pub orig_out: f64,
+    pub press_x: f32,
+}
+
+/// New `(in, out)` after dragging an edge by `delta` seconds of timeline time.
+/// Clips stay back to back, so the rest of the timeline follows the edge.
+pub fn trim(d: &TrimDrag, delta: f64, speed: f64, source_len: f64) -> (f64, f64) {
+    let ds = delta * speed;
+    if d.left {
+        (
+            (d.orig_in + ds).clamp(0.0, d.orig_out - MIN_LEN),
+            d.orig_out,
+        )
+    } else {
+        (
+            d.orig_in,
+            (d.orig_out + ds).clamp(d.orig_in + MIN_LEN, source_len),
+        )
+    }
+}
+
+/// Snaps `value` to the nearest candidate within `tolerance`.
+pub fn snap(value: f64, candidates: impl IntoIterator<Item = f64>, tolerance: f64) -> f64 {
+    candidates
+        .into_iter()
+        .map(|c| (c, (c - value).abs()))
+        .filter(|(_, d)| *d <= tolerance)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map_or(value, |(c, _)| c)
 }
 
 impl EditorApp {
     pub(crate) fn timeline(&mut self, ui: &mut egui::Ui) {
         egui::Panel::bottom("timeline")
-            .exact_size(150.0)
+            .exact_size(170.0)
             .frame(egui::Frame::new().fill(PANEL_BG).inner_margin(8.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Timeline").strong());
                     ui.label(
-                        egui::RichText::new("Space oynat · S böl · I/O giriş/çıkış · Del sil · ←/→ kare (Shift: 1 sn)")
+                        egui::RichText::new("Space oynat · S böl · I/O giriş/çıkış · Del sil · kenarı sürükle: kırp")
                             .small()
                             .color(ui.visuals().weak_text_color()),
                     );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("Sığdır").on_hover_text("Tüm videoyu göster").clicked() {
+                            self.timeline_view = View::default();
+                        }
+                        ui.spacing_mut().slider_width = 110.0;
+                        ui.add(
+                            egui::Slider::new(&mut self.timeline_view.zoom, 1.0..=MAX_ZOOM)
+                                .logarithmic(true)
+                                .show_value(false),
+                        )
+                        .on_hover_text(format!(
+                            "Yakınlaştır ({} + kaydırma tekerleği)",
+                            if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" }
+                        ));
+                        ui.label(egui::RichText::new("🔍").small());
+                    });
                 });
                 ui.add_space(4.0);
                 self.timeline_track(ui);
@@ -47,36 +160,61 @@ impl EditorApp {
         painter.rect_filled(rect, 4.0, Color32::from_gray(22));
 
         let dur = self.project.duration();
-        let span = dur.max(5.0) as f32;
+        let width = rect.width() - 2.0 * PAD;
         let x0 = rect.left() + PAD;
-        let pps = (rect.width() - 2.0 * PAD) / span;
-        let x_of = |t: f64| x0 + t as f32 * pps;
-        let t_of = |x: f32| ((x - x0) / pps).max(0.0) as f64;
+        let pointer = ui.input(|i| i.pointer.interact_pos());
+
+        // Zoom (Ctrl/⌘ + wheel or pinch) around the pointer; plain wheel pans.
+        if let Some(p) = pointer.filter(|p| rect.contains(*p)) {
+            let (zoom, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta));
+            let pps = self.timeline_view.pps(width, dur) as f64;
+            if zoom != 1.0 {
+                let anchor = self.timeline_view.scroll + (p.x - x0) as f64 / pps;
+                self.timeline_view.zoom_at(zoom, anchor, width, dur);
+            } else if scroll != egui::Vec2::ZERO {
+                let d = if scroll.x.abs() > scroll.y.abs() {
+                    scroll.x
+                } else {
+                    scroll.y
+                };
+                self.timeline_view.scroll -= d as f64 / pps;
+            }
+        }
+        if self.playing {
+            self.timeline_view.follow(self.playhead, width, dur);
+        }
+        self.timeline_view.clamp(width, dur);
+        let view = self.timeline_view;
+        let pps = view.pps(width, dur);
+        let x_of = |t: f64| x0 + ((t - view.scroll) as f32) * pps;
+        let t_of = |x: f32| (view.scroll + ((x - x0) / pps) as f64).max(0.0);
+        let visible_end = view.scroll + view.visible(width, dur);
 
         // Ruler
         let step = ruler_step(pps);
         let weak = ui.visuals().weak_text_color();
-        let mut t = 0.0;
-        while t <= span as f64 + 1e-9 {
+        let mut t = (view.scroll / step).floor() * step;
+        while t <= visible_end + step {
             let x = x_of(t);
-            painter.line_segment(
-                [
-                    pos2(x, rect.top() + RULER_H - 6.0),
-                    pos2(x, rect.top() + RULER_H),
-                ],
-                Stroke::new(1.0, weak),
-            );
-            painter.text(
-                pos2(x + 3.0, rect.top() + 2.0),
-                Align2::LEFT_TOP,
-                fmt_time(t),
-                FontId::monospace(10.0),
-                weak,
-            );
+            if x >= rect.left() {
+                painter.line_segment(
+                    [
+                        pos2(x, rect.top() + RULER_H - 6.0),
+                        pos2(x, rect.top() + RULER_H),
+                    ],
+                    Stroke::new(1.0, weak),
+                );
+                painter.text(
+                    pos2(x + 3.0, rect.top() + 2.0),
+                    Align2::LEFT_TOP,
+                    fmt_time(t),
+                    FontId::monospace(10.0),
+                    weak,
+                );
+            }
             t += step;
         }
 
-        // Clips
         // With music, a thin lane under the clips shows where it plays.
         let music_lane = if self.project.music.is_some() {
             MUSIC_LANE
@@ -87,37 +225,49 @@ impl EditorApp {
             pos2(rect.left(), rect.top() + RULER_H + 4.0),
             pos2(rect.right(), rect.bottom() - 6.0 - music_lane),
         );
+        let track_painter = painter.with_clip_rect(Rect::from_min_max(
+            pos2(rect.left() + 2.0, rect.top()),
+            rect.max,
+        ));
         if let Some(m) = &self.project.music {
             let span = super::music_panel::music_span(m, dur);
             let lane = Rect::from_min_max(
                 pos2(x_of(0.0) + 1.0, track.bottom() + 3.0),
                 pos2(x_of(span).max(x_of(0.0) + 4.0) - 1.0, rect.bottom() - 4.0),
             );
-            painter.rect_filled(
+            track_painter.rect_filled(
                 lane,
                 CornerRadius::same(3),
                 Color32::from_rgb(0x2E, 0x7D, 0x5B),
             );
-            painter.with_clip_rect(lane.shrink(2.0)).text(
-                lane.left_center() + vec2(6.0, 0.0),
+            let label_x = lane.left().max(rect.left() + PAD) + 6.0;
+            track_painter.with_clip_rect(lane.shrink(2.0)).text(
+                pos2(label_x, lane.center().y),
                 Align2::LEFT_CENTER,
                 format!("♪ {}", m.name()),
                 FontId::proportional(10.5),
                 Color32::from_white_alpha(220),
             );
         }
-        let pointer = ui.input(|i| i.pointer.interact_pos());
+
         let mut start = 0.0;
         let mut seek_to = None;
         let mut select = None;
         let mut drop_move = None;
+        let mut trim_update: Option<(usize, f64, f64)> = None;
+        let mut need_waves = Vec::new();
+        let alt = ui.input(|i| i.modifiers.alt);
         for (i, c) in self.project.clips.iter().enumerate() {
             let len = c.timeline_len();
-            let r = Rect::from_min_max(
-                pos2(x_of(start) + 1.0, track.top()),
-                pos2(x_of(start + len) - 1.0, track.bottom()),
-            );
+            let clip_start = start;
             start += len;
+            let r = Rect::from_min_max(
+                pos2(x_of(clip_start) + 1.0, track.top()),
+                pos2(x_of(clip_start + len) - 1.0, track.bottom()),
+            );
+            if r.right() < rect.left() || r.left() > rect.right() {
+                continue; // off screen
+            }
 
             let resp = ui.interact(
                 r,
@@ -132,19 +282,70 @@ impl EditorApp {
             } else if resp.hovered() {
                 fill = fill.gamma_multiply(1.15);
             }
-            painter.rect_filled(r, CornerRadius::same(4), fill);
+            track_painter.rect_filled(r, CornerRadius::same(4), fill);
+
+            // Waveform, between the name and the tags.
+            let wave_rect = Rect::from_min_max(
+                pos2(r.left(), r.top() + 20.0),
+                pos2(r.right(), r.bottom() - 18.0),
+            );
+            if c.info.has_audio && wave_rect.height() > 6.0 {
+                match self.waveforms.get(&c.path) {
+                    Some(crate::app::Waveform::Ready(peaks)) => {
+                        let mid = wave_rect.center().y;
+                        let half = wave_rect.height() / 2.0;
+                        let x_from = wave_rect.left().max(rect.left()).ceil() as i32;
+                        let x_to = wave_rect.right().min(rect.right()).floor() as i32;
+                        let col = if c.muted {
+                            Color32::from_white_alpha(40)
+                        } else {
+                            Color32::from_white_alpha(110)
+                        };
+                        for x in x_from..x_to {
+                            let t0 = t_of(x as f32) - clip_start;
+                            let t1 = t_of(x as f32 + 1.0) - clip_start;
+                            let s0 = c.in_s + t0 * c.speed;
+                            let s1 = c.in_s + t1 * c.speed;
+                            // sqrt makes quiet speech visible without clipping loud parts.
+                            let h = peak_between(peaks, s0, s1).sqrt() * half;
+                            if h > 0.5 {
+                                track_painter.line_segment(
+                                    [pos2(x as f32 + 0.5, mid - h), pos2(x as f32 + 0.5, mid + h)],
+                                    Stroke::new(1.0, col),
+                                );
+                            }
+                        }
+                    }
+                    Some(_) => {}
+                    None => need_waves.push(c.path.clone()),
+                }
+            }
+
+            // Caption marks: where each subtitle line starts.
+            for cap in &c.captions {
+                let s = cap.start();
+                if s >= c.in_s && s < c.out_s {
+                    let x = x_of(clip_start + (s - c.in_s) / c.speed);
+                    track_painter.line_segment(
+                        [pos2(x, r.top() + 1.0), pos2(x, r.top() + 6.0)],
+                        Stroke::new(1.5, Color32::from_rgb(255, 214, 10)),
+                    );
+                }
+            }
+
             if selected {
-                painter.rect_stroke(
+                track_painter.rect_stroke(
                     r,
                     CornerRadius::same(4),
                     Stroke::new(2.0, Color32::WHITE),
                     StrokeKind::Inside,
                 );
             }
-
-            let clip_painter = painter.with_clip_rect(r.shrink(4.0));
+            let label_rect =
+                Rect::from_min_max(pos2(r.left().max(rect.left() + 2.0), r.top()), r.max);
+            let clip_painter = track_painter.with_clip_rect(label_rect.shrink(4.0));
             clip_painter.text(
-                r.left_top() + vec2(6.0, 5.0),
+                label_rect.left_top() + vec2(6.0, 5.0),
                 Align2::LEFT_TOP,
                 c.name(),
                 FontId::proportional(12.0),
@@ -167,7 +368,7 @@ impl EditorApp {
                 tags.push(format!("{}°", c.rotation.degrees()));
             }
             clip_painter.text(
-                r.left_bottom() + vec2(6.0, -5.0),
+                label_rect.left_bottom() + vec2(6.0, -5.0),
                 Align2::LEFT_BOTTOM,
                 tags.join(" · "),
                 FontId::proportional(11.0),
@@ -199,6 +400,77 @@ impl EditorApp {
                 }
                 drop_move = Some((from, target));
             }
+
+            // Edge handles for trimming (created last so they win over the body).
+            if r.width() > 2.5 * EDGE {
+                for left in [true, false] {
+                    let er = if left {
+                        Rect::from_min_max(r.min, pos2(r.left() + EDGE, r.bottom()))
+                    } else {
+                        Rect::from_min_max(pos2(r.right() - EDGE, r.top()), r.max)
+                    };
+                    let eresp =
+                        ui.interact(er, ui.scope_id().with(("edge", c.id, left)), Sense::drag());
+                    let active = self
+                        .trim_drag
+                        .is_some_and(|d| d.clip == c.id && d.left == left);
+                    if eresp.hovered() || active {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                        track_painter.rect_filled(
+                            er,
+                            CornerRadius::same(3),
+                            Color32::from_white_alpha(140),
+                        );
+                    }
+                    if eresp.drag_started()
+                        && let Some(p) = eresp.interact_pointer_pos()
+                    {
+                        self.trim_drag = Some(TrimDrag {
+                            clip: c.id,
+                            left,
+                            orig_in: c.in_s,
+                            orig_out: c.out_s,
+                            press_x: p.x,
+                        });
+                        select = Some(c.id);
+                    }
+                    if eresp.dragged()
+                        && let (Some(d), Some(p)) = (self.trim_drag, pointer)
+                        && d.clip == c.id
+                    {
+                        let (mut new_in, mut new_out) = trim(
+                            &d,
+                            ((p.x - d.press_x) / pps) as f64,
+                            c.speed,
+                            c.info.duration,
+                        );
+                        // Snap to word boundaries (hold Alt to trim freely).
+                        if !alt {
+                            let words = c.captions.iter().flat_map(|cap| &cap.words);
+                            let tol = (SNAP_PX / pps) as f64 * c.speed;
+                            if d.left {
+                                let cands = words
+                                    .flat_map(|w| [w.start, w.end])
+                                    .filter(|s| *s < new_out - MIN_LEN);
+                                new_in = snap(new_in, cands, tol);
+                            } else {
+                                let cands = words
+                                    .flat_map(|w| [w.start, w.end])
+                                    .filter(|s| *s > new_in + MIN_LEN);
+                                new_out = snap(new_out, cands, tol);
+                            }
+                        }
+                        trim_update = Some((i, new_in, new_out));
+                    }
+                    if eresp.drag_stopped() {
+                        self.trim_drag = None;
+                    }
+                }
+            }
+        }
+
+        for path in need_waves {
+            self.request_waveform(ui.ctx(), path);
         }
 
         // Drop indicator while dragging a clip.
@@ -222,30 +494,121 @@ impl EditorApp {
         if let Some(id) = select {
             self.selected = Some(id);
         }
+        if let Some((i, new_in, new_out)) = trim_update {
+            let c = &mut self.project.clips[i];
+            if (c.in_s, c.out_s) != (new_in, new_out) {
+                let left = self.trim_drag.is_some_and(|d| d.left);
+                c.in_s = new_in;
+                c.out_s = new_out;
+                self.project.touch();
+                // Show the frame at the edge being trimmed.
+                let start = self.project.clip_start(i);
+                let len = self.project.clips[i].timeline_len();
+                seek_to = Some(if left {
+                    start
+                } else {
+                    start + len - 1.0 / 30.0
+                });
+            }
+        }
         if let Some((from, to)) = drop_move {
             self.project.move_clip(from, to);
             self.seek(self.playhead);
         }
         if let Some(t) = seek_to {
-            self.seek(t.min(dur));
+            self.seek(t.min(self.project.duration()));
         }
 
         // Playhead
         if dur > 0.0 {
             let x = x_of(self.playhead);
-            painter.line_segment(
-                [pos2(x, rect.top()), pos2(x, rect.bottom())],
-                Stroke::new(2.0, ACCENT),
-            );
-            painter.add(Shape::convex_polygon(
-                vec![
-                    pos2(x - 6.0, rect.top()),
-                    pos2(x + 6.0, rect.top()),
-                    pos2(x, rect.top() + 8.0),
-                ],
-                ACCENT,
-                Stroke::NONE,
-            ));
+            if x >= rect.left() && x <= rect.right() {
+                painter.line_segment(
+                    [pos2(x, rect.top()), pos2(x, rect.bottom())],
+                    Stroke::new(2.0, ACCENT),
+                );
+                painter.add(Shape::convex_polygon(
+                    vec![
+                        pos2(x - 6.0, rect.top()),
+                        pos2(x + 6.0, rect.top()),
+                        pos2(x, rect.top() + 8.0),
+                    ],
+                    ACCENT,
+                    Stroke::NONE,
+                ));
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_keeps_anchor_under_the_pointer() {
+        let (w, total) = (1000.0, 100.0);
+        let mut v = View::default();
+        assert_eq!(v.pps(w, total), 10.0);
+        // Pointer at x=300 is t=30 s.
+        v.zoom_at(4.0, 30.0, w, total);
+        assert_eq!(v.zoom, 4.0);
+        let px = (30.0 - v.scroll) * v.pps(w, total) as f64;
+        assert!((px - 300.0).abs() < 1e-6, "{px}");
+        assert!((v.visible(w, total) - 25.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn view_is_clamped_and_follows_playback() {
+        let (w, total) = (1000.0, 100.0);
+        let mut v = View {
+            zoom: 10.0,
+            scroll: 500.0,
+        };
+        v.clamp(w, total);
+        assert_eq!(v.scroll, 90.0); // 10 s visible, so at most 90
+        v.zoom = 0.2;
+        v.clamp(w, total);
+        assert_eq!((v.zoom, v.scroll), (1.0, 0.0));
+        let mut v = View {
+            zoom: 10.0,
+            scroll: 0.0,
+        };
+        v.follow(50.0, w, total);
+        assert!((v.scroll - 49.0).abs() < 1e-9);
+        v.follow(52.0, w, total); // still visible: no jump
+        assert!((v.scroll - 49.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn trimming_respects_limits_and_speed() {
+        let d = TrimDrag {
+            clip: 1,
+            left: true,
+            orig_in: 2.0,
+            orig_out: 8.0,
+            press_x: 0.0,
+        };
+        assert_eq!(trim(&d, 1.0, 2.0, 10.0), (4.0, 8.0));
+        assert_eq!(trim(&d, -5.0, 1.0, 10.0), (0.0, 8.0));
+        assert_eq!(trim(&d, 50.0, 1.0, 10.0), (8.0 - MIN_LEN, 8.0));
+        let r = TrimDrag { left: false, ..d };
+        assert_eq!(trim(&r, 1.0, 1.0, 10.0), (2.0, 9.0));
+        assert_eq!(trim(&r, 5.0, 1.0, 10.0), (2.0, 10.0));
+        assert_eq!(trim(&r, -10.0, 1.0, 10.0), (2.0, 2.0 + MIN_LEN));
+    }
+
+    #[test]
+    fn snaps_to_nearest_candidate_within_tolerance() {
+        assert_eq!(snap(5.03, [4.0, 5.0, 5.1], 0.05), 5.0);
+        assert_eq!(snap(5.08, [4.0, 5.0, 5.1], 0.05), 5.1);
+        assert_eq!(snap(5.5, [4.0, 5.0], 0.05), 5.5);
+    }
+
+    #[test]
+    fn ruler_steps_scale_with_zoom() {
+        assert_eq!(ruler_step(1000.0), 0.1);
+        assert_eq!(ruler_step(10.0), 10.0);
+        assert_eq!(ruler_step(0.001), 7200.0);
     }
 }

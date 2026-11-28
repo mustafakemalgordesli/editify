@@ -327,19 +327,14 @@ mod tests {
     /// Real speech through the real model (macOS `say` voices).
     /// Needs the model downloaded: `cargo test -- --ignored`.
     #[cfg(target_os = "macos")]
-    fn speak_and_transcribe(voice: &str, text: &str, lang: Language) -> (Vec<Word>, f64) {
+    fn speak_and_transcribe(voice: &str, text: &str, lang: Language) -> Option<(Vec<Word>, f64)> {
         use crate::subtitles::model;
-        assert!(model::is_installed(), "model not downloaded");
         let dir = std::env::temp_dir().join("editify_stt");
         std::fs::create_dir_all(&dir).unwrap();
         let wav = dir.join(format!("{voice}.aiff"));
-        let ok = std::process::Command::new("say")
-            .args(["-v", voice, "-o"])
-            .arg(&wav)
-            .arg(text)
-            .status()
-            .unwrap();
-        assert!(ok.success());
+        if !crate::testing::have_model() || !crate::testing::say(voice, text, &wav) {
+            return None;
+        }
         let t = std::time::Instant::now();
         let tr = Transcriber::load(&model::path()).unwrap();
         let words = transcribe(
@@ -353,7 +348,7 @@ mod tests {
         )
         .unwrap();
         drop(tr);
-        (words, t.elapsed().as_secs_f64())
+        Some((words, t.elapsed().as_secs_f64()))
     }
 
     #[cfg(target_os = "macos")]
@@ -391,7 +386,9 @@ mod tests {
     #[ignore]
     fn transcribes_turkish_speech() {
         let text = "Merhaba arkadaşlar, bugün size yeni video düzenleme uygulamamızı göstereceğim.";
-        let (words, secs) = speak_and_transcribe("Yelda", text, Language::Turkish);
+        let Some((words, secs)) = speak_and_transcribe("Yelda", text, Language::Turkish) else {
+            return;
+        };
         eprintln!("turkish took {secs:.1}s");
         check(&words, text);
     }
@@ -401,7 +398,9 @@ mod tests {
     #[ignore]
     fn transcribes_english_speech() {
         let text = "Hello everyone, today I will show you our new video editing application.";
-        let (words, secs) = speak_and_transcribe("Samantha", text, Language::English);
+        let Some((words, secs)) = speak_and_transcribe("Samantha", text, Language::English) else {
+            return;
+        };
         eprintln!("english took {secs:.1}s");
         check(&words, text);
     }

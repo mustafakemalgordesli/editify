@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -73,6 +74,19 @@ pub struct EditorApp {
     pub(crate) caption_edit: Option<(u64, usize, String)>,
     pub(crate) autocut_opts: crate::autocut::Options,
     pub(crate) autocut: Option<crate::captions::AutoCutRun>,
+
+    pub(crate) timeline_view: crate::ui::timeline::View,
+    pub(crate) trim_drag: Option<crate::ui::timeline::TrimDrag>,
+    /// Audio peaks per media file, for timeline waveforms.
+    pub(crate) waveforms: HashMap<PathBuf, Waveform>,
+    wave_tx: Sender<(PathBuf, Option<Arc<Vec<f32>>>)>,
+    wave_rx: Receiver<(PathBuf, Option<Arc<Vec<f32>>>)>,
+}
+
+pub enum Waveform {
+    Loading,
+    Ready(Arc<Vec<f32>>),
+    Failed,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -107,6 +121,7 @@ impl EditorApp {
         });
 
         let (analysis_tx, analysis_rx) = unbounded();
+        let (wave_tx, wave_rx) = unbounded();
         Self {
             project: Project::default(),
             selected: None,
@@ -140,6 +155,11 @@ impl EditorApp {
             caption_edit: None,
             autocut_opts: Default::default(),
             autocut: None,
+            timeline_view: Default::default(),
+            trim_drag: None,
+            waveforms: HashMap::new(),
+            wave_tx,
+            wave_rx,
         }
     }
 
@@ -508,6 +528,29 @@ impl EditorApp {
         }
     }
 
+    // ---------- waveforms ----------
+
+    /// Starts computing a file's waveform in the background (once per file).
+    pub(crate) fn request_waveform(&mut self, ctx: &egui::Context, path: PathBuf) {
+        if self.waveforms.contains_key(&path) {
+            return;
+        }
+        self.waveforms.insert(path.clone(), Waveform::Loading);
+        let (tx, ctx) = (self.wave_tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let peaks = crate::media::waveform::peaks(&path).ok().map(Arc::new);
+            let _ = tx.send((path, peaks));
+            ctx.request_repaint();
+        });
+    }
+
+    fn update_waveforms(&mut self) {
+        while let Ok((path, peaks)) = self.wave_rx.try_recv() {
+            let w = peaks.map_or(Waveform::Failed, Waveform::Ready);
+            self.waveforms.insert(path, w);
+        }
+    }
+
     // ---------- input ----------
 
     fn handle_input(&mut self, ctx: &egui::Context) {
@@ -674,6 +717,7 @@ impl eframe::App for EditorApp {
         self.update_enhance(&ctx);
         self.update_captions(&ctx);
         self.update_autocut();
+        self.update_waveforms();
         self.tick(&ctx);
         self.update_caption_overlay(&ctx);
 

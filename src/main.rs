@@ -11,6 +11,8 @@ mod media;
 mod project;
 mod project_file;
 mod subtitles;
+#[cfg(test)]
+mod testing;
 mod ui;
 mod util;
 

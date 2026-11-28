@@ -2,7 +2,7 @@ mod inspector;
 mod music_panel;
 mod preview;
 mod subtitles_panel;
-mod timeline;
+pub mod timeline;
 
 use eframe::egui::Color32;
 

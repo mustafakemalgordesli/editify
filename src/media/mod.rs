@@ -6,6 +6,7 @@ pub mod export;
 pub mod framing;
 pub mod music;
 pub mod probe;
+pub mod waveform;
 
 use std::io::Read;
 use std::process::Child;
