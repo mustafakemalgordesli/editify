@@ -7,7 +7,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, anyhow, bail};
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+use whisper_rs::{
+    DtwMode, DtwModelPreset, DtwParameters, FullParams, SamplingStrategy, WhisperContext,
+    WhisperContextParameters,
+};
 
 use super::{Language, Word};
 use crate::util::{command, num};
@@ -70,9 +73,32 @@ impl Transcriber {
     pub fn load(model: &Path) -> Result<Self> {
         whisper_rs::install_logging_hooks();
         let path = model.to_str().context("model yolu geçersiz")?;
-        let ctx = WhisperContext::new_with_params(path, WhisperContextParameters::default())
+        // DTW aligns every token to the audio using the model's attention:
+        // far more accurate word times than the default timestamp heuristics,
+        // which smear words across pauses.
+        let mut params = WhisperContextParameters::default();
+        params.dtw_parameters(DtwParameters {
+            mode: DtwMode::ModelPreset {
+                model_preset: DtwModelPreset::LargeV3Turbo,
+            },
+            ..DtwParameters::default()
+        });
+        let ctx = WhisperContext::new_with_params(path, params)
             .map_err(|e| anyhow!("Model yüklenemedi: {e}"))?;
         Ok(Self { ctx })
+    }
+}
+
+/// Whisper is trained on cleaned-up transcripts and tends to skip "um"s.
+/// A prompt that itself contains hesitations makes it write them down,
+/// which auto-cut needs to find them.
+fn verbatim_prompt(language: Language) -> Option<&'static str> {
+    match language {
+        Language::Turkish => Some("Ee, şey, ııı, yani... Hmm, tamam, eee, başlayalım."),
+        Language::English => {
+            Some("Umm, let me think like, hmm... Okay, uh, here's what I'm, like, thinking.")
+        }
+        Language::Auto => None,
     }
 }
 
@@ -80,6 +106,60 @@ fn is_punctuation_only(s: &str) -> bool {
     !s.is_empty()
         && s.chars()
             .all(|c| c.is_ascii_punctuation() || c == '…' || c == '¿' || c == '¡')
+}
+
+/// One recognised token: raw text bytes (may be a partial UTF-8 character)
+/// and its DTW-aligned time in seconds.
+struct Tok {
+    bytes: Vec<u8>,
+    t: f64,
+}
+
+/// A word lasts from its first token until the next word starts, but never
+/// more than this past its last token, so pauses aren't counted as speech.
+const WORD_TAIL: f64 = 0.3;
+/// DTW times land a little after the sound starts (about 0.15–0.25 s when
+/// measured against the audio); shift them back so captions aren't late.
+const DTW_LAG: f64 = 0.15;
+
+/// Builds words from tokens. A token starting with a space begins a new word;
+/// bytes are joined before decoding so split UTF-8 characters (ş, ğ, ı…) survive.
+fn words_from_tokens(segments: &[(Vec<Tok>, f64)]) -> Vec<(String, f64, f64)> {
+    // (bytes, start, last token time, segment end)
+    let mut raw: Vec<(Vec<u8>, f64, f64, f64)> = Vec::new();
+    for (toks, seg_end) in segments {
+        let mut first_in_segment = true;
+        for tok in toks {
+            if tok.bytes.is_empty() {
+                continue;
+            }
+            let starts_word = tok.bytes[0] == b' ' || first_in_segment;
+            first_in_segment = false;
+            match raw.last_mut() {
+                Some(w) if !starts_word => {
+                    w.0.extend_from_slice(&tok.bytes);
+                    w.2 = tok.t;
+                }
+                _ => raw.push((tok.bytes.clone(), tok.t, tok.t, *seg_end)),
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(raw.len());
+    let mut prev_start = f64::NEG_INFINITY;
+    for i in 0..raw.len() {
+        let (bytes, start, last, seg_end) = &raw[i];
+        let start = start.max(prev_start);
+        let next = raw.get(i + 1).map_or(f64::INFINITY, |w| w.1);
+        // Segment ends come from Whisper's coarse timestamps and can fall
+        // before the word really ends, so they only cap runaway tails.
+        let end = next
+            .min(last + WORD_TAIL)
+            .min(seg_end + WORD_TAIL)
+            .max(start + 0.05);
+        out.push((String::from_utf8_lossy(bytes).into_owned(), start, end));
+        prev_start = start;
+    }
+    out
 }
 
 /// Turns word-level Whisper segments into words: drops special markers such
@@ -117,6 +197,7 @@ pub fn transcribe(
     media: &Path,
     range: (f64, f64),
     language: Language,
+    verbatim: bool,
     progress: impl FnMut(f32) + 'static,
     cancel: Arc<AtomicBool>,
 ) -> Result<Vec<Word>> {
@@ -140,6 +221,9 @@ pub fn transcribe(
         };
         let mut params = FullParams::new(strategy);
         params.set_language(Some(language.code()));
+        if verbatim && let Some(prompt) = verbatim_prompt(language) {
+            params.set_initial_prompt(prompt);
+        }
         params.set_n_threads(
             std::thread::available_parallelism()
                 .map_or(4, |n| n.get())
@@ -147,8 +231,6 @@ pub fn transcribe(
         );
         // One segment per word, each with its own timestamps.
         params.set_token_timestamps(true);
-        params.set_max_len(1);
-        params.set_split_on_word(true);
         params.set_print_progress(false);
         params.set_print_realtime(false);
         params.set_print_special(false);
@@ -174,22 +256,55 @@ pub fn transcribe(
             }
         })?;
 
-        let segments = state.as_iter().map(|s| {
-            let text = s.to_str_lossy().map(|t| t.into_owned()).unwrap_or_default();
-            // Timestamps are in centiseconds from the start of the audio.
-            (
-                text,
-                range.0 + s.start_timestamp() as f64 / 100.0,
-                range.0 + s.end_timestamp() as f64 / 100.0,
-            )
-        });
-        Ok(collect_words(segments))
+        let eot = transcriber.ctx.token_eot();
+        // Times are centiseconds from the start of the decoded audio.
+        let secs = |cs: i64| range.0 + cs as f64 / 100.0;
+        let segments: Vec<(Vec<Tok>, f64)> = state
+            .as_iter()
+            .map(|seg| {
+                let toks = (0..seg.n_tokens())
+                    .filter_map(|j| seg.get_token(j))
+                    .filter(|t| t.token_id() < eot) // skip special/timestamp tokens
+                    .map(|t| Tok {
+                        bytes: t.to_bytes().map(|b| b.to_vec()).unwrap_or_default(),
+                        t: (secs(t.token_data().t_dtw) - DTW_LAG).max(range.0),
+                    })
+                    .collect();
+                (toks, secs(seg.end_timestamp()))
+            })
+            .collect();
+        Ok(collect_words(words_from_tokens(&segments)))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builds_words_from_tokens() {
+        let tok = |b: &[u8], t: f64| Tok {
+            bytes: b.to_vec(),
+            t,
+        };
+        // "dünya" split mid-character: 'ü' is 0xC3 0xBC.
+        let seg = vec![
+            tok(b" Merhaba", 1.0),
+            tok(b",", 1.3),
+            tok(b" d\xC3", 3.0),
+            tok(b"\xBCnya", 3.2),
+            tok(b"!", 3.4),
+        ];
+        let w = words_from_tokens(&[(seg, 4.0)]);
+        assert_eq!(w.len(), 2);
+        assert_eq!(w[0].0, " Merhaba,");
+        assert_eq!(w[1].0, " dünya!");
+        assert_eq!(w[0].1, 1.0);
+        // The pause after "Merhaba," is not counted as part of the word.
+        assert!((w[0].2 - 1.6).abs() < 1e-9);
+        assert_eq!(w[1].1, 3.0);
+        assert!(w[1].2 <= 4.0 && w[1].2 > 3.4);
+    }
 
     #[test]
     fn cleans_up_word_segments() {
@@ -232,6 +347,7 @@ mod tests {
             &wav,
             (0.0, 60.0),
             lang,
+            false,
             |_| {},
             Arc::new(AtomicBool::new(false)),
         )

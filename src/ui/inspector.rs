@@ -203,6 +203,74 @@ impl EditorApp {
         }
         ui.separator();
 
+        // ---- auto-cut ----
+        ui.label(RichText::new("Otomatik kesme").strong())
+            .on_hover_text(
+                "Uzun sessizlikleri ve ııı, eee, um gibi dolgu seslerini konuşmaya göre keser",
+            );
+        let has_audio = self.project.clips[idx].info.has_audio;
+        let busy = self.caption_run.is_some() || self.autocut.is_some();
+        let opts = &mut self.autocut_opts;
+        egui::Grid::new("autocut")
+            .num_columns(2)
+            .spacing([8.0, 4.0])
+            .show(ui, |ui| {
+                ui.label("Sessizlik");
+                ui.add(
+                    egui::Slider::new(&mut opts.min_silence, 0.3..=2.0)
+                        .suffix(" sn")
+                        .max_decimals(1),
+                )
+                .on_hover_text("Bundan uzun duraklamalar kesilir");
+                ui.end_row();
+                ui.label("Kenar payı");
+                ui.add(
+                    egui::Slider::new(&mut opts.padding, 0.0..=0.3)
+                        .suffix(" sn")
+                        .max_decimals(2),
+                )
+                .on_hover_text("Konuşmanın önünde ve arkasında bırakılan boşluk");
+                ui.end_row();
+            });
+        ui.checkbox(
+            &mut opts.remove_fillers,
+            "Dolgu seslerini de kes (ııı, eee, um…)",
+        );
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(has_audio && !busy, egui::Button::new("✂ Bu klibi kes"))
+                .clicked()
+            {
+                action = Some("autocut_one");
+            }
+            if ui
+                .add_enabled(!busy, egui::Button::new("Tüm klipler"))
+                .clicked()
+            {
+                action = Some("autocut_all");
+            }
+        });
+        if let Some(run) = &self.autocut {
+            let what = if run.transcribing.is_empty() {
+                "Ses analiz ediliyor…"
+            } else {
+                "Konuşma yazıya dökülüyor…"
+            };
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new(what).small());
+            });
+        } else if self.project.clips[idx].captions.is_empty() && has_audio {
+            ui.label(
+                RichText::new(
+                    "Önce konuşma yazıya dökülür; sonuç altyazı olarak da kullanılabilir.",
+                )
+                .small()
+                .color(ui.visuals().weak_text_color()),
+            );
+        }
+        ui.separator();
+
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(idx > 0, egui::Button::new("◀ Sola"))
@@ -243,6 +311,14 @@ impl EditorApp {
             }
             Some("split") => self.split_at_playhead(),
             Some("delete") => self.delete_selected(),
+            Some("autocut_one") => {
+                let id = self.project.clips[idx].id;
+                self.auto_cut(&ui.ctx().clone(), &[id]);
+            }
+            Some("autocut_all") => {
+                let ids: Vec<u64> = self.project.clips.iter().map(|c| c.id).collect();
+                self.auto_cut(&ui.ctx().clone(), &ids);
+            }
             _ => {}
         }
     }

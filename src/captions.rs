@@ -43,6 +43,8 @@ struct Job {
     id: u64,
     path: PathBuf,
     range: (f64, f64),
+    /// Keep hesitation words (for auto-cut).
+    verbatim: bool,
 }
 
 fn run_batch(
@@ -93,6 +95,7 @@ fn run_batch(
             &job.path,
             job.range,
             language,
+            job.verbatim,
             move |p| {
                 let _ = tx3.send(CaptionEvent::Progress(id, p));
                 ctx3.request_repaint();
@@ -113,7 +116,7 @@ fn run_batch(
 
 impl EditorApp {
     /// Starts transcribing the given clips (only those with audio).
-    pub(crate) fn start_captions(&mut self, ctx: &egui::Context, ids: &[u64]) {
+    pub(crate) fn start_captions(&mut self, ctx: &egui::Context, ids: &[u64], verbatim: bool) {
         if self.caption_run.is_some() {
             return;
         }
@@ -133,6 +136,7 @@ impl EditorApp {
                 id: c.id,
                 path: c.path.clone(),
                 range: (c.in_s, c.source_len()),
+                verbatim,
             });
         }
         if jobs.is_empty() {
@@ -168,11 +172,12 @@ impl EditorApp {
         }
     }
 
-    pub(crate) fn update_captions(&mut self) {
+    pub(crate) fn update_captions(&mut self, ctx: &egui::Context) {
         let Some(run) = &mut self.caption_run else {
             return;
         };
         let mut finished = None;
+        let mut transcribed = Vec::new();
         while let Ok(ev) = run.rx.try_recv() {
             match ev {
                 CaptionEvent::Download(done, total) => run.download = Some((done, total)),
@@ -194,6 +199,7 @@ impl EditorApp {
                             Ok(caps) => {
                                 c.captions = caps;
                                 c.caption_job = CaptionJob::Idle;
+                                transcribed.push(id);
                             }
                             Err(e) => c.caption_job = CaptionJob::Failed(e),
                         }
@@ -202,8 +208,22 @@ impl EditorApp {
                 CaptionEvent::Finished(err) => finished = Some(err),
             }
         }
+        // Clips transcribed for auto-cut move on to sound analysis.
+        for id in transcribed {
+            if self
+                .autocut
+                .as_ref()
+                .is_some_and(|a| a.transcribing.contains(&id))
+            {
+                self.analyse_for_cut(ctx, id);
+            }
+        }
         if let Some(err) = finished {
             self.caption_run = None;
+            let for_autocut = self.autocut.as_mut().is_some_and(|a| {
+                a.transcribing.clear();
+                true
+            });
             for c in &mut self.project.clips {
                 if matches!(c.caption_job, CaptionJob::Transcribing { .. }) {
                     c.caption_job = match &err {
@@ -214,11 +234,142 @@ impl EditorApp {
             }
             match err {
                 Some(e) => self.error(format!("Altyazı: {e}")),
+                None if for_autocut => {} // reported when the cut is done
                 None => {
                     let n: usize = self.project.clips.iter().map(|c| c.captions.len()).sum();
                     self.info(format!("Altyazı hazır ({n} satır)"));
                 }
             }
+        }
+    }
+
+    // ---------- auto-cut ----------
+
+    /// Auto-cuts the given clips. Clips without captions are transcribed first
+    /// (keeping hesitation words); then each clip's sound is analysed in the
+    /// background and the cut is applied.
+    pub(crate) fn auto_cut(&mut self, ctx: &egui::Context, ids: &[u64]) {
+        if self.caption_run.is_some() || self.autocut.is_some() {
+            self.error("Önce süren işin bitmesini bekleyin");
+            return;
+        }
+        let (tx, rx) = unbounded();
+        self.autocut = Some(AutoCutRun {
+            tx,
+            rx,
+            transcribing: Vec::new(),
+            analysing: Vec::new(),
+            summary: CutSummary::default(),
+        });
+        let mut to_transcribe = Vec::new();
+        for &id in ids {
+            let Some(c) = self.project.clips.iter().find(|c| c.id == id) else {
+                continue;
+            };
+            if !c.info.has_audio {
+                continue;
+            }
+            if c.captions.is_empty() {
+                to_transcribe.push(id);
+            } else {
+                self.analyse_for_cut(ctx, id);
+            }
+        }
+        if !to_transcribe.is_empty() {
+            self.autocut.as_mut().unwrap().transcribing = to_transcribe.clone();
+            self.start_captions(ctx, &to_transcribe, true);
+        }
+        self.update_autocut();
+    }
+
+    fn analyse_for_cut(&mut self, ctx: &egui::Context, id: u64) {
+        let Some(run) = &mut self.autocut else { return };
+        let Some(c) = self.project.clips.iter().find(|c| c.id == id) else {
+            return;
+        };
+        run.transcribing.retain(|t| *t != id);
+        run.analysing.push(id);
+        let (tx, ctx, path, range) = (run.tx.clone(), ctx.clone(), c.path.clone(), c.range());
+        std::thread::spawn(move || {
+            let r = crate::autocut::speech_islands(&path, (range.0, range.1 - range.0))
+                .map_err(|e| format!("{e:#}"));
+            let _ = tx.send((id, path, range, r));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Applies finished analyses and reports once every clip is done.
+    pub(crate) fn update_autocut(&mut self) {
+        let Some(run) = &mut self.autocut else { return };
+        let mut results = Vec::new();
+        while let Ok(r) = run.rx.try_recv() {
+            run.analysing.retain(|a| *a != r.0);
+            results.push(r);
+        }
+        for (id, path, range, result) in results {
+            let still_same = self
+                .project
+                .clips
+                .iter()
+                .any(|c| c.id == id && c.path == path && c.range() == range);
+            match result {
+                Ok(islands) if still_same => {
+                    let r = self.cut_clip(id, &islands);
+                    if let Some(run) = &mut self.autocut {
+                        run.summary.add(r);
+                    }
+                }
+                Ok(_) => {} // clip edited or removed meanwhile
+                Err(e) => self.error(format!("Otomatik kesme: {e}")),
+            }
+        }
+        let done = self
+            .autocut
+            .as_ref()
+            .is_some_and(|a| a.transcribing.is_empty() && a.analysing.is_empty());
+        if done {
+            let run = self.autocut.take().unwrap();
+            self.report_cut(&run.summary);
+        }
+    }
+
+    /// Cuts one clip from its sound islands and caption words. Returns what was removed.
+    fn cut_clip(&mut self, id: u64, islands: &[(f64, f64)]) -> Option<(usize, usize, f64)> {
+        let idx = self.project.index_of(id)?;
+        let c = &self.project.clips[idx];
+        let words: Vec<_> = c
+            .captions
+            .iter()
+            .flat_map(|cap| cap.words.iter().cloned())
+            .collect();
+        let opts = self.autocut_opts;
+        let plan = crate::autocut::plan(&words, islands, c.in_s, c.out_s, &opts)?;
+        let before = c.timeline_len();
+        let speed = c.speed;
+        let removed = before - plan.kept() / speed;
+        if removed < 0.05 {
+            return Some((0, 0, 0.0));
+        }
+        self.project.apply_cut(idx, &plan.keep, opts.remove_fillers);
+        self.seek(self.playhead.min(self.project.duration()));
+        Some((plan.silences, plan.fillers, removed))
+    }
+
+    fn report_cut(&mut self, s: &CutSummary) {
+        if s.clips == 0 {
+            if self.message.as_ref().is_none_or(|(_, err)| !err) {
+                self.error("Otomatik kesme: konuşma bulunamadı");
+            }
+        } else if s.removed < 0.05 {
+            self.info("Otomatik kesme: kesilecek sessizlik ya da dolgu sesi yok");
+        } else {
+            self.info(format!(
+                "Otomatik kesme: {} sessizlik, {} dolgu sesi kesildi (−{:.1} sn). Geri almak için {}",
+                s.silences,
+                s.fillers,
+                s.removed,
+                crate::util::shortcut("Z", false)
+            ));
         }
     }
 
@@ -285,6 +436,38 @@ impl EditorApp {
         match std::fs::write(&path, to_srt(&items)) {
             Ok(()) => self.info(format!("Altyazı kaydedildi: {}", path.display())),
             Err(e) => self.error(format!("Kaydedilemedi: {e}")),
+        }
+    }
+}
+
+/// (clip id, media path, analysed source range, sound islands)
+type IslandResult = (u64, PathBuf, (f64, f64), Result<Vec<(f64, f64)>, String>);
+
+pub struct AutoCutRun {
+    tx: Sender<IslandResult>,
+    rx: Receiver<IslandResult>,
+    /// Waiting for speech recognition.
+    pub transcribing: Vec<u64>,
+    /// Waiting for sound analysis.
+    pub analysing: Vec<u64>,
+    summary: CutSummary,
+}
+
+#[derive(Default)]
+struct CutSummary {
+    clips: usize,
+    silences: usize,
+    fillers: usize,
+    removed: f64,
+}
+
+impl CutSummary {
+    fn add(&mut self, r: Option<(usize, usize, f64)>) {
+        if let Some((s, f, r)) = r {
+            self.clips += 1;
+            self.silences += s;
+            self.fillers += f;
+            self.removed += r;
         }
     }
 }

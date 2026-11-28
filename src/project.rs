@@ -261,6 +261,34 @@ impl Project {
         self.clips.iter().any(|c| !c.captions.is_empty())
     }
 
+    /// Replaces clip `idx` with one piece per kept source range (auto-cut).
+    /// The first piece keeps the clip's id; each piece keeps the captions it
+    /// overlaps, with hesitation words removed when `drop_fillers` is set.
+    pub fn apply_cut(&mut self, idx: usize, keep: &[(f64, f64)], drop_fillers: bool) {
+        if idx >= self.clips.len() || keep.is_empty() {
+            return;
+        }
+        let mut original = self.clips.remove(idx);
+        if drop_fillers {
+            for cap in &mut original.captions {
+                cap.words.retain(|w| !crate::autocut::is_filler(&w.text));
+            }
+            original.captions.retain(|c| !c.words.is_empty());
+        }
+        for (n, &(s, e)) in keep.iter().enumerate() {
+            let mut piece = original.clone();
+            if n > 0 {
+                self.next_id += 1;
+                piece.id = self.next_id;
+            }
+            piece.in_s = s;
+            piece.out_s = e;
+            piece.captions.retain(|c| c.end() > s && c.start() < e);
+            self.clips.insert(idx + n, piece);
+        }
+        self.touch();
+    }
+
     pub fn touch(&mut self) {
         self.revision += 1;
     }
@@ -438,5 +466,34 @@ mod tests {
         assert_eq!((tl[1].0, tl[1].1), (5.0, 6.0));
         assert_eq!(p.caption_at(0.6), Some((0, 1, 1)));
         assert_eq!(p.caption_at(5.5), Some((1, 0, 0)));
+    }
+
+    #[test]
+    fn auto_cut_splits_clip_and_keeps_captions_in_range() {
+        use crate::subtitles::{Caption, Word};
+        let mut p = project();
+        let id = p.clips[0].id;
+        let w = |t: &str, s: f64, e: f64| Word {
+            text: t.into(),
+            start: s,
+            end: e,
+        };
+        p.clips[0].captions = vec![
+            Caption {
+                words: vec![w("bir", 1.0, 1.5), w("ııı", 1.6, 2.0)],
+            },
+            Caption {
+                words: vec![w("iki", 6.0, 6.5)],
+            },
+        ];
+        p.apply_cut(0, &[(0.9, 1.6), (5.9, 6.6)], true);
+        assert_eq!(p.clips.len(), 3);
+        assert_eq!(p.clips[0].id, id);
+        assert_ne!(p.clips[1].id, id);
+        assert_eq!((p.clips[1].in_s, p.clips[1].out_s), (5.9, 6.6));
+        assert_eq!(p.clips[0].captions.len(), 1);
+        assert_eq!(p.clips[0].captions[0].text(), "bir");
+        assert_eq!(p.clips[1].captions[0].text(), "iki");
+        assert!((p.duration() - (0.7 + 0.7 + 4.0)).abs() < 1e-9);
     }
 }

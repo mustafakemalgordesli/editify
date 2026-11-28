@@ -48,7 +48,7 @@ impl EditorApp {
                 .clicked()
                 && let Some(id) = selected
             {
-                self.start_captions(&ctx, &[id]);
+                self.start_captions(&ctx, &[id], false);
             }
             let all: Vec<u64> = self.project.clips.iter().map(|c| c.id).collect();
             if ui
@@ -58,7 +58,7 @@ impl EditorApp {
                 )
                 .clicked()
             {
-                self.start_captions(&ctx, &all);
+                self.start_captions(&ctx, &all, false);
             }
         });
         if !model::is_installed() && !running {

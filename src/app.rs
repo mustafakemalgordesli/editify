@@ -71,6 +71,8 @@ pub struct EditorApp {
     pub(crate) caption_overlay: Option<crate::captions::CaptionOverlay>,
     /// Caption row being edited: (clip id, caption index, text buffer).
     pub(crate) caption_edit: Option<(u64, usize, String)>,
+    pub(crate) autocut_opts: crate::autocut::Options,
+    pub(crate) autocut: Option<crate::captions::AutoCutRun>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -135,6 +137,8 @@ impl EditorApp {
             caption_run: None,
             caption_overlay: None,
             caption_edit: None,
+            autocut_opts: Default::default(),
+            autocut: None,
         }
     }
 
@@ -633,7 +637,8 @@ impl eframe::App for EditorApp {
         self.window_housekeeping(&ctx);
         self.handle_input(&ctx);
         self.update_enhance(&ctx);
-        self.update_captions();
+        self.update_captions(&ctx);
+        self.update_autocut();
         self.tick(&ctx);
         self.update_caption_overlay(&ctx);
 

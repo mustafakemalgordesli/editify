@@ -19,6 +19,7 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Klip başına hız (0.25x–4x), sesi kapatma, 90° döndürme
 - Otomatik ses iyileştirme (klip başına, aşağıya bakın)
 - Renkli otomatik altyazı, Türkçe ve İngilizce (aşağıya bakın)
+- Otomatik kesme: uzun sessizlikleri ve "ııı, eee, um" gibi dolgu seslerini tek tıkla keser (aşağıya bakın)
 - Geri al / yinele (100 adım). Bir sürükleme ya da kaydırıcı hareketi tek adım sayılır.
 - Projeyi `.editify` dosyası olarak kaydetme ve açma. Kaydedilmemiş değişiklik varsa pencere başlığında `•` görünür; yeni proje açarken, başka proje açarken ya da çıkarken sorulur.
 - MP4 olarak dışa aktarma (H.264 + AAC). İlerleme çubuğu ve iptal düğmesi var.
@@ -54,6 +55,15 @@ Sağ paneldeki **Altyazı** sekmesi:
 Komut satırından `.srt` üretmek için: `editify subtitles video.mp4 -l tr -o video.srt` (`-l tr|en|auto`).
 
 Altyazılar klibe bağlıdır: klibi kırpar, hızlandırır ya da yerini değiştirirsen senkron kalır.
+
+## Otomatik kesme
+Klip sekmesindeki **Otomatik kesme** bölümü, konuşma videolarındaki boşlukları tek tıkla temizler:
+
+- **Sessizlik:** bundan uzun duraklamalar kesilir (varsayılan 0.6 sn).
+- **Kenar payı:** konuşmanın önünde ve arkasında bırakılan nefes payı (varsayılan 0.12 sn).
+- **Dolgu seslerini de kes:** "ııı", "eee", "um", "uh" gibi tereddüt sesleri. "şey", "yani" gibi gerçek kelimelere dokunulmaz.
+
+Nasıl çalışır: kesim noktaları sesin kendisinden (enerji seviyesinden) bulunur, bu yüzden kelimeler kırpılmaz. Klipte altyazı yoksa önce konuşma yazıya dökülür; Whisper'a dolgu seslerini de yazdıran bir yönlendirme verilir. Yalnızca dolgu sesinden oluşan ses parçaları kesilir; bir kelimeye yapışık dolgu güvenli tarafta kalıp korunur. Kesimler normal bölme/silme olarak uygulanır: tek adımda geri alınabilir (⌘Z / Ctrl+Z) ve altyazılar senkron kalır.
 
 ## Kısayollar
 | Tuş | İşlev |
@@ -107,7 +117,8 @@ src/
   media/export.rs  filter_complex üretimi ve dışa aktarma işi
   media/enhance.rs otomatik ses iyileştirme: analiz + filtre zinciri
   cli.rs           `editify enhance` komutu
-  captions.rs      altyazı işleri (arka planda yazıya dökme), önizleme katmanı, SRT
+  captions.rs      altyazı ve otomatik kesme işleri (arka planda), önizleme katmanı, SRT
+  autocut.rs       otomatik kesme: ses adacıkları, dolgu sesi tespiti, kesim planı
   subtitles/       Whisper modeli ve yazıya dökme, satır bölme, stil, çizici
   media/encoder.rs platforma göre H.264 kodlayıcı seçimi
   ui/              üst bar + önizleme, timeline, inspector

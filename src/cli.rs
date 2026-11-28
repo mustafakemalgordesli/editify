@@ -137,6 +137,7 @@ pub fn subtitles(args: &[String]) -> Result<()> {
         &input,
         (0.0, 24.0 * 3600.0),
         lang,
+        false,
         |_| {},
         Arc::new(AtomicBool::new(false)),
     )?;
