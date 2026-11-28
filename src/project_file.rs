@@ -10,9 +10,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::media::probe::{MediaInfo, probe};
 use crate::project::{MIN_LEN, Project, Rotation};
+use crate::subtitles::Caption;
+use crate::subtitles::style::CaptionStyle;
 
 pub const EXTENSION: &str = "editify";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 struct FileClip {
@@ -24,12 +26,16 @@ struct FileClip {
     rotation: u32,
     #[serde(default)]
     enhance: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    captions: Vec<Caption>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
 struct ProjectFile {
     version: u32,
     clips: Vec<FileClip>,
+    #[serde(default)]
+    caption_style: CaptionStyle,
 }
 
 fn to_json(project: &Project) -> Result<String> {
@@ -46,8 +52,10 @@ fn to_json(project: &Project) -> Result<String> {
                 muted: c.muted,
                 rotation: c.rotation.degrees(),
                 enhance: c.enhance,
+                captions: c.captions.clone(),
             })
             .collect(),
+        caption_style: project.caption_style.clone(),
     };
     Ok(serde_json::to_string_pretty(&file)?)
 }
@@ -87,6 +95,7 @@ fn from_json(
         bail!("Bu proje Editify'ın daha yeni bir sürümüyle kaydedilmiş");
     }
     let mut project = Project::default();
+    project.caption_style = file.caption_style;
     let mut missing = Vec::new();
     for fc in file.clips {
         let name = fc.path.display().to_string();
@@ -114,6 +123,7 @@ fn from_json(
             c.muted = fc.muted;
             c.rotation = Rotation::from_degrees(fc.rotation);
             c.enhance = fc.enhance;
+            c.captions = fc.captions;
         });
     }
     Ok(Loaded { project, missing })
@@ -161,6 +171,14 @@ mod tests {
         c.muted = true;
         c.rotation = Rotation::R270;
         c.enhance = true;
+        c.captions = vec![Caption {
+            words: vec![crate::subtitles::Word {
+                text: "Merhaba".into(),
+                start: 2.0,
+                end: 2.5,
+            }],
+        }];
+        p.caption_style.position = crate::subtitles::style::Position::Top;
 
         let json = to_json(&p).unwrap();
         let loaded = from_json(&json, &dir, |_| Ok(info(10.0))).unwrap();
@@ -172,6 +190,24 @@ mod tests {
         );
         assert_eq!(c.rotation, Rotation::R270);
         assert_eq!(c.path, media);
+        assert_eq!(c.captions[0].text(), "Merhaba");
+        assert_eq!(
+            loaded.project.caption_style.position,
+            crate::subtitles::style::Position::Top
+        );
+    }
+
+    #[test]
+    fn opens_version_1_files() {
+        let dir = temp_dir("v1");
+        std::fs::write(dir.join("e.mp4"), b"x").unwrap();
+        let json = format!(
+            r#"{{"version":1,"clips":[{{"path":{},"in_s":0,"out_s":3,"speed":1,"muted":false,"rotation":0}}]}}"#,
+            serde_json::to_string(&dir.join("e.mp4")).unwrap()
+        );
+        let loaded = from_json(&json, &dir, |_| Ok(info(3.0))).unwrap();
+        assert!(loaded.project.clips[0].captions.is_empty());
+        assert_eq!(loaded.project.caption_style, CaptionStyle::default());
     }
 
     #[test]

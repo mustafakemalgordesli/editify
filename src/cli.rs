@@ -81,6 +81,76 @@ pub fn enhance(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// `editify subtitles <girdi> [-l tr|en|auto] [-o <çıktı.srt>]`: writes an
+/// .srt file using the same speech recognition as the editor.
+pub fn subtitles(args: &[String]) -> Result<()> {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    use crate::subtitles::transcribe::{Transcriber, transcribe};
+    use crate::subtitles::{Language, model, segment, to_srt};
+
+    const USAGE: &str = "Kullanım: editify subtitles <girdi> [-l tr|en|auto] [-o <çıktı.srt>]";
+    let (mut input, mut output, mut lang) = (None, None, Language::Turkish);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-o" | "--output" => output = Some(PathBuf::from(it.next().context(USAGE)?)),
+            "-l" | "--language" => {
+                lang = match it.next().map(String::as_str) {
+                    Some("tr") => Language::Turkish,
+                    Some("en") => Language::English,
+                    Some("auto") => Language::Auto,
+                    _ => bail!("{USAGE}"),
+                }
+            }
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return Ok(());
+            }
+            _ if input.is_none() => input = Some(PathBuf::from(a)),
+            _ => bail!("Beklenmeyen argüman: {a}\n{USAGE}"),
+        }
+    }
+    let input: PathBuf = input.context(USAGE)?;
+    let output = output.unwrap_or_else(|| input.with_extension("srt"));
+
+    if !model::is_installed() {
+        eprintln!("Konuşma tanıma modeli indiriliyor (bir kez, ~550 MB)…");
+        let mut last = 0;
+        model::download(
+            |done, total| {
+                let pct = done * 100 / total.max(1);
+                if pct != last {
+                    last = pct;
+                    eprint!("\r  %{pct}");
+                }
+            },
+            &AtomicBool::new(false),
+        )?;
+        eprintln!();
+    }
+    eprintln!("Yazıya dökülüyor ({}): {}", lang.label(), input.display());
+    let transcriber = Transcriber::load(&model::path())?;
+    let words = transcribe(
+        &transcriber,
+        &input,
+        (0.0, 24.0 * 3600.0),
+        lang,
+        |_| {},
+        Arc::new(AtomicBool::new(false)),
+    )?;
+    drop(transcriber);
+    let items: Vec<(f64, f64, String)> = segment::group(&words)
+        .iter()
+        .map(|c| (c.start(), c.end(), c.text()))
+        .collect();
+    std::fs::write(&output, to_srt(&items))
+        .with_context(|| format!("{} yazılamadı", output.display()))?;
+    eprintln!("{} satır → {}", items.len(), output.display());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

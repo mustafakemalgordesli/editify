@@ -13,7 +13,7 @@ use crate::media::decoder::{Frame, Poll, VideoStream};
 use crate::media::enhance::{self, Analysis};
 use crate::media::export::{ExportJob, ExportStatus};
 use crate::media::probe::probe;
-use crate::project::{Clip, EnhanceState, Project};
+use crate::project::{EnhanceState, Project};
 use crate::util::ffmpeg_available;
 
 pub const VIDEO_EXTS: &[&str] = &[
@@ -58,13 +58,26 @@ pub struct EditorApp {
     analysis_rx: Receiver<AnalysisResult>,
 
     pub(crate) history: History,
-    /// Clips as last saved (or opened), to tell whether there are unsaved changes.
-    pub(crate) saved_clips: Vec<Clip>,
+    /// State as last saved (or opened), to tell whether there are unsaved changes.
+    pub(crate) saved: crate::history::Snapshot,
     pub(crate) project_path: Option<PathBuf>,
     pub(crate) confirm: Option<PendingAction>,
     pub(crate) window_title: String,
     pub(crate) quit_allowed: bool,
     pub(crate) quit_requested: bool,
+
+    pub(crate) inspector_tab: InspectorTab,
+    pub(crate) caption_run: Option<crate::captions::CaptionRun>,
+    pub(crate) caption_overlay: Option<crate::captions::CaptionOverlay>,
+    /// Caption row being edited: (clip id, caption index, text buffer).
+    pub(crate) caption_edit: Option<(u64, usize, String)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum InspectorTab {
+    #[default]
+    Clip,
+    Subtitles,
 }
 
 impl EditorApp {
@@ -112,12 +125,16 @@ impl EditorApp {
             analysis_tx,
             analysis_rx,
             history: History::default(),
-            saved_clips: Vec::new(),
+            saved: Default::default(),
             project_path: None,
             confirm: None,
             window_title: String::new(),
             quit_allowed: false,
             quit_requested: false,
+            inspector_tab: InspectorTab::Clip,
+            caption_run: None,
+            caption_overlay: None,
+            caption_edit: None,
         }
     }
 
@@ -607,12 +624,18 @@ impl EditorApp {
 }
 
 impl eframe::App for EditorApp {
+    fn on_exit(&mut self) {
+        self.shutdown_captions();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.window_housekeeping(&ctx);
         self.handle_input(&ctx);
         self.update_enhance(&ctx);
+        self.update_captions();
         self.tick(&ctx);
+        self.update_caption_overlay(&ctx);
 
         self.top_bar(ui);
         self.inspector(ui);

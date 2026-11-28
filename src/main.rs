@@ -2,12 +2,14 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod captions;
 mod cli;
 mod file_actions;
 mod history;
 mod media;
 mod project;
 mod project_file;
+mod subtitles;
 mod ui;
 mod util;
 
@@ -15,9 +17,15 @@ use eframe::egui;
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("enhance") {
+    type Subcommand = fn(&[String]) -> anyhow::Result<()>;
+    let command: Option<Subcommand> = match args.first().map(String::as_str) {
+        Some("enhance") => Some(cli::enhance),
+        Some("subtitles") => Some(cli::subtitles),
+        _ => None,
+    };
+    if let Some(run) = command {
         attach_console();
-        if let Err(e) = cli::enhance(&args[1..]) {
+        if let Err(e) = run(&args[1..]) {
             eprintln!("Hata: {e:#}");
             std::process::exit(1);
         }

@@ -1,0 +1,365 @@
+//! Draws a caption into a transparent RGBA band. The same output is shown in
+//! the preview and burned into exports, so what you see is what you get.
+
+use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
+
+use super::Caption;
+use super::style::{CaptionStyle, Mode, Rgba, uppercase};
+
+static FONT_DATA: &[u8] = include_bytes!("../../assets/fonts/Montserrat-ExtraBold.ttf");
+
+fn font() -> FontRef<'static> {
+    FontRef::try_from_slice(FONT_DATA).expect("bundled font is valid")
+}
+
+const MAX_LINES: usize = 2;
+const LINE_SPACING: f32 = 1.15;
+const ACTIVE_SCALE: f32 = 1.1;
+
+/// Where the caption band sits in a `w`x`h` frame: `(band height, top y)`.
+/// The band has a fixed size for a given style, so exports can stream it.
+pub fn band_geometry(style: &CaptionStyle, w: u32, h: u32) -> (u32, u32) {
+    let px = font_px(style, w, h);
+    let band_h = ((px * (LINE_SPACING * MAX_LINES as f32 + 0.6)).ceil() as u32)
+        .min(h)
+        .max(2);
+    let band_h = band_h + band_h % 2;
+    let center = style.position.center() * h as f32;
+    let top = (center - band_h as f32 / 2.0).clamp(0.0, (h - band_h) as f32) as u32;
+    (band_h, top & !1)
+}
+
+fn font_px(style: &CaptionStyle, w: u32, h: u32) -> f32 {
+    // Portrait videos would get huge text from height alone; cap by width too.
+    (style.size * h as f32)
+        .min(style.size * 1.6 * w as f32)
+        .max(8.0)
+}
+
+pub struct Band {
+    pub width: u32,
+    pub height: u32,
+    /// Straight (non-premultiplied) RGBA.
+    pub rgba: Vec<u8>,
+}
+
+struct Placed {
+    text: String,
+    x: f32,
+    line: usize,
+    width: f32,
+    active: bool,
+}
+
+/// Renders `caption` (with word `active` highlighted) for a `w`x`h` video.
+pub fn render(
+    caption: &Caption,
+    active: Option<usize>,
+    style: &CaptionStyle,
+    w: u32,
+    h: u32,
+) -> Band {
+    let (band_h, _) = band_geometry(style, w, h);
+    let mut px = font_px(style, w, h);
+    let font = font();
+    let max_w = w as f32 * 0.86;
+
+    let words: Vec<String> = caption
+        .words
+        .iter()
+        .map(|wd| {
+            if style.uppercase {
+                uppercase(&wd.text, style.language)
+            } else {
+                wd.text.clone()
+            }
+        })
+        .collect();
+
+    // Wrap into at most MAX_LINES; shrink the font until it fits.
+    let placed = loop {
+        let sf = font.as_scaled(PxScale::from(px));
+        let space = sf.h_advance(font.glyph_id(' '));
+        let width_of = |s: &str| {
+            let mut wsum = 0.0;
+            let mut prev = None;
+            for c in s.chars() {
+                let id = font.glyph_id(c);
+                if let Some(p) = prev {
+                    wsum += sf.kern(p, id);
+                }
+                wsum += sf.h_advance(id);
+                prev = Some(id);
+            }
+            wsum
+        };
+        // In highlight mode every word gets room for its grown size, so the
+        // line neither overlaps nor shifts as the highlight moves.
+        let grow = if style.mode == Mode::Highlight {
+            ACTIVE_SCALE
+        } else {
+            1.0
+        };
+        let mut lines: Vec<Vec<(usize, f32)>> = vec![Vec::new()];
+        let mut line_w = 0.0;
+        for (i, wd) in words.iter().enumerate() {
+            let ww = width_of(wd) * grow;
+            let needed = if lines.last().unwrap().is_empty() {
+                ww
+            } else {
+                line_w + space + ww
+            };
+            if needed > max_w && !lines.last().unwrap().is_empty() {
+                lines.push(Vec::new());
+                line_w = ww;
+            } else {
+                line_w = needed;
+            }
+            lines.last_mut().unwrap().push((i, ww));
+        }
+        if lines.len() <= MAX_LINES || px <= 10.0 {
+            let mut placed = Vec::new();
+            for (li, line) in lines.iter().enumerate() {
+                let total: f32 = line.iter().map(|(_, ww)| ww).sum::<f32>()
+                    + space * (line.len().saturating_sub(1)) as f32;
+                let mut x = (w as f32 - total) / 2.0;
+                for &(i, ww) in line {
+                    placed.push(Placed {
+                        text: words[i].clone(),
+                        x,
+                        line: li,
+                        width: ww,
+                        active: style.mode == Mode::Highlight && active == Some(i),
+                    });
+                    x += ww + space;
+                }
+            }
+            break (placed, lines.len());
+        }
+        px *= 0.9;
+    };
+    let (placed, n_lines) = placed;
+
+    let (bw, bh) = (w as usize, band_h as usize);
+    let mut fill = vec![0f32; bw * bh];
+    let mut hi = vec![0f32; bw * bh];
+    let line_h = px * LINE_SPACING;
+    let ascent = font.as_scaled(PxScale::from(px)).ascent();
+    let block_h = line_h * (n_lines as f32 - 1.0) + px;
+    let top = (bh as f32 - block_h) / 2.0;
+
+    for p in &placed {
+        let scale = if p.active { px * ACTIVE_SCALE } else { px };
+        let sf = font.as_scaled(PxScale::from(scale));
+        // Centre the word (at its current size) in its reserved box.
+        let natural = {
+            let mut wsum = 0.0;
+            let mut prev = None;
+            for c in p.text.chars() {
+                let id = font.glyph_id(c);
+                if let Some(pr) = prev {
+                    wsum += sf.kern(pr, id);
+                }
+                wsum += sf.h_advance(id);
+                prev = Some(id);
+            }
+            wsum
+        };
+        let mut x = p.x + (p.width - natural) / 2.0;
+        let baseline = top + p.line as f32 * line_h + ascent * (scale / px) - (scale - px) / 2.0;
+        let target = if p.active { &mut hi } else { &mut fill };
+        let mut prev = None;
+        for c in p.text.chars() {
+            let id = font.glyph_id(c);
+            if let Some(pr) = prev {
+                x += sf.kern(pr, id);
+            }
+            let glyph = id.with_scale_and_position(scale, point(x, baseline));
+            if let Some(outline) = font.outline_glyph(glyph) {
+                let b = outline.px_bounds();
+                outline.draw(|gx, gy, cov| {
+                    let (xx, yy) = (b.min.x as i32 + gx as i32, b.min.y as i32 + gy as i32);
+                    if xx >= 0 && yy >= 0 && (xx as usize) < bw && (yy as usize) < bh {
+                        let i = yy as usize * bw + xx as usize;
+                        target[i] = (target[i] + cov).min(1.0);
+                    }
+                });
+            }
+            x += sf.h_advance(id);
+            prev = Some(id);
+        }
+    }
+
+    // Outline: dilate the combined text coverage with a disc.
+    let r = (px * 0.13).max(2.0);
+    let ri = r.ceil() as i32;
+    let offsets: Vec<(i32, i32, f32)> = (-ri..=ri)
+        .flat_map(|dy| (-ri..=ri).map(move |dx| (dx, dy)))
+        .filter_map(|(dx, dy)| {
+            let d = ((dx * dx + dy * dy) as f32).sqrt();
+            (d <= r + 0.5).then(|| (dx, dy, (r + 0.5 - d).clamp(0.0, 1.0)))
+        })
+        .collect();
+    let text_cov: Vec<f32> = fill
+        .iter()
+        .zip(&hi)
+        .map(|(a, b)| (a + b).min(1.0))
+        .collect();
+    // Only scan rows/cols near text.
+    let mut stroke = vec![0f32; bw * bh];
+    for y in 0..bh {
+        for x in 0..bw {
+            let c = text_cov[y * bw + x];
+            if c <= 0.0 {
+                continue;
+            }
+            for &(dx, dy, wgt) in &offsets {
+                let (xx, yy) = (x as i32 + dx, y as i32 + dy);
+                if xx >= 0 && yy >= 0 && (xx as usize) < bw && (yy as usize) < bh {
+                    let i = yy as usize * bw + xx as usize;
+                    let v = c * wgt;
+                    if v > stroke[i] {
+                        stroke[i] = v;
+                    }
+                }
+            }
+        }
+    }
+
+    // Soft drop shadow: the outline shape, shifted down, at partial opacity.
+    let shift = (r * 0.8).round() as usize;
+    let shadow_at = |i: usize| -> f32 {
+        let (x, y) = (i % bw, i / bw);
+        if y >= shift {
+            stroke[(y - shift) * bw + x] * 0.45
+        } else {
+            0.0
+        }
+    };
+
+    let mut rgba = vec![0u8; bw * bh * 4];
+    let over = |dst: &mut [f32; 4], col: Rgba, a: f32| {
+        let a = a * col[3] as f32 / 255.0;
+        if a <= 0.0 {
+            return;
+        }
+        let out_a = a + dst[3] * (1.0 - a);
+        for k in 0..3 {
+            dst[k] = (col[k] as f32 * a + dst[k] * dst[3] * (1.0 - a)) / out_a.max(1e-6);
+        }
+        dst[3] = out_a;
+    };
+    for i in 0..bw * bh {
+        let shadow = shadow_at(i);
+        if stroke[i] <= 0.0 && shadow <= 0.0 {
+            continue;
+        }
+        let mut px4 = [0f32; 4];
+        over(&mut px4, [0, 0, 0, 255], shadow);
+        over(&mut px4, style.outline, stroke[i]);
+        over(&mut px4, style.text, fill[i]);
+        over(&mut px4, style.highlight, hi[i]);
+        rgba[i * 4] = px4[0].round() as u8;
+        rgba[i * 4 + 1] = px4[1].round() as u8;
+        rgba[i * 4 + 2] = px4[2].round() as u8;
+        rgba[i * 4 + 3] = (px4[3] * 255.0).round() as u8;
+    }
+    Band {
+        width: w,
+        height: band_h,
+        rgba,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::subtitles::Word;
+
+    fn cap(text: &str) -> Caption {
+        Caption {
+            words: text
+                .split(' ')
+                .enumerate()
+                .map(|(i, t)| Word {
+                    text: t.into(),
+                    start: i as f64,
+                    end: i as f64 + 0.9,
+                })
+                .collect(),
+        }
+    }
+
+    fn colored_pixels(b: &Band, col: Rgba) -> usize {
+        b.rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[3] == 255 && p[0] == col[0] && p[1] == col[1] && p[2] == col[2])
+            .count()
+    }
+
+    #[test]
+    fn band_has_fixed_size_and_stays_in_frame() {
+        let s = CaptionStyle::default();
+        let (bh, top) = band_geometry(&s, 1920, 1080);
+        assert!(bh > 0 && top + bh <= 1080);
+        let b = render(&cap("Merhaba dünya"), Some(0), &s, 1920, 1080);
+        assert_eq!((b.width, b.height), (1920, bh));
+        assert_eq!(b.rgba.len(), (1920 * bh * 4) as usize);
+    }
+
+    #[test]
+    fn active_word_is_highlighted() {
+        let s = CaptionStyle::default();
+        let with = render(&cap("Şimdi izleyin"), Some(1), &s, 1280, 720);
+        assert!(colored_pixels(&with, s.highlight) > 100);
+        assert!(colored_pixels(&with, s.text) > 100);
+        let line = CaptionStyle {
+            mode: Mode::Line,
+            ..s.clone()
+        };
+        let without = render(&cap("Şimdi izleyin"), Some(1), &line, 1280, 720);
+        assert_eq!(colored_pixels(&without, s.highlight), 0);
+    }
+
+    #[test]
+    fn long_text_wraps_and_fits() {
+        let s = CaptionStyle::default();
+        let b = render(
+            &cap("Bu çok uzun bir altyazı satırı ekranın genişliğine sığmayacak kadar uzun"),
+            None,
+            &s,
+            720,
+            1280,
+        );
+        // Nothing drawn in the outer 2% margins: text was wrapped/shrunk to fit.
+        let margin = (720.0 * 0.02) as usize;
+        for row in b.rgba.as_chunks::<{ 720 * 4 }>().0.iter() {
+            assert!(
+                row[..margin * 4]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|p| p[3] == 0)
+            );
+            assert!(
+                row[(720 - margin) * 4..]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|p| p[3] == 0)
+            );
+        }
+    }
+
+    #[test]
+    fn turkish_glyphs_render() {
+        let s = CaptionStyle {
+            uppercase: true,
+            ..CaptionStyle::default()
+        };
+        let b = render(&cap("ğüşıöç"), None, &s, 1280, 720);
+        assert!(colored_pixels(&b, s.text) > 200);
+    }
+}

@@ -1,16 +1,16 @@
 # Editify
 
-Rust + egui ile yazılmış minimal bir video editörü. Video çözme/kodlama işini sistemdeki `ffmpeg` / `ffprobe` yapar.
+Rust + egui ile yazılmış minimal bir video editörü. **Kurulum gerektirmez:** ffmpeg ve konuşma tanıma (Whisper) uygulamanın içinde gelir.
 
-## Gereksinimler
-- Rust (rustup): `brew install rustup && rustup default stable`
-  (Homebrew rustup keg-only'dir: `export PATH=/opt/homebrew/opt/rustup/bin:$PATH`)
-- ffmpeg: `brew install ffmpeg`
+## İndirme ve ilk açılış
+GitHub Releases sayfasından platformuna uygun dosyayı indir:
 
-## Çalıştırma
-```bash
-cargo run --release
-```
+- **macOS (Apple Silicon):** `Editify-<sürüm>-macos-arm64.dmg`. Aç, Editify'ı Uygulamalar klasörüne sürükle.
+  Uygulama imzasız olduğu için ilk açılışta macOS engeller. Bir kez şunu yap: Sistem Ayarları → Gizlilik ve Güvenlik → en altta "Editify engellendi" yanındaki **Yine de Aç**.
+- **Windows (x64):** `Editify-<sürüm>-windows-x64-setup.exe` (kurulum) ya da `…-portable.zip` (zip'i aç, `Editify.exe`'yi çalıştır).
+  SmartScreen uyarısında **Ek bilgi → Yine de çalıştır**.
+
+Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında konuşma tanıma modeli uygulamanın içinden bir kez indirilir (~550 MB); sonrasında internetsiz çalışır.
 
 ## Özellikler
 - Video ekleme (buton ya da sürükle-bırak), önizleme, sesli oynatma, zaman çubuğunda gezinme
@@ -18,6 +18,7 @@ cargo run --release
 - Timeline: birden çok klibi sıralama (sürükle ya da ◀/▶), playhead'de bölme, silme
 - Klip başına hız (0.25x–4x), sesi kapatma, 90° döndürme
 - Otomatik ses iyileştirme (klip başına, aşağıya bakın)
+- Renkli otomatik altyazı, Türkçe ve İngilizce (aşağıya bakın)
 - Geri al / yinele (100 adım). Bir sürükleme ya da kaydırıcı hareketi tek adım sayılır.
 - Projeyi `.editify` dosyası olarak kaydetme ve açma. Kaydedilmemiş değişiklik varsa pencere başlığında `•` görünür; yeni proje açarken, başka proje açarken ya da çıkarken sorulur.
 - MP4 olarak dışa aktarma (H.264 + AAC). İlerleme çubuğu ve iptal düğmesi var.
@@ -41,6 +42,19 @@ cargo run --release -- enhance konusma.mp4 -o konusma_temiz.mp4   # görüntü o
 cargo run --release -- enhance kayit.wav -o kayit_temiz.wav        # wav / flac / mp3 / m4a çıktısı da olur
 ```
 
+## Otomatik altyazı
+Sağ paneldeki **Altyazı** sekmesi:
+
+1. Dili seç (Türkçe / English / Otomatik algıla), **Bu klibe oluştur** ya da **Tüm kliplere** tıkla. Konuşma bilgisayarında, Whisper large-v3-turbo modeliyle yazıya dökülür; ses hiçbir sunucuya gönderilmez.
+2. Kelimeler kısa satırlara otomatik bölünür (en fazla 5 kelime / 32 karakter; cümle sonunda ve duraklamalarda yeni satır).
+3. Bir satıra tıklayıp metni düzeltebilir, ✕ ile silebilir, zamanına tıklayıp o ana gidebilirsin. Düzeltmeler de geri alınabilir.
+4. **Stil:** kelime vurgusu (konuşulan kelime renkli ve büyük) ya da düz satır; vurgu, yazı ve kenarlık renkleri; boyut; konum (alt/orta/üst); BÜYÜK HARF (Türkçe i/İ kurallarıyla).
+5. Altyazılar dışa aktarılan videoya yakılır; önizlemede gördüğünle birebir aynıdır. **SRT kaydet** ile ayrı bir `.srt` dosyası da alabilirsin.
+
+Komut satırından `.srt` üretmek için: `editify subtitles video.mp4 -l tr -o video.srt` (`-l tr|en|auto`).
+
+Altyazılar klibe bağlıdır: klibi kırpar, hızlandırır ya da yerini değiştirirsen senkron kalır.
+
 ## Kısayollar
 | Tuş | İşlev |
 |---|---|
@@ -57,6 +71,26 @@ cargo run --release -- enhance kayit.wav -o kayit_temiz.wav        # wav / flac 
 ## Proje dosyası
 `.editify` dosyası yalnızca düzenleme kararlarını tutan küçük bir JSON'dur: medya yolları, giriş/çıkış, hız, sessiz, döndürme, ses iyileştirme. Medya bilgisi açılışta yeniden okunur, ses analizi de otomatik olarak yeniden yapılır. Bir video kaydedilen yolda bulunamazsa proje dosyasının yanındaki aynı adlı dosya denenir; o da yoksa açılışta hangi kliplerin eksik olduğu gösterilir.
 
+## Kaynaktan derleme
+Gerekenler: Rust (rustup), cmake (whisper.cpp derlemesi için); macOS'ta Xcode Command Line Tools, Windows'ta Visual Studio Build Tools.
+
+```bash
+# macOS
+./scripts/build-ffmpeg-macos.sh      # LGPL ffmpeg'i vendor/ altına derler (bir kez)
+cargo run --release
+./scripts/package-macos.sh           # dist/Editify-<sürüm>-macos-arm64.dmg
+```
+```powershell
+# Windows
+./scripts/fetch-ffmpeg-windows.ps1   # LGPL ffmpeg'i vendor/ altına indirir (bir kez)
+cargo run --release
+./scripts/package-windows.ps1        # dist/ altına kurulum .exe ve portable .zip
+```
+`v*` etiketi push edildiğinde GitHub Actions iki platformu da derleyip test eder ve dosyaları Release'e ekler.
+
+## Lisanslar
+Editify ile birlikte gelen üçüncü taraf bileşenler: FFmpeg (LGPL, GPL bileşen içermez), whisper.cpp (MIT), Whisper modeli (MIT), Montserrat fontu (OFL). Ayrıntılar `LICENSES/THIRD-PARTY.md` dosyasında; paketlerde `licenses/` klasöründe.
+
 ## Yapı
 ```
 src/
@@ -66,18 +100,22 @@ src/
   history.rs       geri al / yinele geçmişi
   project_file.rs  .editify kaydetme / açma
   file_actions.rs  yeni/aç/kaydet, geri al, kaydedilmemiş değişiklik uyarısı
-  util.rs          ffmpeg yolu bulma, zaman biçimlendirme
+  util.rs          gömülü ffmpeg'i bulma, platform yardımcıları, zaman biçimlendirme
   media/probe.rs   ffprobe ile süre, boyut, fps, ses bilgisi
   media/decoder.rs önizleme kareleri (ffmpeg → ham RGBA)
   media/audio.rs   önizleme sesi (ffmpeg → f32 PCM → rodio)
   media/export.rs  filter_complex üretimi ve dışa aktarma işi
   media/enhance.rs otomatik ses iyileştirme: analiz + filtre zinciri
   cli.rs           `editify enhance` komutu
+  captions.rs      altyazı işleri (arka planda yazıya dökme), önizleme katmanı, SRT
+  subtitles/       Whisper modeli ve yazıya dökme, satır bölme, stil, çizici
+  media/encoder.rs platforma göre H.264 kodlayıcı seçimi
   ui/              üst bar + önizleme, timeline, inspector
 ```
 
 ## Testler
 ```bash
 cargo test                 # birim testleri
-cargo test -- --ignored    # gerçek ffmpeg ile uçtan uca dışa aktarma testleri (iyileştirmeli dahil)
+cargo test -- --ignored    # uçtan uca: dışa aktarma, ses iyileştirme, altyazılı export,
+                           # Türkçe/İngilizce yazıya dökme (macOS, model indirilmiş olmalı)
 ```

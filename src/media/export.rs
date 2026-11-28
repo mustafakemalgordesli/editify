@@ -1,6 +1,6 @@
 //! Rendering the timeline to a single MP4 with one ffmpeg `filter_complex`.
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail};
 use super::encoder::{self, VideoEncoder};
 use super::{ChildHandle, kill};
 use crate::project::Project;
+use crate::subtitles::render::{band_geometry, render};
 use crate::util::{command, num};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -83,11 +84,67 @@ pub fn build_filter_graph(project: &Project) -> String {
         ));
         concat.push_str(&format!("[v{i}][a{i}]"));
     }
-    g.push_str(&format!(
-        "{concat}concat=n={}:v=1:a=1[outv][outa]",
-        project.clips.len()
-    ));
+    if project.has_captions() {
+        // Captions arrive as an extra RGBA input (index = number of clips),
+        // streamed by `write_caption_frames`, and are laid over the video.
+        let n = project.clips.len();
+        let (_, top) = band_geometry(&project.caption_style, w, h);
+        g.push_str(&format!(
+            "{concat}concat=n={n}:v=1:a=1[cv][outa];\
+             [cv][{n}:v]overlay=0:{top}:eof_action=pass:format=auto,format=yuv420p[outv]"
+        ));
+    } else {
+        g.push_str(&format!(
+            "{concat}concat=n={}:v=1:a=1[outv][outa]",
+            project.clips.len()
+        ));
+    }
     g
+}
+
+/// The caption layer's input arguments (raw RGBA band frames on stdin).
+fn caption_input_args(project: &Project) -> Vec<String> {
+    let (w, h, fps) = output_format(project);
+    let (band_h, _) = band_geometry(&project.caption_style, w, h);
+    [
+        "-f".to_string(),
+        "rawvideo".into(),
+        "-pix_fmt".into(),
+        "rgba".into(),
+        "-video_size".into(),
+        format!("{w}x{band_h}"),
+        "-framerate".into(),
+        num(fps),
+        "-i".into(),
+        "pipe:0".into(),
+    ]
+    .to_vec()
+}
+
+/// Streams the caption layer: one band image per output frame, re-rendered
+/// only when the visible caption or highlighted word changes.
+pub fn write_caption_frames(project: &Project, out: &mut impl Write) -> std::io::Result<()> {
+    let (w, h, fps) = output_format(project);
+    let (band_h, _) = band_geometry(&project.caption_style, w, h);
+    let blank = vec![0u8; (w * band_h * 4) as usize];
+    let frames = (project.duration() * fps).ceil() as u64 + 1;
+    let mut last_key = None;
+    let mut current = blank.clone();
+    for n in 0..frames {
+        let key = project.caption_at(n as f64 / fps);
+        if key != last_key {
+            current = match key {
+                Some((ci, cap, word)) => {
+                    let caption = &project.clips[ci].captions[cap];
+                    render(caption, Some(word), &project.caption_style, w, h).rgba
+                }
+                None => blank.clone(),
+            };
+            last_key = key;
+        }
+        out.write_all(&current)?;
+    }
+    out.flush()
 }
 
 pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<String> {
@@ -112,6 +169,9 @@ pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<Strin
             c.path.to_string_lossy().into_owned(),
         ]);
     }
+    if project.has_captions() {
+        a.extend(caption_input_args(project));
+    }
     a.extend(["-filter_complex".into(), build_filter_graph(project)]);
     a.extend(["-map", "[outv]", "-map", "[outa]"].map(String::from));
     let (w, h, fps) = output_format(project);
@@ -134,15 +194,30 @@ impl ExportJob {
         let enc = encoder::detect()
             .context("Bu sistemde kullanılabilir bir H.264 kodlayıcı bulunamadı")?;
         let total = project.duration().max(0.001);
+        let captions = project.has_captions();
         let mut child = command("ffmpeg")
             .args(build_args(project, &out, enc))
-            .stdin(Stdio::null())
+            .stdin(if captions {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .context("ffmpeg başlatılamadı")?;
         let stdout = child.stdout.take().context("ffmpeg çıktısı yok")?;
         let mut stderr = child.stderr.take().context("ffmpeg hata çıktısı yok")?;
+        if captions {
+            let mut stdin = child.stdin.take().context("ffmpeg girdisi yok")?;
+            let mut layer = Project::default();
+            layer.set_clips(project.clips.clone());
+            layer.caption_style = project.caption_style.clone();
+            // A write error just means ffmpeg stopped (finished, failed or cancelled).
+            std::thread::spawn(move || {
+                let _ = write_caption_frames(&layer, &mut stdin);
+            });
+        }
         let child: ChildHandle = Arc::new(Mutex::new(Some(child)));
         let status = Arc::new(Mutex::new(ExportStatus::Running(0.0)));
 
@@ -439,5 +514,146 @@ mod tests {
             .and_then(|v| v.trim_end_matches(['"', ',']).parse().ok())
             .expect("loudness measured");
         assert!((i - TARGET_I).abs() < 1.0, "output loudness {i}");
+    }
+
+    fn with_caption(p: &mut Project) {
+        use crate::subtitles::{Caption, Word};
+        p.clips[0].captions = vec![Caption {
+            words: vec![
+                Word {
+                    text: "Merhaba".into(),
+                    start: 1.0,
+                    end: 1.6,
+                },
+                Word {
+                    text: "dünya".into(),
+                    start: 1.6,
+                    end: 2.4,
+                },
+            ],
+        }];
+    }
+
+    #[test]
+    fn captions_add_an_overlay_input() {
+        let mut p = Project::default();
+        p.add("a.mp4".into(), info(1280, 720, true));
+        with_caption(&mut p);
+        let g = build_filter_graph(&p);
+        assert!(g.contains("[cv][1:v]overlay=0:"), "{g}");
+        assert!(g.ends_with("[outv]"));
+        let a = build_args(&p, Path::new("o.mp4"), VideoEncoder::X264);
+        let i = a.iter().position(|x| x == "pipe:0").unwrap();
+        assert_eq!(a[i - 1], "-i");
+        assert!(a.contains(&"rgba".to_string()));
+    }
+
+    #[test]
+    fn caption_stream_has_one_band_per_frame() {
+        let mut p = Project::default();
+        p.add(
+            "a.mp4".into(),
+            MediaInfo {
+                duration: 3.0,
+                width: 320,
+                height: 240,
+                fps: 10.0,
+                has_audio: false,
+            },
+        );
+        with_caption(&mut p);
+        let mut buf = Vec::new();
+        write_caption_frames(&p, &mut buf).unwrap();
+        let (bh, _) = band_geometry(&p.caption_style, 320, 240);
+        let frame = (320 * bh * 4) as usize;
+        assert_eq!(buf.len(), frame * 31);
+        // Frame 0 (t=0) is empty, frame 12 (t=1.2) shows the caption.
+        assert!(buf[..frame].iter().all(|b| *b == 0));
+        assert!(buf[12 * frame..13 * frame].iter().any(|b| *b != 0));
+    }
+
+    /// Burned-in captions appear in the exported video: `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn end_to_end_captioned_export() {
+        use crate::media::probe::probe;
+        use crate::subtitles::render::band_geometry;
+        let dir = std::env::temp_dir().join("editify_e2e");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("blue.mp4");
+        // Plain blue video: any white/yellow pixels must come from captions.
+        assert!(
+            command("ffmpeg")
+                .args([
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=blue:s=640x360:r=25:d=4",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "anullsrc=r=48000:cl=stereo",
+                    "-t",
+                    "4",
+                    "-pix_fmt",
+                    "yuv420p"
+                ])
+                .arg(&src)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut p = Project::default();
+        p.add(src.clone(), probe(&src).unwrap());
+        with_caption(&mut p);
+        let out = dir.join("captioned.mp4");
+        let mut child = command("ffmpeg")
+            .args(build_args(&p, &out, encoder::detect().unwrap()))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        write_caption_frames(&p, &mut stdin).unwrap();
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
+
+        let frame_at = |t: &str| {
+            command("ffmpeg")
+                .args(["-loglevel", "error", "-ss", t, "-i"])
+                .arg(&out)
+                .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+                .output()
+                .unwrap()
+                .stdout
+        };
+        let (bh, top) = band_geometry(&p.caption_style, 640, 360);
+        let bright_in_band = |f: &[u8]| {
+            f.as_chunks::<3>()
+                .0
+                .iter()
+                .enumerate()
+                .filter(|(i, px)| {
+                    let y = (*i / 640) as u32;
+                    y >= top && y < top + bh && px[0] > 200 && px[1] > 180
+                })
+                .count()
+        };
+        assert_eq!(
+            bright_in_band(&frame_at("0.3")),
+            0,
+            "no caption before speech"
+        );
+        assert!(
+            bright_in_band(&frame_at("1.2")) > 300,
+            "caption visible while spoken"
+        );
+        assert!(
+            bright_in_band(&frame_at("3.5")) == 0,
+            "caption gone after hold"
+        );
     }
 }

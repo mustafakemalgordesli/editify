@@ -134,6 +134,9 @@ impl EditorApp {
             if c.enhance && c.plays_audio() {
                 tags.push("ses+".into());
             }
+            if !c.captions.is_empty() {
+                tags.push("altyazı".into());
+            }
             if c.rotation.degrees() != 0 {
                 tags.push(format!("{}°", c.rotation.degrees()));
             }

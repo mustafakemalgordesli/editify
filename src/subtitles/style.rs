@@ -1,0 +1,128 @@
+//! Caption look: one style per project.
+
+use serde::{Deserialize, Serialize};
+
+use super::Language;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Mode {
+    /// Reels/Shorts style: the spoken word is coloured and slightly larger.
+    #[default]
+    Highlight,
+    /// Classic: the whole line in one colour.
+    Line,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Position {
+    #[default]
+    Bottom,
+    Middle,
+    Top,
+}
+
+impl Position {
+    pub const ALL: [Position; 3] = [Position::Top, Position::Middle, Position::Bottom];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Bottom => "Alt",
+            Self::Middle => "Orta",
+            Self::Top => "Üst",
+        }
+    }
+
+    /// Vertical centre of the caption, as a fraction of the video height.
+    pub fn center(self) -> f32 {
+        match self {
+            Self::Bottom => 0.80,
+            Self::Middle => 0.50,
+            Self::Top => 0.18,
+        }
+    }
+}
+
+pub type Rgba = [u8; 4];
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CaptionStyle {
+    pub mode: Mode,
+    pub text: Rgba,
+    pub highlight: Rgba,
+    pub outline: Rgba,
+    /// Font size as a fraction of the video height.
+    pub size: f32,
+    pub position: Position,
+    pub uppercase: bool,
+    /// Language used for new transcriptions.
+    pub language: Language,
+}
+
+impl Default for CaptionStyle {
+    fn default() -> Self {
+        Self {
+            mode: Mode::Highlight,
+            text: [255, 255, 255, 255],
+            highlight: PRESETS[0].1,
+            outline: [0, 0, 0, 255],
+            size: 0.055,
+            position: Position::Bottom,
+            uppercase: true,
+            language: Language::Turkish,
+        }
+    }
+}
+
+/// Ready-made highlight colours.
+pub const PRESETS: [(&str, Rgba); 6] = [
+    ("Sarı", [255, 214, 10, 255]),
+    ("Yeşil", [59, 240, 122, 255]),
+    ("Pembe", [255, 79, 163, 255]),
+    ("Mavi", [56, 182, 255, 255]),
+    ("Turuncu", [255, 138, 0, 255]),
+    ("Mor", [176, 108, 255, 255]),
+];
+
+/// Uppercases with Turkish rules when the text is Turkish (i → İ, ı → I).
+pub fn uppercase(text: &str, language: Language) -> String {
+    let turkish = match language {
+        Language::Turkish => true,
+        Language::English => false,
+        Language::Auto => text.chars().any(|c| "ğĞşŞıİöÖüÜçÇ".contains(c)),
+    };
+    if turkish {
+        text.chars()
+            .map(|c| match c {
+                'i' => "İ".to_string(),
+                'ı' => "I".to_string(),
+                c => c.to_uppercase().collect(),
+            })
+            .collect()
+    } else {
+        text.to_uppercase()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turkish_uppercase() {
+        assert_eq!(
+            uppercase("istanbul ılık", Language::Turkish),
+            "İSTANBUL ILIK"
+        );
+        assert_eq!(uppercase("this is it", Language::English), "THIS IS IT");
+        assert_eq!(uppercase("şimdi izle", Language::Auto), "ŞİMDİ İZLE");
+        assert_eq!(uppercase("simple", Language::Auto), "SIMPLE");
+    }
+
+    #[test]
+    fn old_project_files_get_defaults() {
+        let s: CaptionStyle = serde_json::from_str(r#"{"uppercase":false}"#).unwrap();
+        assert!(!s.uppercase);
+        assert_eq!(s.mode, Mode::Highlight);
+    }
+}

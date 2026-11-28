@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use eframe::egui::{self, RichText, ViewportCommand};
 
 use crate::app::EditorApp;
-use crate::history::same_edits;
-use crate::project::{Clip, EnhanceState, Project};
+use crate::history::{Snapshot, same_edits};
+use crate::project::{EnhanceState, Project};
 use crate::project_file::{self, EXTENSION};
 
 /// Something that would replace or close the current project.
@@ -20,7 +20,7 @@ pub enum PendingAction {
 
 impl EditorApp {
     pub(crate) fn is_dirty(&self) -> bool {
-        !same_edits(&self.saved_clips, &self.project.clips)
+        !same_edits(&self.saved, &self.project.snapshot())
     }
 
     // ---------- undo / redo ----------
@@ -29,25 +29,27 @@ impl EditorApp {
     /// a mouse button is held so a whole drag becomes a single step.
     pub(crate) fn commit_history(&mut self, ctx: &egui::Context) {
         if !ctx.input(|i| i.pointer.any_down()) {
-            self.history.commit(&self.project.clips);
+            self.history.commit(&self.project.snapshot());
         }
     }
 
     pub(crate) fn undo(&mut self) {
-        match self.history.undo(&self.project.clips) {
-            Some(clips) => self.restore(clips),
+        match self.history.undo(&self.project.snapshot()) {
+            Some(s) => self.restore(s),
             None => self.info("Geri alınacak bir şey yok"),
         }
     }
 
     pub(crate) fn redo(&mut self) {
-        match self.history.redo(&self.project.clips) {
-            Some(clips) => self.restore(clips),
+        match self.history.redo(&self.project.snapshot()) {
+            Some(s) => self.restore(s),
             None => self.info("Yinelenecek bir şey yok"),
         }
     }
 
-    fn restore(&mut self, mut clips: Vec<Clip>) {
+    fn restore(&mut self, snapshot: Snapshot) {
+        let Snapshot { mut clips, style } = snapshot;
+        self.project.caption_style = style;
         // Keep finished audio analyses so undo doesn't trigger a re-analysis.
         for c in &mut clips {
             if let Some(cur) = self.project.clips.iter().find(|o| o.id == c.id)
@@ -116,8 +118,8 @@ impl EditorApp {
         self.reset_playback();
         self.project = project;
         self.selected = self.project.clips.first().map(|c| c.id);
-        self.history.reset(&self.project.clips);
-        self.saved_clips = self.project.clips.clone();
+        self.history.reset(&self.project.snapshot());
+        self.saved = self.project.snapshot();
         self.project_path = path;
     }
 
@@ -152,7 +154,7 @@ impl EditorApp {
     fn save_to(&mut self, path: PathBuf) -> bool {
         match project_file::save(&self.project, &path) {
             Ok(()) => {
-                self.saved_clips = self.project.clips.clone();
+                self.saved = self.project.snapshot();
                 self.info(format!("Kaydedildi: {}", path.display()));
                 self.project_path = Some(path);
                 true

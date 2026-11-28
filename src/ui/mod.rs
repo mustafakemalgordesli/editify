@@ -1,5 +1,6 @@
 mod inspector;
 mod preview;
+mod subtitles_panel;
 mod timeline;
 
 use eframe::egui::Color32;

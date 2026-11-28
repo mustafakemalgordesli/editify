@@ -1,7 +1,7 @@
 use eframe::egui::{self, RichText};
 
 use super::PANEL_BG;
-use crate::app::EditorApp;
+use crate::app::{EditorApp, InspectorTab};
 use crate::project::{EnhanceState, MIN_LEN};
 use crate::util::fmt_time;
 
@@ -12,6 +12,19 @@ impl EditorApp {
             .exact_size(270.0)
             .frame(egui::Frame::new().fill(PANEL_BG).inner_margin(12.0))
             .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.inspector_tab, InspectorTab::Clip, "Klip");
+                    ui.selectable_value(
+                        &mut self.inspector_tab,
+                        InspectorTab::Subtitles,
+                        "Altyazı",
+                    );
+                });
+                ui.separator();
+                if self.inspector_tab == InspectorTab::Subtitles {
+                    egui::ScrollArea::vertical().show(ui, |ui| self.subtitles_panel(ui));
+                    return;
+                }
                 let Some(idx) = self.selected_index() else {
                     ui.label(RichText::new("Klip seçilmedi").color(ui.visuals().weak_text_color()));
                     ui.add_space(6.0);

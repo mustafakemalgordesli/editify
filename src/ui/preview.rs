@@ -97,6 +97,18 @@ impl EditorApp {
                         Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                         Color32::WHITE,
                     );
+                    if let Some(o) = &self.caption_overlay {
+                        let band = Rect::from_min_size(
+                            pos2(img.left(), img.top() + o.top * img.height()),
+                            vec2(img.width(), o.height * img.height()),
+                        );
+                        painter.image(
+                            o.texture.id(),
+                            band,
+                            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    }
                 }
                 _ => {
                     painter.text(

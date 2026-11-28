@@ -35,7 +35,8 @@ jobs:
       - name: Test
         run: |
           cargo test --locked
-          cargo test --locked -- --ignored
+          # Transcription tests need the 550 MB model, which CI doesn't download.
+          cargo test --locked -- --ignored --skip transcribes_
 
       - uses: taiki-e/install-action@v2
         with:

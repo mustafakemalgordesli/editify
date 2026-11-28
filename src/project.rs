@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use crate::media::enhance::Analysis;
 use crate::media::export::atempo_chain;
 use crate::media::probe::MediaInfo;
+use crate::subtitles::style::CaptionStyle;
+use crate::subtitles::{Caption, CaptionJob};
 
 /// Shortest clip segment a split or trim may leave behind, in source seconds.
 pub const MIN_LEN: f64 = 0.1;
@@ -92,6 +94,9 @@ pub struct Clip {
     /// Whether the automatic speech enhancement chain is on.
     pub enhance: bool,
     pub enhance_state: EnhanceState,
+    /// Subtitles, in this clip's source time.
+    pub captions: Vec<Caption>,
+    pub caption_job: CaptionJob,
 }
 
 impl Clip {
@@ -175,6 +180,7 @@ impl Clip {
 pub struct Project {
     pub clips: Vec<Clip>,
     next_id: u64,
+    pub caption_style: CaptionStyle,
     /// Bumped on every edit, so cached preview streams know to restart.
     pub revision: u64,
 }
@@ -194,6 +200,8 @@ impl Project {
             rotation: Rotation::R0,
             enhance: false,
             enhance_state: EnhanceState::Idle,
+            captions: Vec::new(),
+            caption_job: CaptionJob::Idle,
         });
         self.touch();
     }
@@ -212,6 +220,45 @@ impl Project {
         if let Some(c) = self.clips.last_mut() {
             edit(c);
         }
+    }
+
+    pub fn snapshot(&self) -> crate::history::Snapshot {
+        crate::history::Snapshot {
+            clips: self.clips.clone(),
+            style: self.caption_style.clone(),
+        }
+    }
+
+    /// The caption showing at timeline time `t`: `(clip index, caption index, word index)`.
+    pub fn caption_at(&self, t: f64) -> Option<(usize, usize, usize)> {
+        let (i, src) = self.locate(t)?;
+        let (ci, wi) = crate::subtitles::active_at(&self.clips[i].captions, src)?;
+        Some((i, ci, wi))
+    }
+
+    /// All captions mapped to the output timeline: `(start, end, text)`.
+    /// Parts trimmed away are cut off; fully hidden captions are skipped.
+    pub fn timeline_captions(&self) -> Vec<(f64, f64, String)> {
+        let mut out = Vec::new();
+        let mut start = 0.0;
+        for c in &self.clips {
+            for cap in &c.captions {
+                let (s, e) = (cap.start().max(c.in_s), cap.end().min(c.out_s));
+                if e > s && !cap.words.is_empty() {
+                    out.push((
+                        start + (s - c.in_s) / c.speed,
+                        start + (e - c.in_s) / c.speed,
+                        cap.text(),
+                    ));
+                }
+            }
+            start += c.timeline_len();
+        }
+        out
+    }
+
+    pub fn has_captions(&self) -> bool {
+        self.clips.iter().any(|c| !c.captions.is_empty())
     }
 
     pub fn touch(&mut self) {
@@ -360,5 +407,36 @@ mod tests {
         let mut p = project();
         p.clips[0].rotation = Rotation::R90;
         assert_eq!(p.clips[0].display_size(), (720, 1280));
+    }
+
+    #[test]
+    fn captions_follow_trim_and_speed() {
+        use crate::subtitles::{Caption, Word};
+        let mut p = project();
+        let w = |t: &str, s: f64, e: f64| Word {
+            text: t.into(),
+            start: s,
+            end: e,
+        };
+        p.clips[0].captions = vec![
+            Caption {
+                words: vec![w("önce", 0.5, 1.5)],
+            }, // trimmed away
+            Caption {
+                words: vec![w("bir", 2.5, 3.0), w("iki", 3.0, 4.0)],
+            },
+        ];
+        p.clips[0].in_s = 2.0;
+        p.clips[0].speed = 2.0;
+        p.clips[1].captions = vec![Caption {
+            words: vec![w("son", 1.0, 2.0)],
+        }];
+        let tl = p.timeline_captions();
+        assert_eq!(tl.len(), 2);
+        assert_eq!((tl[0].0, tl[0].1, tl[0].2.as_str()), (0.25, 1.0, "bir iki"));
+        // Clip 0 lasts (10-2)/2 = 4s, so clip 1's caption starts at 4 + 1.
+        assert_eq!((tl[1].0, tl[1].1), (5.0, 6.0));
+        assert_eq!(p.caption_at(0.6), Some((0, 1, 1)));
+        assert_eq!(p.caption_at(5.5), Some((1, 0, 0)));
     }
 }
