@@ -1,4 +1,5 @@
 mod inspector;
+mod music_panel;
 mod preview;
 mod subtitles_panel;
 mod timeline;

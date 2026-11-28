@@ -186,6 +186,7 @@ pub struct Project {
     pub caption_style: CaptionStyle,
     pub format: crate::media::framing::OutputFormat,
     pub fill: crate::media::framing::Fill,
+    pub music: Option<crate::media::music::Music>,
     /// Bumped on every edit, so cached preview streams know to restart.
     pub revision: u64,
 }
@@ -234,6 +235,7 @@ impl Project {
             style: self.caption_style.clone(),
             format: self.format,
             fill: self.fill,
+            music: self.music.clone(),
         }
     }
 

@@ -53,7 +53,9 @@ impl EditorApp {
             style,
             format,
             fill,
+            music,
         } = snapshot;
+        self.project.music = music;
         self.project.caption_style = style;
         self.project.format = format;
         self.project.fill = fill;

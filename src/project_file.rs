@@ -9,6 +9,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::media::framing::{Fill, OutputFormat};
+use crate::media::music::Music;
 use crate::media::probe::{MediaInfo, probe};
 use crate::project::{MIN_LEN, Project, Rotation};
 use crate::subtitles::Caption;
@@ -43,6 +44,8 @@ struct ProjectFile {
     format: OutputFormat,
     #[serde(default)]
     fill: Fill,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    music: Option<Music>,
 }
 
 fn to_json(project: &Project) -> Result<String> {
@@ -66,6 +69,7 @@ fn to_json(project: &Project) -> Result<String> {
         caption_style: project.caption_style.clone(),
         format: project.format,
         fill: project.fill,
+        music: project.music.clone(),
     };
     Ok(serde_json::to_string_pretty(&file)?)
 }
@@ -99,6 +103,7 @@ fn from_json(
     json: &str,
     project_dir: &Path,
     probe: impl Fn(&Path) -> Result<MediaInfo>,
+    probe_music: impl Fn(&Path) -> Result<f64>,
 ) -> Result<Loaded> {
     let file: ProjectFile = serde_json::from_str(json).context("Proje dosyası okunamadı")?;
     if file.version > VERSION {
@@ -139,6 +144,18 @@ fn from_json(
             c.framing = (fc.framing.0.clamp(-1.0, 1.0), fc.framing.1.clamp(-1.0, 1.0));
         });
     }
+    if let Some(mut m) = file.music {
+        // Same lookup as clips; the length is re-read in case the file changed.
+        match resolve(&m.path, project_dir).map(|p| (probe_music(&p), p)) {
+            Some((Ok(d), p)) => {
+                m.path = p;
+                m.duration = d;
+                m.offset = m.offset.clamp(0.0, d);
+                project.music = Some(m);
+            }
+            _ => missing.push(m.path.display().to_string()),
+        }
+    }
     Ok(Loaded { project, missing })
 }
 
@@ -146,7 +163,7 @@ pub fn open(path: &Path) -> Result<Loaded> {
     let json =
         std::fs::read_to_string(path).with_context(|| format!("{} açılamadı", path.display()))?;
     let dir = path.parent().unwrap_or(Path::new("."));
-    from_json(&json, dir, probe)
+    from_json(&json, dir, probe, crate::media::music::probe_audio)
 }
 
 #[cfg(test)]
@@ -195,9 +212,17 @@ mod tests {
         p.format = OutputFormat::Vertical;
         p.fill = Fill::Blur;
         p.clips[0].framing = (-0.5, 0.25);
+        let song = dir.join("song.mp3");
+        std::fs::write(&song, b"x").unwrap();
+        p.music = Some(crate::media::music::Music {
+            path: song,
+            duration: 1.0,
+            volume_db: -18.0,
+            ..Default::default()
+        });
 
         let json = to_json(&p).unwrap();
-        let loaded = from_json(&json, &dir, |_| Ok(info(10.0))).unwrap();
+        let loaded = from_json(&json, &dir, |_| Ok(info(10.0)), |_| Ok(60.0)).unwrap();
         assert!(loaded.missing.is_empty());
         let c = &loaded.project.clips[0];
         assert_eq!(
@@ -208,6 +233,8 @@ mod tests {
         assert_eq!(c.path, media);
         assert_eq!(c.captions[0].text(), "Merhaba");
         assert_eq!(c.framing, (-0.5, 0.25));
+        let m = loaded.project.music.as_ref().unwrap();
+        assert_eq!((m.volume_db, m.duration), (-18.0, 60.0));
         assert_eq!(
             (loaded.project.format, loaded.project.fill),
             (OutputFormat::Vertical, Fill::Blur)
@@ -226,7 +253,7 @@ mod tests {
             r#"{{"version":1,"clips":[{{"path":{},"in_s":0,"out_s":3,"speed":1,"muted":false,"rotation":0}}]}}"#,
             serde_json::to_string(&dir.join("e.mp4")).unwrap()
         );
-        let loaded = from_json(&json, &dir, |_| Ok(info(3.0))).unwrap();
+        let loaded = from_json(&json, &dir, |_| Ok(info(3.0)), |_| Ok(60.0)).unwrap();
         assert!(loaded.project.clips[0].captions.is_empty());
         assert_eq!(loaded.project.caption_style, CaptionStyle::default());
     }
@@ -239,7 +266,7 @@ mod tests {
             {"path":"/old/place/b.mp4","in_s":0,"out_s":5,"speed":1,"muted":false,"rotation":0},
             {"path":"/old/place/gone.mp4","in_s":0,"out_s":5,"speed":1,"muted":false,"rotation":0}
         ]}"#;
-        let loaded = from_json(json, &dir, |_| Ok(info(5.0))).unwrap();
+        let loaded = from_json(json, &dir, |_| Ok(info(5.0)), |_| Ok(60.0)).unwrap();
         assert_eq!(loaded.project.clips.len(), 1);
         assert_eq!(loaded.project.clips[0].path, dir.join("b.mp4"));
         assert_eq!(loaded.missing, vec!["/old/place/gone.mp4".to_string()]);
@@ -254,7 +281,7 @@ mod tests {
             // JSON-escaped, so Windows backslashes stay valid.
             serde_json::to_string(&dir.join("c.mp4")).unwrap()
         );
-        let loaded = from_json(&json, &dir, |_| Ok(info(8.0))).unwrap();
+        let loaded = from_json(&json, &dir, |_| Ok(info(8.0)), |_| Ok(60.0)).unwrap();
         let c = &loaded.project.clips[0];
         assert_eq!((c.in_s, c.out_s, c.speed), (2.0, 8.0, 4.0));
         assert_eq!(c.rotation, Rotation::R0);
@@ -263,8 +290,16 @@ mod tests {
     #[test]
     fn rejects_newer_versions_and_garbage() {
         let dir = temp_dir("bad");
-        assert!(from_json(r#"{"version":99,"clips":[]}"#, &dir, |_| Ok(info(1.0))).is_err());
-        assert!(from_json("not json", &dir, |_| Ok(info(1.0))).is_err());
+        assert!(
+            from_json(
+                r#"{"version":99,"clips":[]}"#,
+                &dir,
+                |_| Ok(info(1.0)),
+                |_| Ok(60.0)
+            )
+            .is_err()
+        );
+        assert!(from_json("not json", &dir, |_| Ok(info(1.0)), |_| Ok(60.0)).is_err());
     }
 
     #[test]
@@ -278,7 +313,7 @@ mod tests {
         save(&p, &file).unwrap();
         let json = std::fs::read_to_string(&file).unwrap();
         assert!(
-            from_json(&json, &dir, |_| Ok(info(4.0)))
+            from_json(&json, &dir, |_| Ok(info(4.0)), |_| Ok(60.0))
                 .unwrap()
                 .project
                 .clips

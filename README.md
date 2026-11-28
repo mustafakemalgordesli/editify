@@ -19,6 +19,7 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Klip başına hız (0.25x–4x), sesi kapatma, 90° döndürme
 - Otomatik ses iyileştirme (klip başına, aşağıya bakın)
 - Renkli otomatik altyazı, Türkçe ve İngilizce (aşağıya bakın)
+- Arka plan müziği: konuşma olunca otomatik kısılır (aşağıya bakın)
 - Çıktı formatı: Orijinal, 9:16 (Reels/Shorts/TikTok), 1:1, 16:9; kırpma ya da bulanık arka plan (aşağıya bakın)
 - Otomatik kesme: uzun sessizlikleri ve "ııı, eee, um" gibi dolgu seslerini tek tıkla keser (aşağıya bakın)
 - Geri al / yinele (100 adım). Bir sürükleme ya da kaydırıcı hareketi tek adım sayılır.
@@ -56,6 +57,14 @@ Sağ paneldeki **Altyazı** sekmesi:
 Komut satırından `.srt` üretmek için: `editify subtitles video.mp4 -l tr -o video.srt` (`-l tr|en|auto`).
 
 Altyazılar klibe bağlıdır: klibi kırpar, hızlandırır ya da yerini değiştirirsen senkron kalır.
+
+## Arka plan müziği
+Sağ paneldeki **Müzik** sekmesinden bir şarkı ekle (ya da mp3/m4a/wav/flac/ogg dosyasını pencereye sürükle). Müzik videonun tamamının altında çalar ve timeline'da yeşil bir şerit olarak görünür.
+
+- **Konuşmada kıs (ducking):** biri konuşurken müzik otomatik kısılır, duraklamalarda geri gelir. Konuşmanın sesi müziği kontrol eder; elle ayar gerekmez. %100'de müzik konuşma sırasında ~20 dB düşer.
+- **Ses seviyesi**, şarkının **başlangıç** noktası, **açılış/kapanış** (fade) süreleri, video daha uzunsa **başa sarma**.
+
+Önizlemede de aynı karışım çalar. Müzik ayarları geri alınabilir ve projeyle kaydedilir.
 
 ## Çıktı formatı (9:16, 1:1, 16:9)
 Üst çubuktaki **Format** menüsünden çıktının şeklini seç:
@@ -135,6 +144,7 @@ src/
   subtitles/       Whisper modeli ve yazıya dökme, satır bölme, stil, çizici
   media/encoder.rs platforma göre H.264 kodlayıcı seçimi
   media/framing.rs çıktı formatı, kırpma / bulanık arka plan filtreleri
+  media/music.rs   arka plan müziği: seviye, fade, konuşmada kısma (ducking)
   ui/              üst bar + önizleme, timeline, inspector
 ```
 

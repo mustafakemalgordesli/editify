@@ -11,6 +11,7 @@ use anyhow::{Context, Result};
 use rodio::Player;
 use rodio::buffer::SamplesBuffer;
 
+use super::music::{Music, mix};
 use super::{ChildHandle, kill, read_full};
 use crate::project::Clip;
 use crate::util::{ffmpeg, num};
@@ -22,24 +23,88 @@ const CHUNK_FRAMES: usize = RATE as usize / 20;
 /// Keep roughly one second queued ahead.
 const MAX_QUEUED: usize = 20;
 
+/// Music to mix into a preview stream: the song, the timeline time the stream
+/// starts at, and the video's total length (for fades).
+pub struct MusicAt<'a> {
+    pub music: &'a Music,
+    pub t0: f64,
+    pub total: f64,
+}
+
+/// ffmpeg input/filter arguments for previewing `clip` from `src` (before
+/// the raw-PCM output arguments).
+fn preview_args(clip: &Clip, src: f64, remaining: f64, music: Option<MusicAt>) -> Vec<String> {
+    let mut a: Vec<String> = Vec::new();
+    let clip_input = |a: &mut Vec<String>| {
+        a.extend([
+            "-ss".into(),
+            num(src),
+            "-t".into(),
+            num(remaining),
+            "-i".into(),
+        ]);
+        a.push(clip.path.to_string_lossy().into_owned());
+    };
+    match music {
+        None => {
+            clip_input(&mut a);
+            a.extend(["-vn".into(), "-sn".into()]);
+            let filters = clip.audio_filters();
+            if !filters.is_empty() {
+                a.extend(["-af".into(), filters.join(",")]);
+            }
+        }
+        Some(MusicAt { music, t0, total }) => {
+            let len = remaining / clip.speed;
+            let format = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo";
+            let (voice, music_index) = if clip.plays_audio() {
+                clip_input(&mut a);
+                let mut f = clip.audio_filters();
+                f.push(format.to_string());
+                (format!("[0:a]{}[v]", f.join(",")), 1)
+            } else {
+                // Muted or silent clip: the music still plays.
+                (
+                    format!("anullsrc=r=48000:cl=stereo,atrim=duration={}[v]", num(len)),
+                    0,
+                )
+            };
+            a.extend(music.input_args(t0));
+            let graph = format!(
+                "{voice};[{music_index}:a]{}[m];{}",
+                music.level_chain(t0, total, len),
+                mix("v", "m", music.duck, "out")
+            );
+            a.extend([
+                "-filter_complex".into(),
+                graph,
+                "-map".into(),
+                "[out]".into(),
+            ]);
+        }
+    }
+    a
+}
+
 pub struct AudioStream {
     stop: Arc<AtomicBool>,
     child: ChildHandle,
 }
 
 impl AudioStream {
-    pub fn start(clip: &Clip, src: f64, player: Arc<Player>) -> Result<Self> {
+    /// Plays `clip` from source time `src`. With `music`, the song is mixed in
+    /// (with the same ducking as the export) starting at timeline time `t0`.
+    pub fn start(
+        clip: &Clip,
+        src: f64,
+        music: Option<MusicAt>,
+        player: Arc<Player>,
+    ) -> Result<Self> {
         let src = src.clamp(clip.in_s, clip.out_s);
         let remaining = (clip.out_s - src).max(0.05);
 
         let mut cmd = ffmpeg();
-        cmd.args(["-ss", &num(src), "-t", &num(remaining), "-i"])
-            .arg(&clip.path)
-            .args(["-vn", "-sn"]);
-        let filters = clip.audio_filters();
-        if !filters.is_empty() {
-            cmd.args(["-af", &filters.join(",")]);
-        }
+        cmd.args(preview_args(clip, src, remaining, music));
         cmd.args([
             "-f",
             "f32le",
@@ -92,5 +157,95 @@ impl Drop for AudioStream {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         kill(&self.child);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::music::Music;
+    use crate::media::probe::probe;
+    use crate::project::Project;
+    use crate::util::command;
+
+    /// Preview commands run and produce the expected amount of audio, with
+    /// music, for a normal and a muted clip: `cargo test -- --ignored preview_audio`.
+    #[test]
+    #[ignore]
+    fn preview_audio_with_music() {
+        let dir = std::env::temp_dir().join("editify_music");
+        std::fs::create_dir_all(&dir).unwrap();
+        let clip_file = dir.join("clip.mp4");
+        let song = dir.join("song.m4a");
+        for (args, out) in [
+            (
+                vec![
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=320x240:r=25:d=4",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=f=300:d=4",
+                    "-pix_fmt",
+                    "yuv420p",
+                ],
+                &clip_file,
+            ),
+            (vec!["-f", "lavfi", "-i", "sine=f=500:d=3"], &song),
+        ] {
+            assert!(
+                command("ffmpeg")
+                    .args(["-y", "-loglevel", "error"])
+                    .args(args)
+                    .arg(out)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+        let mut p = Project::default();
+        p.add(clip_file.clone(), probe(&clip_file).unwrap());
+        let music = Music {
+            path: song,
+            duration: 3.0,
+            ..Music::default()
+        };
+        for muted in [false, true] {
+            p.clips[0].muted = muted;
+            let c = &p.clips[0];
+            let at = MusicAt {
+                music: &music,
+                t0: 1.0,
+                total: 4.0,
+            };
+            let out = command("ffmpeg")
+                .args(["-hide_banner", "-nostdin", "-loglevel", "error"])
+                .args(preview_args(c, 1.0, 3.0, Some(at)))
+                .args(["-f", "f32le", "-ac", "2", "-ar", "48000", "-"])
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "muted={muted}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let secs = out.stdout.len() as f64 / (48_000.0 * 2.0 * 4.0);
+            assert!(
+                (secs - 3.0).abs() < 0.1,
+                "muted={muted}: {secs:.2}s of audio"
+            );
+            // The music (looped past its 3 s end) is actually audible.
+            let peak = out
+                .stdout
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes(*b).abs())
+                .fold(0.0, f32::max);
+            // Test tone amplitude 0.125 at -10 dB is about 0.04.
+            assert!(peak > 0.02, "muted={muted}: silent output (peak {peak})");
+        }
     }
 }

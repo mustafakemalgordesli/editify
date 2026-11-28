@@ -80,6 +80,7 @@ pub enum InspectorTab {
     #[default]
     Clip,
     Subtitles,
+    Music,
 }
 
 impl EditorApp {
@@ -165,6 +166,16 @@ impl EditorApp {
     pub(crate) fn add_files(&mut self, files: Vec<PathBuf>) {
         let mut added = 0;
         for path in files {
+            // Audio files dropped on the window become the background music.
+            let ext = path
+                .extension()
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            if crate::media::music::AUDIO_EXTS.contains(&ext.as_str()) {
+                self.set_music(path);
+                self.inspector_tab = InspectorTab::Music;
+                continue;
+            }
             match probe(&path) {
                 Ok(info) => {
                     self.project.add(path, info);
@@ -442,8 +453,17 @@ impl EditorApp {
             return;
         };
         player.play();
-        if clip.plays_audio() {
-            match AudioStream::start(clip, src, player.clone()) {
+        let music = self
+            .project
+            .music
+            .as_ref()
+            .map(|m| crate::media::audio::MusicAt {
+                music: m,
+                t0: self.project.clip_start(idx) + (src - clip.in_s) / clip.speed,
+                total: self.project.duration(),
+            });
+        if clip.plays_audio() || music.is_some() {
+            match AudioStream::start(clip, src, music, player.clone()) {
                 Ok(a) => self.audio = Some(a),
                 Err(e) => self.message = Some((format!("Ses hatası: {e}"), true)),
             }

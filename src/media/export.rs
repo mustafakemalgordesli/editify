@@ -9,6 +9,7 @@ use anyhow::{Context, Result, bail};
 
 use super::encoder::{self, VideoEncoder};
 use super::framing::video_chain;
+use super::music::mix;
 use super::{ChildHandle, kill};
 use crate::project::Project;
 use crate::subtitles::render::{band_geometry, render};
@@ -93,19 +94,32 @@ pub fn build_filter_graph(project: &Project) -> String {
         ));
         concat.push_str(&format!("[v{i}][a{i}]"));
     }
+    let n = project.clips.len();
+    // With music, the joined voice track is mixed with it before output.
+    let voice = if project.music.is_some() {
+        "va"
+    } else {
+        "outa"
+    };
     if project.has_captions() {
         // Captions arrive as an extra RGBA input (index = number of clips),
         // streamed by `write_caption_frames`, and are laid over the video.
-        let n = project.clips.len();
         let (_, top) = band_geometry(&project.caption_style, w, h);
         g.push_str(&format!(
-            "{concat}concat=n={n}:v=1:a=1[cv][outa];\
+            "{concat}concat=n={n}:v=1:a=1[cv][{voice}];\
              [cv][{n}:v]overlay=0:{top}:eof_action=pass:format=auto,format=yuv420p[outv]"
         ));
     } else {
+        g.push_str(&format!("{concat}concat=n={n}:v=1:a=1[outv][{voice}]"));
+    }
+    if let Some(m) = &project.music {
+        // Music is the last input: after the clips and the caption layer.
+        let mi = n + project.has_captions() as usize;
+        let total = project.duration();
         g.push_str(&format!(
-            "{concat}concat=n={}:v=1:a=1[outv][outa]",
-            project.clips.len()
+            ";[{mi}:a]{}[mus];{}",
+            m.level_chain(0.0, total, total),
+            mix(voice, "mus", m.duck, "outa")
         ));
     }
     g
@@ -180,6 +194,9 @@ pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<Strin
     }
     if project.has_captions() {
         a.extend(caption_input_args(project));
+    }
+    if let Some(m) = &project.music {
+        a.extend(m.input_args(0.0));
     }
     a.extend(["-filter_complex".into(), build_filter_graph(project)]);
     a.extend(["-map", "[outv]", "-map", "[outa]"].map(String::from));
@@ -742,5 +759,155 @@ mod tests {
             let i = probe(&out).unwrap();
             assert_eq!((i.width, i.height), (1080, 1920), "{name}");
         }
+    }
+
+    #[test]
+    fn music_is_the_last_input_and_is_mixed() {
+        use crate::media::music::Music;
+        let mut p = Project::default();
+        p.add("a.mp4".into(), info(1280, 720, true));
+        p.music = Some(Music {
+            path: "song.mp3".into(),
+            duration: 100.0,
+            ..Music::default()
+        });
+        let g = build_filter_graph(&p);
+        assert!(g.contains("concat=n=1:v=1:a=1[outv][va]"), "{g}");
+        assert!(g.contains("[1:a]aresample=48000"), "{g}");
+        assert!(g.contains("[mus][va_sc]sidechaincompress"));
+        assert!(g.ends_with("[outa]"));
+        // With captions, the caption layer is input 1 and the music input 2.
+        with_caption(&mut p);
+        let g = build_filter_graph(&p);
+        assert!(
+            g.contains("[2:a]aresample=48000") && g.contains("[cv][1:v]overlay"),
+            "{g}"
+        );
+        let a = build_args(&p, Path::new("o.mp4"), VideoEncoder::X264);
+        let pipe = a.iter().position(|x| x == "pipe:0").unwrap();
+        let song = a.iter().position(|x| x == "song.mp3").unwrap();
+        assert!(pipe < song);
+    }
+
+    /// Music dips under speech: `cargo test -- --ignored music_ducks_under_speech`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn music_ducks_under_speech() {
+        use crate::media::music::{Music, probe_audio};
+        use crate::media::probe::probe;
+        let dir = std::env::temp_dir().join("editify_music");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Voice: speech, then 3 s of silence.
+        let speech = dir.join("speech.aiff");
+        assert!(std::process::Command::new("say").args(["-v", "Yelda", "-o"]).arg(&speech)
+            .arg("Merhaba arkadaşlar, bugün size yeni bir özellik göstereceğim. [[slnc 3000]] Tamam.")
+            .status().unwrap().success());
+        let video = dir.join("talk.mp4");
+        assert!(
+            command("ffmpeg")
+                .args([
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=gray:s=640x360:r=25",
+                    "-i"
+                ])
+                .arg(&speech)
+                .args(["-shortest", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+                .arg(&video)
+                .status()
+                .unwrap()
+                .success()
+        );
+        // "Music": a steady 50 Hz tone, below the voice so it can be measured on its own.
+        let song = dir.join("tone.m4a");
+        assert!(
+            command("ffmpeg")
+                .args([
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=50:duration=20",
+                    "-c:a",
+                    "aac"
+                ])
+                .arg(&song)
+                .status()
+                .unwrap()
+                .success()
+        );
+
+        let tone_level = |duck: f32, from: f64, len: f64| -> f64 {
+            let mut p = Project::default();
+            p.add(video.clone(), probe(&video).unwrap());
+            p.music = Some(Music {
+                path: song.clone(),
+                duration: probe_audio(&song).unwrap(),
+                duck,
+                volume_db: -6.0,
+                fade_in: 0.0,
+                fade_out: 0.0,
+                ..Music::default()
+            });
+            let out = dir.join(format!("mixed_{duck}.mp4"));
+            assert!(
+                command("ffmpeg")
+                    .args(build_args(&p, &out, encoder::detect().unwrap()))
+                    .stdout(Stdio::null())
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            let log = command("ffmpeg")
+                .args([
+                    "-hide_banner",
+                    "-nostdin",
+                    "-ss",
+                    &num(from),
+                    "-t",
+                    &num(len),
+                    "-i",
+                ])
+                .arg(&out)
+                .args([
+                    "-vn",
+                    "-af",
+                    "lowpass=f=70,lowpass=f=70,astats",
+                    "-f",
+                    "null",
+                    "-",
+                ])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&log.stderr)
+                .lines()
+                .rev()
+                .find_map(|l| {
+                    l.split_once("RMS level dB:")
+                        .and_then(|(_, v)| v.trim().parse().ok())
+                })
+                .unwrap()
+        };
+        // Speech runs ~0-4 s, silence ~4.5-6.5 s.
+        let (talk_ducked, quiet_ducked) = (tone_level(1.0, 1.0, 2.5), tone_level(1.0, 5.0, 1.0));
+        let (talk_plain, quiet_plain) = (tone_level(0.0, 1.0, 2.5), tone_level(0.0, 5.0, 1.0));
+        eprintln!(
+            "ducked: talk {talk_ducked:.1} dB / pause {quiet_ducked:.1} dB; plain: talk {talk_plain:.1} / pause {quiet_plain:.1}"
+        );
+        assert!(
+            quiet_ducked - talk_ducked > 6.0,
+            "music should dip under speech"
+        );
+        assert!(
+            (quiet_plain - talk_plain).abs() < 2.0,
+            "no ducking when it is off"
+        );
     }
 }

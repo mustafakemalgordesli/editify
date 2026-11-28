@@ -19,10 +19,15 @@ impl EditorApp {
                         InspectorTab::Subtitles,
                         "Altyazı",
                     );
+                    ui.selectable_value(&mut self.inspector_tab, InspectorTab::Music, "Müzik");
                 });
                 ui.separator();
                 if self.inspector_tab == InspectorTab::Subtitles {
                     egui::ScrollArea::vertical().show(ui, |ui| self.subtitles_panel(ui));
+                    return;
+                }
+                if self.inspector_tab == InspectorTab::Music {
+                    egui::ScrollArea::vertical().show(ui, |ui| self.music_panel(ui));
                     return;
                 }
                 let Some(idx) = self.selected_index() else {

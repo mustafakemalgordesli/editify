@@ -7,6 +7,7 @@
 //! having to record itself.
 
 use crate::media::framing::{Fill, OutputFormat};
+use crate::media::music::Music;
 use crate::project::Clip;
 use crate::subtitles::style::CaptionStyle;
 
@@ -19,6 +20,7 @@ pub struct Snapshot {
     pub style: CaptionStyle,
     pub format: OutputFormat,
     pub fill: Fill,
+    pub music: Option<Music>,
 }
 
 /// Whether two states are the same as far as the user's edits go.
@@ -27,6 +29,7 @@ pub fn same_edits(a: &Snapshot, b: &Snapshot) -> bool {
     a.style == b.style
         && a.format == b.format
         && a.fill == b.fill
+        && a.music == b.music
         && a.clips.len() == b.clips.len()
         && a.clips.iter().zip(&b.clips).all(|(x, y)| {
             x.id == y.id
@@ -236,5 +239,27 @@ mod tests {
         );
         let s = h.undo(&s).unwrap();
         assert_eq!(s.format, OutputFormat::Original);
+    }
+
+    #[test]
+    fn music_changes_are_undoable() {
+        use crate::media::music::Music;
+        let mut p = project();
+        let mut h = History::default();
+        h.reset(&p.snapshot());
+        p.music = Some(Music {
+            path: "s.mp3".into(),
+            duration: 10.0,
+            ..Music::default()
+        });
+        assert!(h.commit(&p.snapshot()));
+        p.music.as_mut().unwrap().volume_db = -20.0;
+        assert!(h.commit(&p.snapshot()));
+        let s = h.undo(&p.snapshot()).unwrap();
+        assert_eq!(
+            s.music.as_ref().unwrap().volume_db,
+            Music::default().volume_db
+        );
+        assert!(h.undo(&s).unwrap().music.is_none());
     }
 }

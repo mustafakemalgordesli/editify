@@ -8,6 +8,7 @@ use crate::util::fmt_time;
 
 const RULER_H: f32 = 20.0;
 const PAD: f32 = 10.0;
+const MUSIC_LANE: f32 = 18.0;
 
 /// Picks a ruler step so labels are at least ~70px apart.
 fn ruler_step(pps: f32) -> f64 {
@@ -76,10 +77,35 @@ impl EditorApp {
         }
 
         // Clips
+        // With music, a thin lane under the clips shows where it plays.
+        let music_lane = if self.project.music.is_some() {
+            MUSIC_LANE
+        } else {
+            0.0
+        };
         let track = Rect::from_min_max(
             pos2(rect.left(), rect.top() + RULER_H + 4.0),
-            pos2(rect.right(), rect.bottom() - 6.0),
+            pos2(rect.right(), rect.bottom() - 6.0 - music_lane),
         );
+        if let Some(m) = &self.project.music {
+            let span = super::music_panel::music_span(m, dur);
+            let lane = Rect::from_min_max(
+                pos2(x_of(0.0) + 1.0, track.bottom() + 3.0),
+                pos2(x_of(span).max(x_of(0.0) + 4.0) - 1.0, rect.bottom() - 4.0),
+            );
+            painter.rect_filled(
+                lane,
+                CornerRadius::same(3),
+                Color32::from_rgb(0x2E, 0x7D, 0x5B),
+            );
+            painter.with_clip_rect(lane.shrink(2.0)).text(
+                lane.left_center() + vec2(6.0, 0.0),
+                Align2::LEFT_CENTER,
+                format!("♪ {}", m.name()),
+                FontId::proportional(10.5),
+                Color32::from_white_alpha(220),
+            );
+        }
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let mut start = 0.0;
         let mut seek_to = None;
