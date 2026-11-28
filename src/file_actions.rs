@@ -48,8 +48,15 @@ impl EditorApp {
     }
 
     fn restore(&mut self, snapshot: Snapshot) {
-        let Snapshot { mut clips, style } = snapshot;
+        let Snapshot {
+            mut clips,
+            style,
+            format,
+            fill,
+        } = snapshot;
         self.project.caption_style = style;
+        self.project.format = format;
+        self.project.fill = fill;
         // Keep finished audio analyses so undo doesn't trigger a re-analysis.
         for c in &mut clips {
             if let Some(cur) = self.project.clips.iter().find(|o| o.id == c.id)

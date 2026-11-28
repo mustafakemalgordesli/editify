@@ -3,6 +3,7 @@ pub mod decoder;
 pub mod encoder;
 pub mod enhance;
 pub mod export;
+pub mod framing;
 pub mod probe;
 
 use std::io::Read;

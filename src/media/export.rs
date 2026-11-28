@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use anyhow::{Context, Result, bail};
 
 use super::encoder::{self, VideoEncoder};
+use super::framing::video_chain;
 use super::{ChildHandle, kill};
 use crate::project::Project;
 use crate::subtitles::render::{band_geometry, render};
@@ -40,13 +41,22 @@ pub fn atempo_chain(speed: f64) -> Vec<String> {
 }
 
 /// Output size and frame rate: taken from the first clip (after rotation).
+/// Output size and frame rate: the chosen format's size, or the first clip's
+/// (after rotation) for "Original". The frame rate follows the first clip.
 pub fn output_format(project: &Project) -> (u32, u32, f64) {
+    let fps = project
+        .clips
+        .first()
+        .map_or(30.0, |c| c.info.fps.clamp(1.0, 120.0));
+    if let Some((w, h)) = project.format.size() {
+        return (w, h, fps);
+    }
     let Some(c) = project.clips.first() else {
         return (1280, 720, 30.0);
     };
     let (w, h) = c.display_size();
     let even = |v: u32| (v / 2 * 2).max(2);
-    (even(w), even(h), c.info.fps.clamp(1.0, 120.0))
+    (even(w), even(h), fps)
 }
 
 pub fn build_filter_graph(project: &Project) -> String {
@@ -61,10 +71,9 @@ pub fn build_filter_graph(project: &Project) -> String {
             g.push(',');
             g.push_str(r);
         }
+        let chain = video_chain(c, w, h, project.format, project.fill, &format!("c{i}"));
         g.push_str(&format!(
-            ",scale={w}:{h}:force_original_aspect_ratio=decrease,\
-             pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={},format=yuv420p,\
-             trim=duration={len}[v{i}];",
+            ",{chain},setsar=1,fps={},format=yuv420p,trim=duration={len}[v{i}];",
             num(fps)
         ));
 
@@ -655,5 +664,83 @@ mod tests {
             bright_in_band(&frame_at("3.5")) == 0,
             "caption gone after hold"
         );
+    }
+
+    #[test]
+    fn vertical_format_crops_every_clip_to_1080x1920() {
+        use crate::media::framing::{Fill, OutputFormat};
+        let mut p = Project::default();
+        p.add("a.mp4".into(), info(1920, 1080, true));
+        p.add("b.mp4".into(), info(1080, 1920, true));
+        p.format = OutputFormat::Vertical;
+        assert_eq!(output_format(&p).0, 1080);
+        assert_eq!(output_format(&p).1, 1920);
+        let g = build_filter_graph(&p);
+        assert!(g.contains("[0:v]setpts=(PTS-STARTPTS)/1,scale=1080:1920:force_original_aspect_ratio=increase,crop="));
+        assert!(g.contains("[1:v]setpts=(PTS-STARTPTS)/1,scale=1080:1920:force_original_aspect_ratio=increase,crop="));
+        p.fill = Fill::Blur;
+        let g = build_filter_graph(&p);
+        assert!(
+            g.contains("split[c0f][c0b];") && g.contains("split[c1f][c1b];"),
+            "{g}"
+        );
+    }
+
+    /// Landscape test video exported as 9:16 three ways, for checking frames:
+    /// `cargo test -- --ignored vertical_exports`.
+    #[test]
+    #[ignore]
+    fn vertical_exports() {
+        use crate::media::framing::{Fill, OutputFormat};
+        use crate::media::probe::probe;
+        let dir = std::env::temp_dir().join("editify_e2e");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("wide.mp4");
+        assert!(
+            command("ffmpeg")
+                .args([
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=1280x720:r=25:d=2",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "anullsrc=r=48000:cl=stereo",
+                    "-t",
+                    "2",
+                    "-pix_fmt",
+                    "yuv420p"
+                ])
+                .arg(&src)
+                .status()
+                .unwrap()
+                .success()
+        );
+        for (name, fill, framing) in [
+            ("left", Fill::Crop, -1.0),
+            ("right", Fill::Crop, 1.0),
+            ("blur", Fill::Blur, 0.0),
+        ] {
+            let mut p = Project::default();
+            p.add(src.clone(), probe(&src).unwrap());
+            p.format = OutputFormat::Vertical;
+            p.fill = fill;
+            p.clips[0].framing = (framing, 0.0);
+            let out = dir.join(format!("vertical_{name}.mp4"));
+            assert!(
+                command("ffmpeg")
+                    .args(build_args(&p, &out, encoder::detect().unwrap()))
+                    .stdout(Stdio::null())
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            let i = probe(&out).unwrap();
+            assert_eq!((i.width, i.height), (1080, 1920), "{name}");
+        }
     }
 }

@@ -404,7 +404,22 @@ impl EditorApp {
         self.pending = None;
         let clip = &self.project.clips[idx];
         let start = self.project.clip_start(idx);
-        match VideoStream::start(clip, start, src, self.project.revision, single, ctx.clone()) {
+        let (width, height, _) = crate::media::export::output_format(&self.project);
+        let look = crate::media::decoder::Look {
+            width,
+            height,
+            format: self.project.format,
+            fill: self.project.fill,
+        };
+        match VideoStream::start(
+            clip,
+            start,
+            src,
+            self.project.revision,
+            single,
+            look,
+            ctx.clone(),
+        ) {
             Ok(stream) => {
                 self.video = Some(ActiveVideo {
                     stream,

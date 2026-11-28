@@ -97,6 +97,9 @@ pub struct Clip {
     /// Subtitles, in this clip's source time.
     pub captions: Vec<Caption>,
     pub caption_job: CaptionJob,
+    /// Which part of the frame stays visible when cropping to another shape:
+    /// -1..1 horizontally (left..right) and vertically (top..bottom).
+    pub framing: (f32, f32),
 }
 
 impl Clip {
@@ -181,6 +184,8 @@ pub struct Project {
     pub clips: Vec<Clip>,
     next_id: u64,
     pub caption_style: CaptionStyle,
+    pub format: crate::media::framing::OutputFormat,
+    pub fill: crate::media::framing::Fill,
     /// Bumped on every edit, so cached preview streams know to restart.
     pub revision: u64,
 }
@@ -202,6 +207,7 @@ impl Project {
             enhance_state: EnhanceState::Idle,
             captions: Vec::new(),
             caption_job: CaptionJob::Idle,
+            framing: (0.0, 0.0),
         });
         self.touch();
     }
@@ -226,6 +232,8 @@ impl Project {
         crate::history::Snapshot {
             clips: self.clips.clone(),
             style: self.caption_style.clone(),
+            format: self.format,
+            fill: self.fill,
         }
     }
 

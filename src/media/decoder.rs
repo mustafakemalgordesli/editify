@@ -9,11 +9,12 @@ use anyhow::{Context, Result};
 use crossbeam_channel::{Receiver, TryRecvError, bounded};
 use eframe::egui::{self, ColorImage};
 
+use super::framing::{Fill, OutputFormat, video_chain};
 use super::{ChildHandle, kill, read_full};
 use crate::project::Clip;
 use crate::util::{ffmpeg, num};
 
-const MAX_PREVIEW_WIDTH: u32 = 960;
+const MAX_PREVIEW_SIZE: u32 = 960;
 const MAX_PREVIEW_FPS: f64 = 30.0;
 
 pub struct Frame {
@@ -39,12 +40,19 @@ fn even(v: f64) -> u32 {
     ((v / 2.0).round() as u32 * 2).max(2)
 }
 
-/// Preview frame size for a clip, keeping its displayed aspect ratio.
-pub fn preview_size(clip: &Clip) -> (u32, u32) {
-    let (w, h) = clip.display_size();
-    let pw = even(w.min(MAX_PREVIEW_WIDTH) as f64);
-    let ph = even(h as f64 * pw as f64 / w as f64);
-    (pw, ph)
+/// Preview frame size for a `w`x`h` output, fitting in a 960 px box.
+pub fn preview_size(w: u32, h: u32) -> (u32, u32) {
+    let scale = (MAX_PREVIEW_SIZE as f64 / w.max(h) as f64).min(1.0);
+    (even(w as f64 * scale), even(h as f64 * scale))
+}
+
+/// How preview frames are shaped: the output size and fill rules.
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub width: u32,
+    pub height: u32,
+    pub format: OutputFormat,
+    pub fill: Fill,
 }
 
 impl VideoStream {
@@ -56,9 +64,10 @@ impl VideoStream {
         src: f64,
         revision: u64,
         single: bool,
+        look: Look,
         ctx: egui::Context,
     ) -> Result<Self> {
-        let (pw, ph) = preview_size(clip);
+        let (pw, ph) = preview_size(look.width, look.height);
         let fps = clip.info.fps.min(MAX_PREVIEW_FPS);
         let src = src.clamp(clip.in_s, clip.out_s);
         let remaining = (clip.out_s - src).max(0.05);
@@ -68,7 +77,9 @@ impl VideoStream {
             vf.push(',');
             vf.push_str(r);
         }
-        vf.push_str(&format!(",scale={pw}:{ph}:flags=bilinear,fps={}", num(fps)));
+        // Same shaping as the export (crop / blur / letterbox), at preview size.
+        let chain = video_chain(clip, pw, ph, look.format, look.fill, "p");
+        vf.push_str(&format!(",{chain},fps={}", num(fps)));
 
         let mut cmd = ffmpeg();
         cmd.args(["-ss", &num(src), "-t", &num(remaining), "-i"])

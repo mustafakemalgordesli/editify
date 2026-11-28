@@ -203,6 +203,52 @@ impl EditorApp {
         }
         ui.separator();
 
+        // ---- framing (only when the clip is cropped to another shape) ----
+        if crate::media::framing::is_cropped(self.project.format, self.project.fill) {
+            ui.label(RichText::new("Kadraj").strong())
+                .on_hover_text("Çıktı formatına kırpılırken görünen bölge. Önizlemeyi sürükleyerek de kaydırabilirsiniz.");
+            let (w, h, _) = crate::media::export::output_format(&self.project);
+            let c = &mut self.project.clips[idx];
+            let (cw, ch) = c.display_size();
+            // The clip overflows sideways when it is relatively wider than the frame.
+            let wide = cw as f32 / ch as f32 > w as f32 / h as f32;
+            let axis = if wide {
+                &mut c.framing.0
+            } else {
+                &mut c.framing.1
+            };
+            let labels = if wide {
+                ["Sol", "Orta", "Sağ"]
+            } else {
+                ["Üst", "Orta", "Alt"]
+            };
+            ui.horizontal(|ui| {
+                for (label, v) in labels.iter().zip([-1.0f32, 0.0, 1.0]) {
+                    if ui
+                        .selectable_label((*axis - v).abs() < 0.01, *label)
+                        .clicked()
+                    {
+                        *axis = v;
+                        changed = true;
+                    }
+                }
+            });
+            let mut pct = *axis * 100.0;
+            if ui
+                .add(
+                    egui::Slider::new(&mut pct, -100.0..=100.0)
+                        .suffix("%")
+                        .max_decimals(0)
+                        .show_value(true),
+                )
+                .changed()
+            {
+                *axis = pct / 100.0;
+                changed = true;
+            }
+            ui.separator();
+        }
+
         // ---- auto-cut ----
         ui.label(RichText::new("Otomatik kesme").strong())
             .on_hover_text(

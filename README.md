@@ -19,6 +19,7 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Klip başına hız (0.25x–4x), sesi kapatma, 90° döndürme
 - Otomatik ses iyileştirme (klip başına, aşağıya bakın)
 - Renkli otomatik altyazı, Türkçe ve İngilizce (aşağıya bakın)
+- Çıktı formatı: Orijinal, 9:16 (Reels/Shorts/TikTok), 1:1, 16:9; kırpma ya da bulanık arka plan (aşağıya bakın)
 - Otomatik kesme: uzun sessizlikleri ve "ııı, eee, um" gibi dolgu seslerini tek tıkla keser (aşağıya bakın)
 - Geri al / yinele (100 adım). Bir sürükleme ya da kaydırıcı hareketi tek adım sayılır.
 - Projeyi `.editify` dosyası olarak kaydetme ve açma. Kaydedilmemiş değişiklik varsa pencere başlığında `•` görünür; yeni proje açarken, başka proje açarken ya da çıkarken sorulur.
@@ -55,6 +56,18 @@ Sağ paneldeki **Altyazı** sekmesi:
 Komut satırından `.srt` üretmek için: `editify subtitles video.mp4 -l tr -o video.srt` (`-l tr|en|auto`).
 
 Altyazılar klibe bağlıdır: klibi kırpar, hızlandırır ya da yerini değiştirirsen senkron kalır.
+
+## Çıktı formatı (9:16, 1:1, 16:9)
+Üst çubuktaki **Format** menüsünden çıktının şeklini seç:
+
+- **Orijinal:** ilk klibin şekli; farklı şekildeki klipler siyah kenarlıkla sığdırılır.
+- **9:16 Dikey** (1080×1920), **1:1 Kare** (1080×1080), **16:9 Yatay** (1920×1080).
+
+Klip çıktıdan farklı şekildeyse iki seçenek var:
+- **Kırp ve doldur:** klip kareyi doldurur. Hangi bölgenin görüneceğini Klip sekmesindeki **Kadraj** bölümünden (Sol/Orta/Sağ ya da kaydırıcı) veya **önizlemeyi fareyle sürükleyerek** seçersin. Kadraj her klip için ayrı tutulur.
+- **Bulanık arka plan:** klibin tamamı görünür, boşluklar aynı videonun bulanık hâliyle dolar.
+
+Önizleme dışa aktarmayla aynı filtreleri kullandığı için ne görüyorsan o çıkar. Altyazı boyutu da yeni kareye göre ayarlanır. Format, doldurma modu ve kadraj geri alınabilir ve projeyle birlikte kaydedilir.
 
 ## Otomatik kesme
 Klip sekmesindeki **Otomatik kesme** bölümü, konuşma videolarındaki boşlukları tek tıkla temizler:
@@ -121,6 +134,7 @@ src/
   autocut.rs       otomatik kesme: ses adacıkları, dolgu sesi tespiti, kesim planı
   subtitles/       Whisper modeli ve yazıya dökme, satır bölme, stil, çizici
   media/encoder.rs platforma göre H.264 kodlayıcı seçimi
+  media/framing.rs çıktı formatı, kırpma / bulanık arka plan filtreleri
   ui/              üst bar + önizleme, timeline, inspector
 ```
 

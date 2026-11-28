@@ -6,6 +6,7 @@
 //! edit path (buttons, shortcuts, timeline drags) is covered without each one
 //! having to record itself.
 
+use crate::media::framing::{Fill, OutputFormat};
 use crate::project::Clip;
 use crate::subtitles::style::CaptionStyle;
 
@@ -16,12 +17,16 @@ const MAX_STEPS: usize = 100;
 pub struct Snapshot {
     pub clips: Vec<Clip>,
     pub style: CaptionStyle,
+    pub format: OutputFormat,
+    pub fill: Fill,
 }
 
 /// Whether two states are the same as far as the user's edits go.
 /// Background state such as audio analysis or transcription progress is ignored.
 pub fn same_edits(a: &Snapshot, b: &Snapshot) -> bool {
     a.style == b.style
+        && a.format == b.format
+        && a.fill == b.fill
         && a.clips.len() == b.clips.len()
         && a.clips.iter().zip(&b.clips).all(|(x, y)| {
             x.id == y.id
@@ -33,6 +38,7 @@ pub fn same_edits(a: &Snapshot, b: &Snapshot) -> bool {
                 && x.rotation == y.rotation
                 && x.enhance == y.enhance
                 && x.captions == y.captions
+                && x.framing == y.framing
         })
 }
 
@@ -210,5 +216,25 @@ mod tests {
         assert!(!p.clips[0].muted);
         p.clips = h.redo(&p.snapshot()).unwrap().clips;
         assert!(p.clips[0].muted);
+    }
+
+    #[test]
+    fn format_and_framing_are_undoable() {
+        use crate::media::framing::{Fill, OutputFormat};
+        let mut p = project();
+        let mut h = History::default();
+        h.reset(&p.snapshot());
+        p.format = OutputFormat::Vertical;
+        assert!(h.commit(&p.snapshot()));
+        p.clips[0].framing = (0.5, 0.0);
+        p.fill = Fill::Blur;
+        assert!(h.commit(&p.snapshot()));
+        let s = h.undo(&p.snapshot()).unwrap();
+        assert_eq!(
+            (s.format, s.fill, s.clips[0].framing),
+            (OutputFormat::Vertical, Fill::Crop, (0.0, 0.0))
+        );
+        let s = h.undo(&s).unwrap();
+        assert_eq!(s.format, OutputFormat::Original);
     }
 }

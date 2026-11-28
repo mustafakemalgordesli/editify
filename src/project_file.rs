@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::media::framing::{Fill, OutputFormat};
 use crate::media::probe::{MediaInfo, probe};
 use crate::project::{MIN_LEN, Project, Rotation};
 use crate::subtitles::Caption;
@@ -28,6 +29,8 @@ struct FileClip {
     enhance: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     captions: Vec<Caption>,
+    #[serde(default)]
+    framing: (f32, f32),
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -36,6 +39,10 @@ struct ProjectFile {
     clips: Vec<FileClip>,
     #[serde(default)]
     caption_style: CaptionStyle,
+    #[serde(default)]
+    format: OutputFormat,
+    #[serde(default)]
+    fill: Fill,
 }
 
 fn to_json(project: &Project) -> Result<String> {
@@ -53,9 +60,12 @@ fn to_json(project: &Project) -> Result<String> {
                 rotation: c.rotation.degrees(),
                 enhance: c.enhance,
                 captions: c.captions.clone(),
+                framing: c.framing,
             })
             .collect(),
         caption_style: project.caption_style.clone(),
+        format: project.format,
+        fill: project.fill,
     };
     Ok(serde_json::to_string_pretty(&file)?)
 }
@@ -96,6 +106,8 @@ fn from_json(
     }
     let mut project = Project::default();
     project.caption_style = file.caption_style;
+    project.format = file.format;
+    project.fill = file.fill;
     let mut missing = Vec::new();
     for fc in file.clips {
         let name = fc.path.display().to_string();
@@ -124,6 +136,7 @@ fn from_json(
             c.rotation = Rotation::from_degrees(fc.rotation);
             c.enhance = fc.enhance;
             c.captions = fc.captions;
+            c.framing = (fc.framing.0.clamp(-1.0, 1.0), fc.framing.1.clamp(-1.0, 1.0));
         });
     }
     Ok(Loaded { project, missing })
@@ -179,6 +192,9 @@ mod tests {
             }],
         }];
         p.caption_style.position = crate::subtitles::style::Position::Top;
+        p.format = OutputFormat::Vertical;
+        p.fill = Fill::Blur;
+        p.clips[0].framing = (-0.5, 0.25);
 
         let json = to_json(&p).unwrap();
         let loaded = from_json(&json, &dir, |_| Ok(info(10.0))).unwrap();
@@ -191,6 +207,11 @@ mod tests {
         assert_eq!(c.rotation, Rotation::R270);
         assert_eq!(c.path, media);
         assert_eq!(c.captions[0].text(), "Merhaba");
+        assert_eq!(c.framing, (-0.5, 0.25));
+        assert_eq!(
+            (loaded.project.format, loaded.project.fill),
+            (OutputFormat::Vertical, Fill::Blur)
+        );
         assert_eq!(
             loaded.project.caption_style.position,
             crate::subtitles::style::Position::Top
