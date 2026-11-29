@@ -54,7 +54,14 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Editify",
         options,
-        Box::new(|cc| Ok(Box::new(app::EditorApp::new(cc)))),
+        Box::new(move |cc| {
+            let mut app = app::EditorApp::new(cc);
+            // `editify project.editify` (or a double-clicked project) opens it.
+            if let Some(path) = args.iter().find(|a| a.ends_with(".editify")) {
+                app.open_on_start(std::path::PathBuf::from(path));
+            }
+            Ok(Box::new(app))
+        }),
     )
 }
 

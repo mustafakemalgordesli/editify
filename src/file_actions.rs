@@ -85,6 +85,13 @@ impl EditorApp {
         }
     }
 
+    /// Opens a project given on the command line (no unsaved work yet).
+    pub(crate) fn open_on_start(&mut self, path: PathBuf) {
+        if self.recovery_offer.is_none() {
+            self.perform(PendingAction::Open(path));
+        }
+    }
+
     pub(crate) fn request_open(&mut self) {
         if let Some(path) = rfd::FileDialog::new()
             .add_filter("Editify projesi", &[EXTENSION])

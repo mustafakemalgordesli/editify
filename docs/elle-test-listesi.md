@@ -1,0 +1,45 @@
+# Editify elle test listesi
+
+Otomatik testlerin göremediği şeyler: arayüz, ses çıkışı, kurulum. Her platformda bir kez baştan sona geç; sorun gördüğün maddenin yanına not ve mümkünse ekran görüntüsü ekle.
+
+Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone'da HDR açık kalsın); ayrıca bir mp3 şarkı.
+
+## 1. Kurulum ve ilk açılış
+- [ ] **Windows:** `Editify-…-windows-x64-setup.exe` kurulur; SmartScreen'de "Ek bilgi → Yine de çalıştır" çalışır. Başlat menüsünde Editify görünür.
+- [ ] **Windows:** `…-portable.zip` açılır, `Editify.exe` çift tıklayınca açılır (arkada siyah konsol penceresi **açılmamalı**).
+- [ ] **macOS:** `.dmg` açılır, Uygulamalar'a sürüklenir; ilk açılışta "Yine de Aç" adımı çalışır.
+- [ ] Başlıkta "Adsız — Editify", üstte hata mesajı yok (özellikle "ffmpeg bulunamadı" çıkmamalı).
+
+## 2. Video ekleme ve oynatma
+- [ ] "+ Klip Ekle" ile video eklenir; sürükle-bırak da çalışır.
+- [ ] Önizleme görüntüsü gelir; **renkler doğal** (soluk/gri değil — HDR videoda özellikle bak).
+- [ ] Space ile oynat/duraklat; **ses duyulur**, görüntüyle senkron.
+- [ ] Timeline'a tıklayınca playhead gider, önizleme güncellenir.
+- [ ] Klipte dalga formu görünür.
+
+## 3. Düzenleme
+- [ ] S ile bölme, Delete ile silme, klipleri sürükleyerek sıralama.
+- [ ] Klip kenarını sürükleyerek kırpma; önizleme kenar karesini gösterir.
+- [ ] Ctrl (macOS'ta ⌘) + tekerlek ile yakınlaştırma, "Sığdır".
+- [ ] Ctrl/⌘+Z geri al, Ctrl/⌘+Shift+Z yinele.
+
+## 4. Altyazı
+- [ ] Altyazı sekmesi → "Bu klibe oluştur": ilk seferde model indirme çubuğu görünür (~550 MB), sonra yazıya dökme ilerler.
+- [ ] **Süreyi not et:** 1 dakikalık video kaç saniyede yazıya döküldü? (Windows'ta özellikle önemli.)
+- [ ] Türkçe karakterler (ğ, ş, ı, İ, ö, ü, ç) doğru; altyazı önizlemede renkli kelime vurgusuyla görünür.
+- [ ] Satıra tıklayıp metin düzeltme, stil değiştirme (renk, boyut, konum).
+
+## 5. Otomatik kesme, ses, müzik, format
+- [ ] Klip sekmesi → "✂ Bu klibi kes": sessizlikler kesilir, özet mesajı çıkar; Ctrl/⌘+Z geri alır.
+- [ ] "Otomatik iyileştir" sesi temizler (önizlemede dinle).
+- [ ] Müzik sekmesi → şarkı ekle: konuşurken müzik kısılır, duraklamalarda yükselir.
+- [ ] Format → 9:16: önizleme dikey olur; önizlemeyi sürükleyerek kadraj kayar; "Bulanık arka plan" çalışır.
+
+## 6. Dışa aktarma
+- [ ] "Dışa Aktar" → ilerleme çubuğu → "Tamamlandı" → "Klasörde göster / Finder'da göster" dosyayı açar.
+- [ ] Çıkan MP4 telefonda ve bilgisayarda oynar; altyazı, müzik ve renkler önizlemedeki gibi.
+
+## 7. Kaydetme ve kurtarma
+- [ ] Ctrl/⌘+S ile kaydet, kapat, tekrar aç: her şey yerinde.
+- [ ] Değişiklik yapıp pencereyi kapat → "Kaydedilmemiş değişiklikler" sorusu çıkar. Ctrl/⌘+Q ile de çıkar.
+- [ ] Değişiklik yap, 30 sn bekle, uygulamayı Görev Yöneticisi / Etkinlik Monitörü'nden zorla kapat → tekrar açınca "Geri yükle" sorusu çıkar ve çalışma geri gelir.
