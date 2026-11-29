@@ -13,7 +13,7 @@ GitHub Releases sayfasından platformuna uygun dosyayı indir:
 Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında konuşma tanıma modeli uygulamanın içinden bir kez indirilir (~550 MB); sonrasında internetsiz çalışır.
 
 ## Özellikler
-- Video ekleme (buton ya da sürükle-bırak), önizleme, sesli oynatma, zaman çubuğunda gezinme
+- Video ekleme (buton ya da sürükle-bırak), önizleme, sesli oynatma, zaman çubuğunda gezinme. Oynatma kesintisizdir: klip geçişlerinde ses ve görüntü takılmaz, ses ile görüntü kaymaz.
 - Kırpma: klip başına giriş/çıkış noktası
 - Timeline: birden çok klibi sıralama (sürükle ya da ◀/▶), playhead'de bölme, silme
 - Timeline yakınlaştırma, klip kenarını sürükleyerek kırpma, ses dalga formları (aşağıya bakın)
@@ -151,7 +151,7 @@ src/
   util.rs          gömülü ffmpeg'i bulma, platform yardımcıları, zaman biçimlendirme
   media/probe.rs   ffprobe ile süre, boyut, fps, ses bilgisi
   media/decoder.rs önizleme kareleri (ffmpeg → ham RGBA)
-  media/audio.rs   önizleme sesi (ffmpeg → f32 PCM → rodio)
+  media/audio.rs   önizleme sesi: tüm timeline tek akış, oynatma saati (çalınan ses örnekleri)
   media/export.rs  filter_complex üretimi ve dışa aktarma işi
   media/enhance.rs otomatik ses iyileştirme: analiz + filtre zinciri
   cli.rs           `editify enhance` komutu

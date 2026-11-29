@@ -23,6 +23,10 @@ pub const VIDEO_EXTS: &[&str] = &[
 
 /// If the shown frame falls this far behind the playhead, the decoder is restarted.
 const MAX_LAG: f64 = 0.6;
+/// Start decoding the next clip this long before the cut.
+const PREFETCH: f64 = 1.0;
+/// Minimum time between single-frame decodes while the mouse is held.
+const STILL_THROTTLE: std::time::Duration = std::time::Duration::from_millis(40);
 
 /// (clip id, media path, analysed source range, result)
 type AnalysisResult = (u64, PathBuf, (f64, f64), Result<Analysis, String>);
@@ -48,7 +52,12 @@ pub struct EditorApp {
 
     audio_out: Option<(MixerDeviceSink, Arc<Player>)>,
     audio: Option<AudioStream>,
-    audio_key: Option<(u64, u64)>,
+    /// Project revision the running audio stream was started for.
+    audio_rev: Option<u64>,
+    /// The next clip's decoder, started shortly before the cut so the change is seamless.
+    next_video: Option<ActiveVideo>,
+    /// When the last single-frame (paused) decode was started; throttles scrubbing.
+    last_still: Instant,
 
     pub(crate) export: Option<ExportJob>,
     pub(crate) message: Option<(String, bool)>,
@@ -144,7 +153,9 @@ impl EditorApp {
             still_needed: true,
             audio_out,
             audio: None,
-            audio_key: None,
+            audio_rev: None,
+            next_video: None,
+            last_still: Instant::now(),
             export: None,
             message,
             ffmpeg_ok,
@@ -315,8 +326,9 @@ impl EditorApp {
         if self.playing {
             self.play_anchor = (Instant::now(), self.playhead);
             self.video = None;
+            self.next_video = None;
             self.pending = None;
-            self.audio_key = None;
+            self.stop_audio();
         } else {
             self.still_needed = true;
         }
@@ -332,8 +344,9 @@ impl EditorApp {
             self.playing = true;
             self.play_anchor = (Instant::now(), self.playhead);
             self.video = None;
+            self.next_video = None;
             self.pending = None;
-            self.audio_key = None;
+            self.stop_audio();
         }
     }
 
@@ -341,6 +354,7 @@ impl EditorApp {
         self.playing = false;
         self.stop_audio();
         self.video = None;
+        self.next_video = None;
         self.pending = None;
     }
 
@@ -355,7 +369,7 @@ impl EditorApp {
 
     fn stop_audio(&mut self) {
         self.audio = None;
-        self.audio_key = None;
+        self.audio_rev = None;
         if let Some((_, p)) = &self.audio_out {
             p.clear();
         }
@@ -371,12 +385,26 @@ impl EditorApp {
         }
     }
 
+    /// The playback clock. With an audio device it is the sound actually
+    /// heard (so picture follows sound); otherwise wall-clock time.
+    fn clock(&self) -> f64 {
+        match &self.audio {
+            Some(a) => a.position(),
+            None => self.play_anchor.1 + self.play_anchor.0.elapsed().as_secs_f64(),
+        }
+    }
+
     /// Advances the playhead and keeps decoder/audio streams in sync with it.
     fn tick(&mut self, ctx: &egui::Context) {
         let dur = self.project.duration();
+        let rev = self.project.revision;
         if self.playing {
-            self.playhead = self.play_anchor.1 + self.play_anchor.0.elapsed().as_secs_f64();
-            if self.playhead >= dur {
+            // (Re)start the timeline audio on play, after a seek or an edit.
+            if self.audio_rev != Some(rev) {
+                self.start_audio();
+            }
+            self.playhead = self.clock();
+            if self.playhead >= dur - 1e-3 {
                 self.playhead = dur;
                 self.pause();
             }
@@ -386,6 +414,7 @@ impl EditorApp {
 
         let Some((idx, src)) = self.project.locate(self.playhead.min(dur - 1e-3)) else {
             self.video = None;
+            self.next_video = None;
             self.pending = None;
             self.stop_audio();
             if self.project.clips.is_empty() {
@@ -397,20 +426,25 @@ impl EditorApp {
             let c = &self.project.clips[idx];
             (c.id, c.info.fps.min(30.0))
         };
-        let rev = self.project.revision;
-        let stale = self
-            .video
-            .as_ref()
-            .is_none_or(|v| v.stream.clip_id != clip_id || v.stream.revision != rev);
+        let matches = |v: &ActiveVideo| v.stream.clip_id == clip_id && v.stream.revision == rev;
+        let stale = self.video.as_ref().is_none_or(|v| !matches(v));
 
         if self.playing {
+            // Crossing into the next clip: use the decoder started ahead of time.
+            if stale && self.next_video.as_ref().is_some_and(&matches) {
+                self.video = self.next_video.take();
+                self.pending = None;
+            }
+            let stale = self.video.as_ref().is_none_or(|v| !matches(v));
             let lagging = self.video.as_ref().is_some_and(|v| {
                 v.started.elapsed().as_secs_f64() > MAX_LAG
                     && self.playhead - self.shown_t > MAX_LAG
             });
             if stale || lagging || self.video.as_ref().is_some_and(|v| v.single) {
-                self.start_video(ctx, idx, src, false);
+                self.pending = None;
+                self.video = self.start_video(ctx, idx, src, false);
             }
+            self.prefetch_next(ctx, idx);
             loop {
                 let next = match self.pending.take() {
                     Some(f) => Poll::Frame(f),
@@ -428,14 +462,18 @@ impl EditorApp {
                     Poll::Empty | Poll::Finished => break,
                 }
             }
-
-            if self.audio_key != Some((clip_id, rev)) {
-                self.restart_audio(idx, src);
-            }
         } else {
-            if self.still_needed || stale {
+            // While scrubbing or dragging, start at most one decode every 40 ms;
+            // the final position is always shown once the mouse is released.
+            let busy =
+                ctx.input(|i| i.pointer.any_down()) && self.last_still.elapsed() < STILL_THROTTLE;
+            if (self.still_needed || stale) && !busy {
                 self.still_needed = false;
-                self.start_video(ctx, idx, src, true);
+                self.last_still = Instant::now();
+                self.pending = None;
+                self.video = self.start_video(ctx, idx, src, true);
+            } else if self.still_needed || stale {
+                ctx.request_repaint_after(STILL_THROTTLE);
             }
             if let Some(v) = &self.video
                 && let Poll::Frame(f) = v.stream.poll()
@@ -445,8 +483,33 @@ impl EditorApp {
         }
     }
 
-    fn start_video(&mut self, ctx: &egui::Context, idx: usize, src: f64, single: bool) {
-        self.pending = None;
+    /// Starts decoding the next clip about a second before the cut, so its
+    /// first frames are already waiting when playback gets there.
+    fn prefetch_next(&mut self, ctx: &egui::Context, idx: usize) {
+        if idx + 1 >= self.project.clips.len() {
+            return;
+        }
+        let end = self.project.clip_start(idx) + self.project.clips[idx].timeline_len();
+        if end - self.playhead > PREFETCH {
+            return;
+        }
+        let next = &self.project.clips[idx + 1];
+        let ready = self.next_video.as_ref().is_some_and(|v| {
+            v.stream.clip_id == next.id && v.stream.revision == self.project.revision
+        });
+        if !ready {
+            let in_s = next.in_s;
+            self.next_video = self.start_video(ctx, idx + 1, in_s, false);
+        }
+    }
+
+    fn start_video(
+        &mut self,
+        ctx: &egui::Context,
+        idx: usize,
+        src: f64,
+        single: bool,
+    ) -> Option<ActiveVideo> {
         let clip = &self.project.clips[idx];
         let start = self.project.clip_start(idx);
         let (width, height, _) = crate::media::export::output_format(&self.project);
@@ -465,43 +528,31 @@ impl EditorApp {
             look,
             ctx.clone(),
         ) {
-            Ok(stream) => {
-                self.video = Some(ActiveVideo {
-                    stream,
-                    single,
-                    started: Instant::now(),
-                })
-            }
+            Ok(stream) => Some(ActiveVideo {
+                stream,
+                single,
+                started: Instant::now(),
+            }),
             Err(e) => {
-                self.video = None;
                 self.error(format!("Önizleme hatası: {e}"));
+                None
             }
         }
     }
 
-    fn restart_audio(&mut self, idx: usize, src: f64) {
+    /// Starts the continuous timeline audio at the playhead.
+    fn start_audio(&mut self) {
         self.stop_audio();
-        let clip = &self.project.clips[idx];
-        self.audio_key = Some((clip.id, self.project.revision));
+        self.audio_rev = Some(self.project.revision);
         let Some((_, player)) = &self.audio_out else {
-            return;
+            return; // no audio device: the wall clock drives playback
         };
-        player.play();
-        let music = self
-            .project
-            .music
-            .as_ref()
-            .map(|m| crate::media::audio::MusicAt {
-                music: m,
-                t0: self.project.clip_start(idx) + (src - clip.in_s) / clip.speed,
-                total: self.project.duration(),
-            });
-        if clip.plays_audio() || music.is_some() {
-            match AudioStream::start(clip, src, music, player.clone()) {
-                Ok(a) => self.audio = Some(a),
-                Err(e) => self.message = Some((format!("Ses hatası: {e}"), true)),
-            }
+        match AudioStream::start(&self.project, self.playhead, player.clone()) {
+            Ok(a) => self.audio = Some(a),
+            Err(e) => self.message = Some((format!("Ses hatası: {e}"), true)),
         }
+        // The wall clock is the fallback if audio can't start.
+        self.play_anchor = (Instant::now(), self.playhead);
     }
 
     // ---------- audio enhancement ----------

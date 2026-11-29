@@ -151,3 +151,85 @@ impl Drop for VideoStream {
         kill(&self.child);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::framing::{Fill, OutputFormat};
+    use crate::media::probe::probe;
+    use crate::project::Project;
+    use crate::util::command;
+    use std::time::{Duration, Instant};
+
+    /// How long the picture freezes at a clip change: a decoder started at the
+    /// cut (the old way) vs one started a second ahead (prefetch).
+    /// `cargo test -- --ignored clip_change_wait`.
+    #[test]
+    #[ignore]
+    fn clip_change_wait() {
+        let dir = std::env::temp_dir().join("editify_prefetch");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hd.mp4");
+        assert!(
+            command("ffmpeg")
+                .args([
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=1920x1080:r=30:d=6",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-g",
+                    "60"
+                ])
+                .arg(&path)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut p = Project::default();
+        p.add(path.clone(), probe(&path).unwrap());
+        let clip = &p.clips[0];
+        let look = Look {
+            width: 1920,
+            height: 1080,
+            format: OutputFormat::Original,
+            fill: Fill::Crop,
+        };
+        let ctx = egui::Context::default();
+        let first_frame = |stream: &VideoStream| -> Duration {
+            let t = Instant::now();
+            loop {
+                if let Poll::Frame(_) = stream.poll() {
+                    return t.elapsed();
+                }
+                assert!(t.elapsed() < Duration::from_secs(5), "no frame");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        let mut cold = Vec::new();
+        let mut warm = Vec::new();
+        for _ in 0..5 {
+            // Old: start decoding when playback reaches the cut (mid-GOP seek).
+            let s = VideoStream::start(clip, 0.0, 2.5, 0, false, look, ctx.clone()).unwrap();
+            cold.push(first_frame(&s));
+            // New: started a second earlier, so frames are waiting.
+            let s = VideoStream::start(clip, 0.0, 2.5, 0, false, look, ctx.clone()).unwrap();
+            std::thread::sleep(Duration::from_secs(1));
+            warm.push(first_frame(&s));
+        }
+        let ms = |v: &[Duration]| {
+            v.iter().map(|d| d.as_secs_f64() * 1000.0).sum::<f64>() / v.len() as f64
+        };
+        eprintln!(
+            "picture freeze at a clip change: {:.0} ms without prefetch, {:.1} ms with",
+            ms(&cold),
+            ms(&warm)
+        );
+        assert!(ms(&warm) < 5.0);
+        assert!(ms(&cold) > ms(&warm) * 5.0);
+    }
+}

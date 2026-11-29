@@ -61,6 +61,67 @@ pub fn output_format(project: &Project) -> (u32, u32, f64) {
     (even(w), even(h), fps)
 }
 
+/// One clip's audio as `[a{i}]`: its filters (enhancement, speed), or
+/// silence for muted/silent clips, cut to exactly the clip's timeline length.
+fn clip_audio_chain(c: &crate::project::Clip, i: usize) -> String {
+    let len = num(c.timeline_len());
+    let mut g = String::new();
+    if c.plays_audio() {
+        g.push_str(&format!("[{i}:a]asetpts=PTS-STARTPTS"));
+        for f in c.audio_filters() {
+            g.push(',');
+            g.push_str(&f);
+        }
+        g.push_str(",aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo");
+    } else {
+        g.push_str("anullsrc=r=48000:cl=stereo");
+    }
+    // Pad/cut so audio always matches the video length of the segment.
+    g.push_str(&format!(
+        ",apad,atrim=duration={len},asetpts=PTS-STARTPTS[a{i}];"
+    ));
+    g
+}
+
+/// ffmpeg input and filter arguments that play the whole timeline's audio
+/// from timeline time `t` as one continuous stream: every clip, the music
+/// and its ducking, exactly as in the export. Used by preview playback, so
+/// clip changes are gapless and the music never restarts.
+pub fn timeline_audio_args(project: &Project, t: f64) -> Option<Vec<String>> {
+    let (first, src) = project.locate(t)?;
+    let mut clips: Vec<crate::project::Clip> = project.clips[first..].to_vec();
+    clips[0].in_s = src;
+    let mut a = Vec::new();
+    let mut g = String::new();
+    let mut concat = String::new();
+    for (i, c) in clips.iter().enumerate() {
+        a.extend([
+            "-ss".into(),
+            num(c.in_s),
+            "-t".into(),
+            num(c.source_len()),
+            "-i".into(),
+        ]);
+        a.push(c.path.to_string_lossy().into_owned());
+        g.push_str(&clip_audio_chain(c, i));
+        concat.push_str(&format!("[a{i}]"));
+    }
+    let n = clips.len();
+    let voice = if project.music.is_some() { "va" } else { "out" };
+    g.push_str(&format!("{concat}concat=n={n}:v=0:a=1[{voice}]"));
+    if let Some(m) = &project.music {
+        let total = project.duration();
+        a.extend(m.input_args(t));
+        g.push_str(&format!(
+            ";[{n}:a]{}[mus];{}",
+            m.level_chain(t, total, total - t),
+            mix(voice, "mus", m.duck, "out")
+        ));
+    }
+    a.extend(["-filter_complex".into(), g, "-map".into(), "[out]".into()]);
+    Some(a)
+}
+
 pub fn build_filter_graph(project: &Project) -> String {
     let (w, h, fps) = output_format(project);
     let mut g = String::new();
@@ -84,20 +145,7 @@ pub fn build_filter_graph(project: &Project) -> String {
             num(fps)
         ));
 
-        if c.plays_audio() {
-            g.push_str(&format!("[{i}:a]asetpts=PTS-STARTPTS"));
-            for f in c.audio_filters() {
-                g.push(',');
-                g.push_str(&f);
-            }
-            g.push_str(",aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo");
-        } else {
-            g.push_str("anullsrc=r=48000:cl=stereo");
-        }
-        // Pad/cut so audio always matches the video length of the segment.
-        g.push_str(&format!(
-            ",apad,atrim=duration={len},asetpts=PTS-STARTPTS[a{i}];"
-        ));
+        g.push_str(&clip_audio_chain(c, i));
         concat.push_str(&format!("[v{i}][a{i}]"));
     }
     let n = project.clips.len();
