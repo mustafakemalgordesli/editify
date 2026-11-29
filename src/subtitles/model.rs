@@ -7,6 +7,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::i18n::l;
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
@@ -42,13 +43,17 @@ pub fn download(mut progress: impl FnMut(u64, u64), cancel: &AtomicBool) -> Resu
     if is_installed() {
         return Ok(dest);
     }
-    let dir = dest.parent().context("model klasörü yok")?;
-    std::fs::create_dir_all(dir).with_context(|| format!("{} oluşturulamadı", dir.display()))?;
+    let dir = dest
+        .parent()
+        .context(l("model klasörü yok", "no model folder"))?;
+    std::fs::create_dir_all(dir)
+        .with_context(|| t!("{} oluşturulamadı", "Couldn't create {}", dir.display()))?;
     let part = dest.with_extension("bin.part");
 
-    let mut resp = ureq::get(URL)
-        .call()
-        .context("Model indirilemedi (internet bağlantısını kontrol edin)")?;
+    let mut resp = ureq::get(URL).call().context(l(
+        "Model indirilemedi (internet bağlantısını kontrol edin)",
+        "Couldn't download the model (check your internet connection)",
+    ))?;
     let total = resp
         .headers()
         .get("content-length")
@@ -56,7 +61,8 @@ pub fn download(mut progress: impl FnMut(u64, u64), cancel: &AtomicBool) -> Resu
         .and_then(|v| v.parse().ok())
         .unwrap_or(SIZE);
     let mut reader = resp.body_mut().as_reader();
-    let mut file = File::create(&part).with_context(|| format!("{} yazılamadı", part.display()))?;
+    let mut file = File::create(&part)
+        .with_context(|| t!("{} yazılamadı", "Couldn't write {}", part.display()))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
     let mut done = 0u64;
@@ -64,9 +70,11 @@ pub fn download(mut progress: impl FnMut(u64, u64), cancel: &AtomicBool) -> Resu
         if cancel.load(Ordering::Relaxed) {
             drop(file);
             let _ = std::fs::remove_file(&part);
-            bail!("İndirme iptal edildi");
+            bail!(t!("İndirme iptal edildi", "Download cancelled"));
         }
-        let n = reader.read(&mut buf).context("İndirme kesildi")?;
+        let n = reader
+            .read(&mut buf)
+            .context(l("İndirme kesildi", "Download interrupted"))?;
         if n == 0 {
             break;
         }
@@ -81,7 +89,10 @@ pub fn download(mut progress: impl FnMut(u64, u64), cancel: &AtomicBool) -> Resu
     let digest = hex(&hasher.finalize());
     if done != SIZE || digest != SHA256 {
         let _ = std::fs::remove_file(&part);
-        bail!("İndirilen model bozuk (boyut {done}, sha256 {digest}); tekrar deneyin");
+        bail!(t!(
+            "İndirilen model bozuk (boyut {done}, sha256 {digest}); tekrar deneyin",
+            "The downloaded model is corrupt (size {done}, sha256 {digest}); please try again"
+        ));
     }
     std::fs::rename(&part, &dest)?;
     Ok(dest)

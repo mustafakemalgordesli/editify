@@ -1,6 +1,8 @@
 // Release builds on Windows are GUI apps (no console window behind the editor).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[macro_use]
+mod i18n;
 mod app;
 mod autocut;
 mod autosave;
@@ -22,6 +24,7 @@ use eframe::egui;
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    i18n::apply(autosave::Settings::load().language);
     type Subcommand = fn(&[String]) -> anyhow::Result<()>;
     let command: Option<Subcommand> = match args.first().map(String::as_str) {
         Some("enhance") => Some(cli::enhance),
@@ -31,7 +34,7 @@ fn main() -> eframe::Result {
     if let Some(run) = command {
         attach_console();
         if let Err(e) = run(&args[1..]) {
-            eprintln!("Hata: {e:#}");
+            eprintln!("{} {e:#}", i18n::l("Hata:", "Error:"));
             std::process::exit(1);
         }
         return Ok(());

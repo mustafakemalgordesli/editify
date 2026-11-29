@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::l;
 use crate::project::Project;
 use crate::project_file::{self, Loaded};
 
@@ -66,10 +67,10 @@ pub fn load_recovery(r: &Recovery) -> Result<Loaded> {
 pub fn human_age(d: Duration) -> String {
     let s = d.as_secs();
     match s {
-        0..60 => "az önce".into(),
-        60..3600 => format!("{} dakika önce", s / 60),
-        3600..86_400 => format!("{} saat önce", s / 3600),
-        _ => format!("{} gün önce", s / 86_400),
+        0..60 => l("az önce", "just now").into(),
+        60..3600 => t!("{} dakika önce", "{} min ago", s / 60),
+        3600..86_400 => t!("{} saat önce", "{} h ago", s / 3600),
+        _ => t!("{} gün önce", "{} days ago", s / 86_400),
     }
 }
 
@@ -79,12 +80,15 @@ pub fn human_age(d: Duration) -> String {
 pub struct Settings {
     /// Also save projects that have a file into that file automatically.
     pub autosave_project: bool,
+    /// Interface language.
+    pub language: crate::i18n::UiLanguage,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             autosave_project: true,
+            language: crate::i18n::UiLanguage::Auto,
         }
     }
 }

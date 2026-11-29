@@ -20,6 +20,7 @@ use rodio::{ChannelCount, Player, SampleRate, Source};
 
 use super::export::timeline_audio_args;
 use super::{ChildHandle, kill, read_full};
+use crate::i18n::l;
 use crate::project::Project;
 use crate::util::ffmpeg;
 
@@ -119,7 +120,8 @@ pub struct AudioStream {
 impl AudioStream {
     /// Plays the timeline's audio from time `t` on `player`.
     pub fn start(project: &Project, t: f64, player: Arc<Player>) -> Result<Self> {
-        let args = timeline_audio_args(project, t).context("Çalınacak ses yok")?;
+        let args =
+            timeline_audio_args(project, t).context(l("Çalınacak ses yok", "Nothing to play"))?;
         let mut child = ffmpeg()
             .args(args)
             .args([
@@ -135,8 +137,14 @@ impl AudioStream {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .context("ffmpeg (ses) başlatılamadı")?;
-        let stdout = child.stdout.take().context("ffmpeg çıktısı yok")?;
+            .context(l(
+                "ffmpeg (ses) başlatılamadı",
+                "Couldn't start ffmpeg (audio)",
+            ))?;
+        let stdout = child
+            .stdout
+            .take()
+            .context(l("ffmpeg çıktısı yok", "No output from ffmpeg"))?;
         let child: ChildHandle = Arc::new(Mutex::new(Some(child)));
         let stop = Arc::new(AtomicBool::new(false));
         let played = Arc::new(AtomicU64::new(0));

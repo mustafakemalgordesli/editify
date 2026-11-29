@@ -1,6 +1,7 @@
 //! Auto-cut: finds the parts of a clip worth keeping from its word timings,
 //! dropping long silences and hesitation sounds ("ııı", "eee", "um", "uh").
 
+use crate::i18n::l;
 use crate::subtitles::Word;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -196,10 +197,14 @@ pub fn speech_islands(
             .arg(media)
             .args(["-vn", "-map", "0:a:0", "-af", af, "-f", "null", "-"])
             .output()
-            .context("ffmpeg çalıştırılamadı")?;
+            .context(l("ffmpeg çalıştırılamadı", "Couldn't run ffmpeg"))?;
         let log = String::from_utf8_lossy(&out.stderr).into_owned();
         if !out.status.success() {
-            bail!("Ses analiz edilemedi: {}", log.lines().last().unwrap_or(""));
+            bail!(t!(
+                "Ses analiz edilemedi: {}",
+                "Couldn't analyse the audio: {}",
+                log.lines().last().unwrap_or("")
+            ));
         }
         Ok(log)
     };

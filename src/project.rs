@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use crate::i18n::l;
 use crate::media::enhance::Analysis;
 use crate::media::export::atempo_chain;
 use crate::media::probe::MediaInfo;
@@ -110,7 +111,7 @@ impl Clip {
         self.path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "klip".into())
+            .unwrap_or_else(|| l("klip", "clip").into())
     }
 
     pub fn source_len(&self) -> f64 {

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::l;
 use crate::media::framing::{Fill, OutputFormat};
 use crate::media::music::Music;
 use crate::media::probe::{MediaInfo, probe};
@@ -94,12 +95,13 @@ pub fn save(project: &Project, path: &Path) -> Result<()> {
 pub fn save_with(project: &Project, path: &Path, autosave_of: Option<&Path>) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)
-            .with_context(|| format!("{} oluşturulamadı", dir.display()))?;
+            .with_context(|| t!("{} oluşturulamadı", "Couldn't create {}", dir.display()))?;
     }
     let json = to_json(project, autosave_of)?;
     // Write to a temp file first so a failed save never truncates the project.
     let tmp = path.with_extension("editify.tmp");
-    std::fs::write(&tmp, json).with_context(|| format!("{} yazılamadı", tmp.display()))?;
+    std::fs::write(&tmp, json)
+        .with_context(|| t!("{} yazılamadı", "Couldn't write {}", tmp.display()))?;
     std::fs::rename(&tmp, path).with_context(|| format!("{} kaydedilemedi", path.display()))?;
     Ok(())
 }
@@ -128,9 +130,15 @@ fn from_json(
     probe: impl Fn(&Path) -> Result<MediaInfo>,
     probe_music: impl Fn(&Path) -> Result<f64>,
 ) -> Result<Loaded> {
-    let file: ProjectFile = serde_json::from_str(json).context("Proje dosyası okunamadı")?;
+    let file: ProjectFile = serde_json::from_str(json).context(l(
+        "Proje dosyası okunamadı",
+        "Couldn't read the project file",
+    ))?;
     if file.version > VERSION {
-        bail!("Bu proje Editify'ın daha yeni bir sürümüyle kaydedilmiş");
+        bail!(t!(
+            "Bu proje Editify'ın daha yeni bir sürümüyle kaydedilmiş",
+            "This project was saved by a newer version of Editify"
+        ));
     }
     let mut project = Project::default();
     project.caption_style = file.caption_style;
@@ -202,8 +210,8 @@ fn from_json(
 }
 
 pub fn open(path: &Path) -> Result<Loaded> {
-    let json =
-        std::fs::read_to_string(path).with_context(|| format!("{} açılamadı", path.display()))?;
+    let json = std::fs::read_to_string(path)
+        .with_context(|| t!("{} açılamadı", "Couldn't open {}", path.display()))?;
     let dir = path.parent().unwrap_or(Path::new("."));
     from_json(&json, dir, probe, crate::media::music::probe_audio)
 }

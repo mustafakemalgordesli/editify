@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::i18n::l;
 use crate::subtitles::render::{Band, Colors, ascent, compose, over, text_width};
 use crate::subtitles::style::Rgba;
 use crate::util::num;
@@ -29,10 +30,10 @@ impl Animation {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::None => "Yok",
-            Self::Fade => "Belirme",
-            Self::Pop => "Büyüyerek",
-            Self::Slide => "Kayarak",
+            Self::None => l("Yok", "None"),
+            Self::Fade => l("Belirme", "Fade"),
+            Self::Pop => l("Büyüyerek", "Grow"),
+            Self::Slide => l("Kayarak", "Slide"),
         }
     }
 }
@@ -83,7 +84,7 @@ impl Default for Title {
     fn default() -> Self {
         Self {
             id: 0,
-            text: "Yazınız".into(),
+            text: l("Yazınız", "Your text").into(),
             start: 0.0,
             end: 3.0,
             pos: (0.5, 0.2),

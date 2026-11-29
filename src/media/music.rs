@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::l;
 use crate::util::{command, num};
 
 pub const AUDIO_EXTS: &[&str] = &["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"];
@@ -50,7 +51,7 @@ impl Music {
         self.path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "müzik".into())
+            .unwrap_or_else(|| l("müzik", "music").into())
     }
 
     /// Input arguments that read the song starting at timeline time `t`.
@@ -125,20 +126,23 @@ pub fn probe_audio(path: &Path) -> Result<f64> {
         ])
         .arg(path)
         .output()
-        .context("ffprobe çalıştırılamadı")?;
+        .context(l("ffprobe çalıştırılamadı", "Couldn't run ffprobe"))?;
     if !out.status.success() {
         bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
     }
     let v: serde_json::Value = serde_json::from_slice(&out.stdout)?;
     let has_audio = v["streams"].as_array().is_some_and(|s| !s.is_empty());
     if !has_audio {
-        bail!("Dosyada ses yok");
+        bail!(t!("Dosyada ses yok", "The file has no audio"));
     }
     v["format"]["duration"]
         .as_str()
         .and_then(|d| d.parse::<f64>().ok())
         .filter(|d| *d > 0.0)
-        .context("Müzik süresi okunamadı")
+        .context(l(
+            "Müzik süresi okunamadı",
+            "Couldn't read the music's length",
+        ))
 }
 
 #[cfg(test)]

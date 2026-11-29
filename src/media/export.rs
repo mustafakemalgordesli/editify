@@ -12,6 +12,7 @@ use super::encoder::{self, VideoEncoder};
 use super::framing::video_chain;
 use super::music::mix;
 use super::{ChildHandle, kill};
+use crate::i18n::l;
 use crate::project::Project;
 use crate::subtitles::render::{band_geometry, render};
 use crate::util::{command, num};
@@ -404,10 +405,12 @@ pub struct ExportJob {
 impl ExportJob {
     pub fn start(project: &Project, out: PathBuf, ctx: eframe::egui::Context) -> Result<Self> {
         if project.clips.is_empty() {
-            bail!("Timeline boş");
+            bail!(t!("Timeline boş", "The timeline is empty"));
         }
-        let enc = encoder::detect()
-            .context("Bu sistemde kullanılabilir bir H.264 kodlayıcı bulunamadı")?;
+        let enc = encoder::detect().context(l(
+            "Bu sistemde kullanılabilir bir H.264 kodlayıcı bulunamadı",
+            "No usable H.264 encoder found on this system",
+        ))?;
         let total = project.duration().max(0.001);
         let captions = project.has_captions();
         let mut child = command("ffmpeg")
@@ -420,11 +423,20 @@ impl ExportJob {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .context("ffmpeg başlatılamadı")?;
-        let stdout = child.stdout.take().context("ffmpeg çıktısı yok")?;
-        let mut stderr = child.stderr.take().context("ffmpeg hata çıktısı yok")?;
+            .context(l("ffmpeg başlatılamadı", "Couldn't start ffmpeg"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .context(l("ffmpeg çıktısı yok", "No output from ffmpeg"))?;
+        let mut stderr = child
+            .stderr
+            .take()
+            .context(l("ffmpeg hata çıktısı yok", "No error output from ffmpeg"))?;
         if captions {
-            let mut stdin = child.stdin.take().context("ffmpeg girdisi yok")?;
+            let mut stdin = child
+                .stdin
+                .take()
+                .context(l("ffmpeg girdisi yok", "No input pipe to ffmpeg"))?;
             let mut layer = Project::default();
             layer.set_clips(project.clips.clone());
             layer.caption_style = project.caption_style.clone();
@@ -473,7 +485,7 @@ impl ExportJob {
                         std::thread::sleep(std::time::Duration::from_millis(100));
                         let e = err_text.lock().unwrap().trim().to_string();
                         ExportStatus::Failed(if e.is_empty() {
-                            "ffmpeg başarısız oldu".into()
+                            l("ffmpeg başarısız oldu", "ffmpeg failed").into()
                         } else {
                             e
                         })

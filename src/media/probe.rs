@@ -4,6 +4,7 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
 use super::color::Transfer;
+use crate::i18n::l;
 use crate::util::command;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -78,7 +79,7 @@ pub fn probe(path: &Path) -> Result<MediaInfo> {
         ])
         .arg(path)
         .output()
-        .context("ffprobe çalıştırılamadı")?;
+        .context(l("ffprobe çalıştırılamadı", "Couldn't run ffprobe"))?;
     if !out.status.success() {
         bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
     }
@@ -86,7 +87,10 @@ pub fn probe(path: &Path) -> Result<MediaInfo> {
 }
 
 fn parse(json: &[u8]) -> Result<MediaInfo> {
-    let p: Probe = serde_json::from_slice(json).context("ffprobe çıktısı okunamadı")?;
+    let p: Probe = serde_json::from_slice(json).context(l(
+        "ffprobe çıktısı okunamadı",
+        "Couldn't read ffprobe's output",
+    ))?;
     let is_cover = |s: &Stream| {
         s.disposition
             .get("attached_pic")
@@ -98,7 +102,7 @@ fn parse(json: &[u8]) -> Result<MediaInfo> {
         .streams
         .iter()
         .find(|s| s.codec_type.as_deref() == Some("video") && !is_cover(s))
-        .context("Dosyada video akışı yok")?;
+        .context(l("Dosyada video akışı yok", "The file has no video stream"))?;
     let has_audio = p
         .streams
         .iter()
@@ -106,7 +110,7 @@ fn parse(json: &[u8]) -> Result<MediaInfo> {
 
     let (mut width, mut height) = (video.width.unwrap_or(0), video.height.unwrap_or(0));
     if width == 0 || height == 0 {
-        bail!("Video boyutu okunamadı");
+        bail!(t!("Video boyutu okunamadı", "Couldn't read the video size"));
     }
     if rotation_of(video).rem_euclid(180) == 90 {
         std::mem::swap(&mut width, &mut height);
@@ -124,7 +128,10 @@ fn parse(json: &[u8]) -> Result<MediaInfo> {
         .or_else(|| video.duration.clone())
         .and_then(|d| d.parse::<f64>().ok())
         .filter(|d| *d > 0.0)
-        .context("Video süresi okunamadı")?;
+        .context(l(
+            "Video süresi okunamadı",
+            "Couldn't read the video length",
+        ))?;
 
     Ok(MediaInfo {
         duration,

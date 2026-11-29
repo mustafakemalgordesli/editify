@@ -1,6 +1,7 @@
 use eframe::egui::{self, Color32, RichText};
 
 use crate::app::EditorApp;
+use crate::i18n::l;
 use crate::subtitles::style::{Mode, PRESETS, Position, Rgba};
 use crate::subtitles::{CaptionJob, Language, model};
 use crate::util::fmt_time;
@@ -28,8 +29,8 @@ impl EditorApp {
         let ctx = ui.ctx().clone();
 
         // ---- generate ----
-        ui.label(RichText::new("Otomatik altyazı").strong());
-        egui::ComboBox::from_label("Dil")
+        ui.label(RichText::new(l("Otomatik altyazı", "Automatic subtitles")).strong());
+        egui::ComboBox::from_label(l("Dil", "Language"))
             .selected_text(self.project.caption_style.language.label())
             .show_ui(ui, |ui| {
                 for l in Language::ALL {
@@ -43,7 +44,7 @@ impl EditorApp {
             if ui
                 .add_enabled(
                     !running && selected.is_some(),
-                    egui::Button::new("Bu klibe oluştur"),
+                    egui::Button::new(l("Bu klibe oluştur", "Create for this clip")),
                 )
                 .clicked()
                 && let Some(id) = selected
@@ -54,7 +55,7 @@ impl EditorApp {
             if ui
                 .add_enabled(
                     !running && !all.is_empty(),
-                    egui::Button::new("Tüm kliplere"),
+                    egui::Button::new(l("Tüm kliplere", "For all clips")),
                 )
                 .clicked()
             {
@@ -63,14 +64,14 @@ impl EditorApp {
         });
         if !model::is_installed() && !running {
             ui.label(
-                RichText::new("İlk kullanımda konuşma tanıma modeli bir kez indirilir (~550 MB), sonra internetsiz çalışır.")
+                RichText::new(l("İlk kullanımda konuşma tanıma modeli bir kez indirilir (~550 MB), sonra internetsiz çalışır.", "On first use the speech recognition model is downloaded once (~550 MB); after that it works offline."))
                     .small()
                     .color(weak),
             );
         }
         if let Some(run) = &self.caption_run {
             if let Some((done, total)) = run.download {
-                ui.label(RichText::new("Model indiriliyor…").small());
+                ui.label(RichText::new(l("Model indiriliyor…", "Downloading model…")).small());
                 let p = done as f32 / total.max(1) as f32;
                 ui.add(egui::ProgressBar::new(p).text(format!(
                     "{} / {} MB",
@@ -80,11 +81,14 @@ impl EditorApp {
             }
             for c in &self.project.clips {
                 if let CaptionJob::Transcribing { progress } = c.caption_job {
-                    ui.label(RichText::new(format!("Yazıya dökülüyor: {}", c.name())).small());
+                    ui.label(
+                        RichText::new(t!("Yazıya dökülüyor: {}", "Transcribing: {}", c.name()))
+                            .small(),
+                    );
                     ui.add(egui::ProgressBar::new(progress).show_percentage());
                 }
             }
-            if ui.button("İptal").clicked() {
+            if ui.button(l("İptal", "Cancel")).clicked() {
                 self.cancel_captions();
             }
         }
@@ -96,11 +100,15 @@ impl EditorApp {
         ui.separator();
 
         // ---- style ----
-        ui.label(RichText::new("Stil").strong());
+        ui.label(RichText::new(l("Stil", "Style")).strong());
         let style = &mut self.project.caption_style;
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut style.mode, Mode::Highlight, "Kelime vurgusu");
-            ui.selectable_value(&mut style.mode, Mode::Line, "Satır");
+            ui.selectable_value(
+                &mut style.mode,
+                Mode::Highlight,
+                l("Kelime vurgusu", "Word highlight"),
+            );
+            ui.selectable_value(&mut style.mode, Mode::Line, l("Satır", "Line"));
         });
         if style.mode == Mode::Highlight {
             ui.horizontal_wrapped(|ui| {
@@ -113,17 +121,25 @@ impl EditorApp {
                             } else {
                                 egui::Stroke::NONE
                             });
-                    if ui.add(button).on_hover_text(name).clicked() {
+                    if ui
+                        .add(button)
+                        .on_hover_text(crate::i18n::color_name(name))
+                        .clicked()
+                    {
                         style.highlight = col;
                     }
                 }
             });
-            color_row(ui, "Vurgu rengi", &mut style.highlight);
+            color_row(
+                ui,
+                l("Vurgu rengi", "Highlight colour"),
+                &mut style.highlight,
+            );
         }
-        color_row(ui, "Yazı rengi", &mut style.text);
-        color_row(ui, "Kenarlık", &mut style.outline);
+        color_row(ui, l("Yazı rengi", "Text colour"), &mut style.text);
+        color_row(ui, l("Kenarlık", "Outline"), &mut style.outline);
         ui.horizontal(|ui| {
-            ui.label("Boyut");
+            ui.label(l("Boyut", "Size"));
             let mut pct = style.size * 100.0;
             if ui
                 .add(
@@ -137,43 +153,53 @@ impl EditorApp {
             }
         });
         ui.horizontal(|ui| {
-            ui.label("Konum");
+            ui.label(l("Konum", "Position"));
             for p in Position::ALL {
                 ui.selectable_value(&mut style.position, p, p.label());
             }
         });
-        ui.checkbox(&mut style.uppercase, "BÜYÜK HARF");
+        ui.checkbox(&mut style.uppercase, l("BÜYÜK HARF", "UPPERCASE"));
         ui.separator();
 
         // ---- caption list ----
         let Some(idx) = self.selected_index() else {
             ui.label(
-                RichText::new("Satırları görmek için bir klip seçin.")
-                    .small()
-                    .color(weak),
+                RichText::new(l(
+                    "Satırları görmek için bir klip seçin.",
+                    "Select a clip to see its lines.",
+                ))
+                .small()
+                .color(weak),
             );
             return;
         };
         let clip_id = self.project.clips[idx].id;
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Satırlar").strong());
+            ui.label(RichText::new(l("Satırlar", "Lines")).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .small_button("SRT kaydet")
-                    .on_hover_text("Tüm timeline'ın altyazısı")
+                    .small_button(l("SRT kaydet", "Save SRT"))
+                    .on_hover_text(l(
+                        "Tüm timeline'ın altyazısı",
+                        "Subtitles for the whole timeline",
+                    ))
                     .clicked()
                 {
                     self.save_srt();
                 }
                 if !self.project.clips[idx].captions.is_empty()
-                    && ui.small_button("Temizle").clicked()
+                    && ui.small_button(l("Temizle", "Clear")).clicked()
                 {
                     self.project.clips[idx].captions.clear();
                 }
             });
         });
         if self.project.clips[idx].captions.is_empty() {
-            ui.label(RichText::new("Bu klipte altyazı yok.").small().color(weak));
+            ui.label(
+                RichText::new(l("Bu klipte altyazı yok.", "This clip has no subtitles."))
+                    .small()
+                    .color(weak),
+            );
             return;
         }
 
@@ -196,7 +222,7 @@ impl EditorApp {
                 ui.horizontal(|ui| {
                     let label = RichText::new(fmt_time(t)).monospace().small();
                     let label = if active == Some(ci) { label.color(super::ACCENT) } else { label };
-                    if ui.link(label).on_hover_text("Bu satıra git").clicked() {
+                    if ui.link(label).on_hover_text(l("Bu satıra git", "Go to this line")).clicked() {
                         seek_to = Some(t + 0.01);
                     }
                     let editing = matches!(&self.caption_edit, Some((id, i, _)) if *id == clip_id && *i == ci);
@@ -211,12 +237,12 @@ impl EditorApp {
                         }
                     } else if ui
                         .add(egui::Label::new(cap.text()).wrap().sense(egui::Sense::click()))
-                        .on_hover_text("Düzenlemek için tıklayın")
+                        .on_hover_text(l("Düzenlemek için tıklayın", "Click to edit"))
                         .clicked()
                     {
                         self.caption_edit = Some((clip_id, ci, cap.text()));
                     }
-                    if ui.small_button("✕").on_hover_text("Satırı sil").clicked() {
+                    if ui.small_button("✕").on_hover_text(l("Satırı sil", "Delete line")).clicked() {
                         remove = Some(ci);
                     }
                 });

@@ -12,6 +12,7 @@ use eframe::egui::{self, ColorImage};
 use super::color::to_sdr_filter;
 use super::framing::{Fill, OutputFormat, video_chain};
 use super::{ChildHandle, kill, read_full};
+use crate::i18n::l;
 use crate::project::Clip;
 use crate::util::{ffmpeg, num};
 
@@ -100,8 +101,13 @@ impl VideoStream {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
 
-        let mut child = cmd.spawn().context("ffmpeg başlatılamadı")?;
-        let stdout = child.stdout.take().context("ffmpeg çıktısı yok")?;
+        let mut child = cmd
+            .spawn()
+            .context(l("ffmpeg başlatılamadı", "Couldn't start ffmpeg"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .context(l("ffmpeg çıktısı yok", "No output from ffmpeg"))?;
         let child: ChildHandle = Arc::new(Mutex::new(Some(child)));
 
         let (tx, rx) = bounded::<Frame>(6);

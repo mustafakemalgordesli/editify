@@ -12,6 +12,7 @@ use std::process::Stdio;
 
 use anyhow::{Context, Result, bail};
 
+use crate::i18n::l;
 use crate::util::{command, num};
 
 pub const TARGET_I: f64 = -14.0;
@@ -49,13 +50,24 @@ impl Analysis {
     /// Short human-readable summary for the UI / CLI.
     pub fn summary(&self) -> String {
         let nr = match noise_reduction_amount(self.noise_floor, self.rms) {
-            Some(nr) => format!("gürültü azaltma {} dB", num(nr)),
-            None if self.noise_floor < CLEAN_FLOOR_DB => "kayıt temiz, gürültü azaltma yok".into(),
-            None => "sessiz an yok, gürültü azaltma atlandı".into(),
+            Some(nr) => t!("gürültü azaltma {} dB", "noise reduction {} dB", num(nr)),
+            None if self.noise_floor < CLEAN_FLOOR_DB => l(
+                "kayıt temiz, gürültü azaltma yok",
+                "clean recording, no noise reduction",
+            )
+            .into(),
+            None => l(
+                "sessiz an yok, gürültü azaltma atlandı",
+                "no quiet moments, noise reduction skipped",
+            )
+            .into(),
         };
-        format!(
+        t!(
             "Gürültü tabanı {:.0} dB · {nr}\nSeviye {:.1} → {} LUFS",
-            self.noise_floor, self.loudness.i, TARGET_I
+            "Noise floor {:.0} dB · {nr}\nLevel {:.1} → {} LUFS",
+            self.noise_floor,
+            self.loudness.i,
+            TARGET_I
         )
     }
 }
@@ -136,7 +148,10 @@ fn run_pass(path: &Path, range: Option<(f64, f64)>, af: &str) -> Result<String> 
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .output()
-        .context("ffmpeg (ses analizi) çalıştırılamadı")?;
+        .context(l(
+            "ffmpeg (ses analizi) çalıştırılamadı",
+            "Couldn't run ffmpeg (audio analysis)",
+        ))?;
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     if !out.status.success() {
         let last = stderr
@@ -144,7 +159,10 @@ fn run_pass(path: &Path, range: Option<(f64, f64)>, af: &str) -> Result<String> 
             .rev()
             .find(|l| !l.trim().is_empty())
             .unwrap_or("");
-        bail!("Ses analizi başarısız: {last}");
+        bail!(t!(
+            "Ses analizi başarısız: {last}",
+            "Audio analysis failed: {last}"
+        ));
     }
     Ok(stderr)
 }
@@ -182,18 +200,28 @@ fn parse_overall(stderr: &str, key: &str) -> Option<f64> {
 }
 
 fn parse_loudnorm(stderr: &str) -> Result<Loudness> {
-    let start = stderr
-        .rfind("[Parsed_loudnorm")
-        .context("loudnorm çıktısı bulunamadı")?;
+    let start = stderr.rfind("[Parsed_loudnorm").context(l(
+        "loudnorm çıktısı bulunamadı",
+        "loudnorm output not found",
+    ))?;
     let rest = &stderr[start..];
-    let open = rest.find('{').context("loudnorm JSON yok")?;
-    let close = rest.rfind('}').context("loudnorm JSON yok")?;
+    let open = rest
+        .find('{')
+        .context(l("loudnorm JSON yok", "No loudnorm JSON"))?;
+    let close = rest
+        .rfind('}')
+        .context(l("loudnorm JSON yok", "No loudnorm JSON"))?;
     let json: serde_json::Value = serde_json::from_str(&rest[open..=close])?;
     let get = |k: &str| -> Result<f64> {
         json.get(k)
             .and_then(|v| v.as_str())
             .and_then(|s| s.trim().parse::<f64>().ok())
-            .with_context(|| format!("loudnorm alanı okunamadı: {k}"))
+            .with_context(|| {
+                t!(
+                    "loudnorm alanı okunamadı: {k}",
+                    "Couldn't read loudnorm field: {k}"
+                )
+            })
     };
     let l = Loudness {
         i: get("input_i")?,
@@ -203,7 +231,10 @@ fn parse_loudnorm(stderr: &str) -> Result<Loudness> {
         offset: get("target_offset")?,
     };
     if !l.i.is_finite() || !l.tp.is_finite() || !l.thresh.is_finite() {
-        bail!("Ses çok sessiz, seviye ölçülemedi");
+        bail!(t!(
+            "Ses çok sessiz, seviye ölçülemedi",
+            "The audio is too quiet to measure"
+        ));
     }
     Ok(l)
 }

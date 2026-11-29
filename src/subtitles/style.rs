@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::Language;
+use crate::i18n::l;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
@@ -26,9 +27,9 @@ impl Position {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Bottom => "Alt",
-            Self::Middle => "Orta",
-            Self::Top => "Üst",
+            Self::Bottom => l("Alt", "Bottom"),
+            Self::Middle => l("Orta", "Middle"),
+            Self::Top => l("Üst", "Top"),
         }
     }
 
@@ -69,7 +70,12 @@ impl Default for CaptionStyle {
             size: 0.055,
             position: Position::Bottom,
             uppercase: true,
-            language: Language::Turkish,
+            // New projects transcribe in the interface language by default.
+            language: if crate::i18n::en() {
+                Language::English
+            } else {
+                Language::Turkish
+            },
         }
     }
 }

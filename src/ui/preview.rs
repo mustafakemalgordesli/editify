@@ -3,6 +3,7 @@ use eframe::egui::{self, Align, Color32, Layout, Rect, RichText, Sense, Vec2, po
 use super::ACCENT;
 use crate::app::EditorApp;
 use crate::file_actions::PendingAction;
+use crate::i18n::l;
 use crate::media::export::output_format;
 use crate::media::framing::{Fill, OutputFormat, is_cropped};
 use crate::util::{fmt_time, shortcut};
@@ -14,45 +15,64 @@ impl EditorApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Editify").strong().size(16.0));
                 ui.separator();
-                ui.menu_button("Proje", |ui| {
+                ui.menu_button(l("Proje", "Project"), |ui| {
                     let item = |ui: &mut egui::Ui, text: &str, key: &str| {
                         ui.add(egui::Button::new(text).shortcut_text(key)).clicked()
                     };
-                    if item(ui, "Yeni", &shortcut("N", false)) {
+                    if item(ui, l("Yeni", "New"), &shortcut("N", false)) {
                         self.request(PendingAction::New);
                     }
-                    if item(ui, "Aç…", &shortcut("O", false)) {
+                    if item(ui, l("Aç…", "Open…"), &shortcut("O", false)) {
                         self.request_open();
                     }
                     ui.separator();
-                    if item(ui, "Kaydet", &shortcut("S", false)) {
+                    if item(ui, l("Kaydet", "Save"), &shortcut("S", false)) {
                         self.save();
                     }
-                    if item(ui, "Farklı kaydet…", &shortcut("S", true)) {
+                    if item(ui, l("Farklı kaydet…", "Save as…"), &shortcut("S", true)) {
                         self.save_as();
                     }
                     ui.separator();
                     if ui
-                        .checkbox(&mut self.settings.autosave_project, "Otomatik kaydet")
-                        .on_hover_text(
+                        .checkbox(
+                            &mut self.settings.autosave_project,
+                            l("Otomatik kaydet", "Autosave"),
+                        )
+                        .on_hover_text(l(
                             "Kaydedilmiş projeleri 30 saniyede bir kendi dosyasına kaydeder. \
                              Kapalıyken de çalışmanız bir kurtarma dosyasında saklanır.",
-                        )
+                            "Saves projects that have a file every 30 seconds. \
+                             Even when off, your work is kept in a recovery file.",
+                        ))
                         .changed()
                     {
                         self.settings.save();
                     }
+                    ui.separator();
+                    ui.menu_button(l("Dil / Language", "Language / Dil"), |ui| {
+                        for lang in crate::i18n::UiLanguage::ALL {
+                            if ui
+                                .radio(self.settings.language == lang, lang.label())
+                                .clicked()
+                            {
+                                self.settings.language = lang;
+                                self.settings.save();
+                                crate::i18n::apply(lang);
+                                ui.close();
+                            }
+                        }
+                    });
                 });
                 if ui
                     .add_enabled(self.history.can_undo(), egui::Button::new("↶"))
-                    .on_hover_text(format!("Geri al ({})", shortcut("Z", false)))
+                    .on_hover_text(t!("Geri al ({})", "Undo ({})", shortcut("Z", false)))
                     .clicked()
                 {
                     self.undo();
                 }
                 if ui
                     .add_enabled(self.history.can_redo(), egui::Button::new("↷"))
-                    .on_hover_text(format!("Yinele ({})", shortcut("Z", true)))
+                    .on_hover_text(t!("Yinele ({})", "Redo ({})", shortcut("Z", true)))
                     .clicked()
                 {
                     self.redo();
@@ -60,14 +80,14 @@ impl EditorApp {
                 ui.separator();
                 let enabled = self.ffmpeg_ok;
                 if ui
-                    .add_enabled(enabled, egui::Button::new("+ Klip Ekle"))
+                    .add_enabled(enabled, egui::Button::new(l("+ Klip Ekle", "+ Add Clips")))
                     .clicked()
                 {
                     self.open_dialog();
                 }
                 let can_export = enabled && !self.project.clips.is_empty();
                 if ui
-                    .add_enabled(can_export, egui::Button::new("Dışa Aktar"))
+                    .add_enabled(can_export, egui::Button::new(l("Dışa Aktar", "Export")))
                     .clicked()
                 {
                     let ctx = ui.ctx().clone();
@@ -76,7 +96,11 @@ impl EditorApp {
                 ui.separator();
                 let before = (self.project.format, self.project.fill);
                 egui::ComboBox::from_id_salt("format")
-                    .selected_text(format!("Format: {}", self.project.format.short_label()))
+                    .selected_text(t!(
+                        "Format: {}",
+                        "Format: {}",
+                        self.project.format.short_label()
+                    ))
                     .show_ui(ui, |ui| {
                         for f in OutputFormat::ALL {
                             ui.selectable_value(&mut self.project.format, f, f.label());
@@ -94,7 +118,7 @@ impl EditorApp {
                     if let Some(t) = self.last_autosave {
                         let age = crate::autosave::human_age(t.elapsed().unwrap_or_default());
                         ui.label(
-                            RichText::new(format!("✓ otomatik kayıt: {age}"))
+                            RichText::new(t!("✓ otomatik kayıt: {age}", "✓ autosaved: {age}"))
                                 .small()
                                 .color(ui.visuals().weak_text_color()),
                         );
@@ -155,7 +179,7 @@ impl EditorApp {
                     painter.text(
                         rect.center(),
                         egui::Align2::CENTER_CENTER,
-                        "Video eklemek için \"+ Klip Ekle\"ye tıklayın\nya da dosyaları buraya sürükleyin",
+                        l("Video eklemek için \"+ Klip Ekle\"ye tıklayın\nya da dosyaları buraya sürükleyin", "Click \"+ Add Clips\" to add videos\nor drop files here"),
                         egui::FontId::proportional(15.0),
                         ui.visuals().weak_text_color(),
                     );
@@ -324,14 +348,14 @@ impl EditorApp {
                     egui::Button::new(RichText::new(play_label).size(16.0))
                         .min_size(Vec2::new(36.0, 22.0)),
                 )
-                .on_hover_text("Oynat / Duraklat (Space)")
+                .on_hover_text(l("Oynat / Duraklat (Space)", "Play / Pause (Space)"))
                 .clicked()
             {
                 self.toggle_play();
             }
             if ui
                 .add_enabled(has_clips, egui::Button::new("⏮"))
-                .on_hover_text("Başa dön (Home)")
+                .on_hover_text(l("Başa dön (Home)", "Go to start (Home)"))
                 .clicked()
             {
                 self.seek(0.0);

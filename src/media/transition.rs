@@ -7,6 +7,7 @@
 //! does this with ffmpeg's `tpad` + `xfade`; the preview blends the same two
 //! pictures with [`blend`], which follows `xfade`'s formulas, so both look alike.
 
+use crate::i18n::l;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,13 +35,13 @@ impl TransitionKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::None => "Yok (düz kesme)",
-            Self::Fade => "Çapraz geçiş",
-            Self::FadeBlack => "Siyahtan geçiş",
-            Self::FadeWhite => "Beyazdan geçiş",
-            Self::Wipe => "Silme",
-            Self::Slide => "Kaydırma",
-            Self::Circle => "Daire",
+            Self::None => l("Yok (düz kesme)", "None (straight cut)"),
+            Self::Fade => l("Çapraz geçiş", "Crossfade"),
+            Self::FadeBlack => l("Siyahtan geçiş", "Fade through black"),
+            Self::FadeWhite => l("Beyazdan geçiş", "Fade through white"),
+            Self::Wipe => l("Silme", "Wipe"),
+            Self::Slide => l("Kaydırma", "Slide"),
+            Self::Circle => l("Daire", "Circle"),
         }
     }
 

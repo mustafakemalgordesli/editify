@@ -10,6 +10,7 @@ pub mod segment;
 pub mod style;
 pub mod transcribe;
 
+use crate::i18n::l;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -91,9 +92,9 @@ impl Language {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Turkish => "Türkçe",
+            Self::Turkish => l("Türkçe", "Turkish"),
             Self::English => "English",
-            Self::Auto => "Otomatik algıla",
+            Self::Auto => l("Otomatik algıla", "Detect automatically"),
         }
     }
 }

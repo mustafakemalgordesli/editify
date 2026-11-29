@@ -13,6 +13,7 @@ GitHub Releases sayfasından platformuna uygun dosyayı indir:
 Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında konuşma tanıma modeli uygulamanın içinden bir kez indirilir (~550 MB); sonrasında internetsiz çalışır.
 
 ## Özellikler
+- Arayüz dili: Türkçe ya da İngilizce. Varsayılan olarak sistem diline uyar (Türkçe sistemde Türkçe, diğerlerinde İngilizce); **Proje → Dil / Language** menüsünden değiştirilir ve hatırlanır. Komut satırı da aynı dili kullanır.
 - Video ekleme (buton ya da sürükle-bırak), önizleme, sesli oynatma, zaman çubuğunda gezinme. Oynatma kesintisizdir: klip geçişlerinde ses ve görüntü takılmaz, ses ile görüntü kaymaz.
 - Kırpma: klip başına giriş/çıkış noktası
 - Timeline: birden çok klibi sıralama (sürükle ya da ◀/▶), playhead'de bölme, silme
@@ -168,6 +169,7 @@ src/
   project_file.rs  .editify kaydetme / açma
   file_actions.rs  yeni/aç/kaydet, geri al, otomatik kayıt, kaydedilmemiş değişiklik uyarısı
   autosave.rs      kurtarma dosyası ve kalıcı ayarlar
+  i18n.rs          arayüz dili: her metin Türkçe/İngilizce çift olarak yazılır (l(), t!())
   util.rs          gömülü ffmpeg'i bulma, platform yardımcıları, zaman biçimlendirme
   media/probe.rs   ffprobe ile süre, boyut, fps, ses bilgisi
   media/decoder.rs önizleme kareleri (ffmpeg → ham RGBA)

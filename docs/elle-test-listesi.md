@@ -42,6 +42,10 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Geçiş türünü "Daire" ya da "Kaydırma" yap; duraklatıp playhead'i geçişin içinde gezdir: önizleme karışık kareyi gösterir.
 - [ ] Dışa aktarılan videoda yazılar ve geçişler önizlemedeki gibi; toplam süre değişmemiş.
 
+## 5c. Dil
+- [ ] İngilizce Windows'ta uygulama İngilizce açılır; Türkçe Windows'ta Türkçe.
+- [ ] Proje → Dil / Language → English: tüm menüler, düğmeler, ipuçları ve mesajlar anında İngilizce olur; uygulamayı kapatıp açınca da İngilizce kalır.
+
 ## 6. Dışa aktarma
 - [ ] "Dışa Aktar" → ilerleme çubuğu → "Tamamlandı" → "Klasörde göster / Finder'da göster" dosyayı açar.
 - [ ] Çıkan MP4 telefonda ve bilgisayarda oynar; altyazı, müzik ve renkler önizlemedeki gibi.

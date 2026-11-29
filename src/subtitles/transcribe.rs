@@ -13,6 +13,7 @@ use whisper_rs::{
 };
 
 use super::{Language, Word};
+use crate::i18n::l;
 use crate::util::{command, num};
 
 const SAMPLE_RATE: usize = 16_000;
@@ -40,19 +41,23 @@ fn load_audio(media: &Path, range: (f64, f64)) -> Result<Vec<f32>> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .context("ffmpeg başlatılamadı")?;
+        .context(l("ffmpeg başlatılamadı", "Couldn't start ffmpeg"))?;
     let mut bytes = Vec::new();
     child
         .stdout
         .take()
-        .context("ffmpeg çıktısı yok")?
+        .context(l("ffmpeg çıktısı yok", "No output from ffmpeg"))?
         .read_to_end(&mut bytes)?;
     let mut err = String::new();
     if let Some(mut e) = child.stderr.take() {
         let _ = e.read_to_string(&mut err);
     }
     if !child.wait()?.success() {
-        bail!("Ses okunamadı: {}", err.trim());
+        bail!(t!(
+            "Ses okunamadı: {}",
+            "Couldn't read the audio: {}",
+            err.trim()
+        ));
     }
     Ok(bytes
         .as_chunks::<4>()
@@ -72,7 +77,9 @@ pub struct Transcriber {
 impl Transcriber {
     pub fn load(model: &Path) -> Result<Self> {
         whisper_rs::install_logging_hooks();
-        let path = model.to_str().context("model yolu geçersiz")?;
+        let path = model
+            .to_str()
+            .context(l("model yolu geçersiz", "invalid model path"))?;
         // DTW aligns every token to the audio using the model's attention:
         // far more accurate word times than the default timestamp heuristics,
         // which smear words across pauses.
@@ -84,7 +91,7 @@ impl Transcriber {
             ..DtwParameters::default()
         });
         let ctx = WhisperContext::new_with_params(path, params)
-            .map_err(|e| anyhow!("Model yüklenemedi: {e}"))?;
+            .map_err(|e| anyhow!(t!("Model yüklenemedi: {e}", "Couldn't load the model: {e}")))?;
         Ok(Self { ctx })
     }
 }
@@ -203,13 +210,18 @@ pub fn transcribe(
 ) -> Result<Vec<Word>> {
     let audio = load_audio(media, range)?;
     if audio.len() < SAMPLE_RATE / 4 {
-        bail!("Klipte konuşma için yeterli ses yok");
+        bail!(t!(
+            "Klipte konuşma için yeterli ses yok",
+            "The clip doesn't have enough audio for speech"
+        ));
     }
     {
-        let mut state = transcriber
-            .ctx
-            .create_state()
-            .map_err(|e| anyhow!("Whisper başlatılamadı: {e}"))?;
+        let mut state = transcriber.ctx.create_state().map_err(|e| {
+            anyhow!(t!(
+                "Whisper başlatılamadı: {e}",
+                "Couldn't start Whisper: {e}"
+            ))
+        })?;
         let strategy = if cfg!(target_os = "macos") {
             // GPU makes beam search affordable; it is noticeably more accurate.
             SamplingStrategy::BeamSearch {
@@ -250,9 +262,12 @@ pub fn transcribe(
 
         state.full(params, &audio).map_err(|e| {
             if cancel.load(Ordering::Relaxed) {
-                anyhow!("İptal edildi")
+                anyhow!(t!("İptal edildi", "Cancelled"))
             } else {
-                anyhow!("Yazıya dökme başarısız: {e}")
+                anyhow!(t!(
+                    "Yazıya dökme başarısız: {e}",
+                    "Transcription failed: {e}"
+                ))
             }
         })?;
 

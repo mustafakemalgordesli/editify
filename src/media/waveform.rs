@@ -6,6 +6,7 @@ use std::process::Stdio;
 
 use anyhow::{Context, Result};
 
+use crate::i18n::l;
 use crate::util::command;
 
 /// Peak values per second of audio.
@@ -34,12 +35,12 @@ pub fn peaks(path: &Path) -> Result<Vec<f32>> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .context("ffmpeg başlatılamadı")?;
+        .context(l("ffmpeg başlatılamadı", "Couldn't start ffmpeg"))?;
     let mut bytes = Vec::new();
     child
         .stdout
         .take()
-        .context("ffmpeg çıktısı yok")?
+        .context(l("ffmpeg çıktısı yok", "No output from ffmpeg"))?
         .read_to_end(&mut bytes)?;
     child.wait()?;
     let samples: Vec<f32> = bytes

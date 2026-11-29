@@ -4,6 +4,7 @@ use eframe::egui::{self, Color32, RichText};
 
 use super::subtitles_panel::{color_row, color32};
 use crate::app::EditorApp;
+use crate::i18n::l;
 use crate::titles::{Animation, COLORS, MIN_LEN, Title};
 use crate::util::fmt_time;
 
@@ -12,8 +13,11 @@ impl EditorApp {
         let weak = ui.visuals().weak_text_color();
         let has_clips = !self.project.clips.is_empty();
         if ui
-            .add_enabled(has_clips, egui::Button::new("+ Yazı ekle"))
-            .on_hover_text("Playhead'den başlayan 3 saniyelik bir yazı ekler")
+            .add_enabled(has_clips, egui::Button::new(l("+ Yazı ekle", "+ Add text")))
+            .on_hover_text(l(
+                "Playhead'den başlayan 3 saniyelik bir yazı ekler",
+                "Adds a 3-second text starting at the playhead",
+            ))
             .clicked()
         {
             let dur = self.project.duration();
@@ -28,10 +32,12 @@ impl EditorApp {
         if self.project.titles.is_empty() {
             ui.add_space(6.0);
             ui.label(
-                RichText::new(
+                RichText::new(l(
                     "Videonun üzerine başlık, açıklama ya da çağrı yazısı ekleyin. \
                      Yazıyı önizlemede sürükleyerek yerleştirebilirsiniz.",
-                )
+                    "Put a title, caption or call to action on the video. \
+                     Drag the text in the preview to place it.",
+                ))
                 .small()
                 .color(weak),
             );
@@ -51,7 +57,7 @@ impl EditorApp {
             let t = &self.project.titles[i];
             let first_line = t.text.lines().next().unwrap_or("").trim();
             let name = if first_line.is_empty() {
-                "(boş)"
+                l("(boş)", "(empty)")
             } else {
                 first_line
             };
@@ -74,9 +80,12 @@ impl EditorApp {
         else {
             ui.add_space(6.0);
             ui.label(
-                RichText::new("Düzenlemek için bir yazı seçin.")
-                    .small()
-                    .color(weak),
+                RichText::new(l(
+                    "Düzenlemek için bir yazı seçin.",
+                    "Select a text to edit it.",
+                ))
+                .small()
+                .color(weak),
             );
             return;
         };
@@ -91,25 +100,31 @@ impl EditorApp {
             egui::TextEdit::multiline(&mut t.text)
                 .desired_rows(2)
                 .desired_width(f32::INFINITY)
-                .hint_text("Yazı (Enter ile yeni satır)"),
+                .hint_text(l(
+                    "Yazı (Enter ile yeni satır)",
+                    "Text (Enter for a new line)",
+                )),
         );
         ui.add_space(4.0);
         egui::Grid::new("title_time")
             .num_columns(3)
             .spacing([8.0, 6.0])
             .show(ui, |ui| {
-                ui.label("Başlangıç");
+                ui.label(l("Başlangıç", "Start"));
                 let max_start = (t.end - MIN_LEN).max(0.0);
                 ui.add(
                     egui::DragValue::new(&mut t.start)
                         .range(0.0..=max_start)
                         .speed(0.05)
                         .max_decimals(2)
-                        .suffix(" sn"),
+                        .suffix(l(" sn", " s")),
                 );
                 if ui
                     .small_button("⇤ Playhead")
-                    .on_hover_text("Yazıyı playhead'den başlat (süresi korunur)")
+                    .on_hover_text(l(
+                        "Yazıyı playhead'den başlat (süresi korunur)",
+                        "Start the text at the playhead (keeps its length)",
+                    ))
                     .clicked()
                 {
                     let len = t.len();
@@ -117,17 +132,20 @@ impl EditorApp {
                     t.end = playhead + len;
                 }
                 ui.end_row();
-                ui.label("Bitiş");
+                ui.label(l("Bitiş", "End"));
                 ui.add(
                     egui::DragValue::new(&mut t.end)
                         .range(t.start + MIN_LEN..=dur.max(t.start + MIN_LEN))
                         .speed(0.05)
                         .max_decimals(2)
-                        .suffix(" sn"),
+                        .suffix(l(" sn", " s")),
                 );
                 if ui
                     .small_button("⇥ Playhead")
-                    .on_hover_text("Yazıyı playhead'de bitir")
+                    .on_hover_text(l(
+                        "Yazıyı playhead'de bitir",
+                        "End the text at the playhead",
+                    ))
                     .clicked()
                     && playhead > t.start + MIN_LEN
                 {
@@ -138,7 +156,7 @@ impl EditorApp {
 
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.label("Boyut");
+            ui.label(l("Boyut", "Size"));
             let mut pct = t.size * 100.0;
             if ui
                 .add(
@@ -160,37 +178,48 @@ impl EditorApp {
                     } else {
                         egui::Stroke::new(1.0, Color32::from_gray(70))
                     });
-                if ui.add(button).on_hover_text(name).clicked() {
+                if ui
+                    .add(button)
+                    .on_hover_text(crate::i18n::color_name(name))
+                    .clicked()
+                {
                     t.color = col;
                 }
             }
         });
-        color_row(ui, "Yazı rengi", &mut t.color);
-        ui.checkbox(&mut t.boxed, "Arka plan kutusu");
+        color_row(ui, l("Yazı rengi", "Text colour"), &mut t.color);
+        ui.checkbox(&mut t.boxed, l("Arka plan kutusu", "Background box"));
         if t.boxed {
-            color_row(ui, "Kutu rengi", &mut t.box_color);
+            color_row(ui, l("Kutu rengi", "Box colour"), &mut t.box_color);
         } else {
-            color_row(ui, "Kenarlık", &mut t.outline);
+            color_row(ui, l("Kenarlık", "Outline"), &mut t.outline);
         }
 
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.label("Konum");
-            for (label, y) in [("Üst", 0.18), ("Orta", 0.5), ("Alt", 0.8)] {
+            ui.label(l("Konum", "Position"));
+            for (label, y) in [
+                (l("Üst", "Top"), 0.18),
+                (l("Orta", "Middle"), 0.5),
+                (l("Alt", "Bottom"), 0.8),
+            ] {
                 if ui.small_button(label).clicked() {
                     t.pos = (0.5, y);
                 }
             }
         });
         ui.label(
-            RichText::new("İnce ayar için yazıyı önizlemede sürükleyin.")
-                .small()
-                .color(weak),
+            RichText::new(l(
+                "İnce ayar için yazıyı önizlemede sürükleyin.",
+                "Drag the text in the preview to fine-tune it.",
+            ))
+            .small()
+            .color(weak),
         );
 
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.label("Animasyon");
+            ui.label(l("Animasyon", "Animation"));
             egui::ComboBox::from_id_salt("title_anim")
                 .selected_text(t.animation.label())
                 .show_ui(ui, |ui| {
@@ -201,7 +230,7 @@ impl EditorApp {
         });
 
         ui.add_space(10.0);
-        if ui.button("🗑 Yazıyı sil").clicked() {
+        if ui.button(l("🗑 Yazıyı sil", "🗑 Delete text")).clicked() {
             delete = true;
         }
         if delete {

@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::l;
 use crate::project::Clip;
 use crate::util::num;
 
@@ -29,16 +30,19 @@ impl OutputFormat {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Original => "Orijinal",
-            Self::Vertical => "9:16 Dikey (Reels, Shorts)",
-            Self::Square => "1:1 Kare",
-            Self::Landscape => "16:9 Yatay",
+            Self::Original => l("Orijinal", "Original"),
+            Self::Vertical => l(
+                "9:16 Dikey (Reels, Shorts)",
+                "9:16 Vertical (Reels, Shorts)",
+            ),
+            Self::Square => l("1:1 Kare", "1:1 Square"),
+            Self::Landscape => l("16:9 Yatay", "16:9 Landscape"),
         }
     }
 
     pub fn short_label(self) -> &'static str {
         match self {
-            Self::Original => "Orijinal",
+            Self::Original => l("Orijinal", "Original"),
             Self::Vertical => "9:16",
             Self::Square => "1:1",
             Self::Landscape => "16:9",
@@ -68,8 +72,8 @@ pub enum Fill {
 impl Fill {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Crop => "Kırp ve doldur",
-            Self::Blur => "Bulanık arka plan",
+            Self::Crop => l("Kırp ve doldur", "Crop to fill"),
+            Self::Blur => l("Bulanık arka plan", "Blurred background"),
         }
     }
 }

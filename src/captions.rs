@@ -9,6 +9,7 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
 
 use crate::app::EditorApp;
+use crate::i18n::l;
 use crate::media::export::output_format;
 use crate::subtitles::render::{band_geometry, render};
 use crate::subtitles::transcribe::{Transcriber, transcribe};
@@ -110,7 +111,7 @@ fn run_batch(
     drop(transcriber);
     let cancelled = cancel.load(Ordering::Relaxed);
     send(CaptionEvent::Finished(
-        cancelled.then(|| "İptal edildi".to_string()),
+        cancelled.then(|| l("İptal edildi", "Cancelled").to_string()),
     ));
 }
 
@@ -128,7 +129,8 @@ impl EditorApp {
             .filter(|c| ids.contains(&c.id))
         {
             if !c.info.has_audio {
-                c.caption_job = CaptionJob::Failed("Bu klipte ses yok".into());
+                c.caption_job =
+                    CaptionJob::Failed(l("Bu klipte ses yok", "This clip has no audio").into());
                 continue;
             }
             c.caption_job = CaptionJob::Transcribing { progress: 0.0 };
@@ -233,11 +235,14 @@ impl EditorApp {
                 }
             }
             match err {
-                Some(e) => self.error(format!("Altyazı: {e}")),
+                Some(e) => self.error(t!("Altyazı: {e}", "Subtitles: {e}")),
                 None if for_autocut => {} // reported when the cut is done
                 None => {
                     let n: usize = self.project.clips.iter().map(|c| c.captions.len()).sum();
-                    self.info(format!("Altyazı hazır ({n} satır)"));
+                    self.info(t!(
+                        "Altyazı hazır ({n} satır)",
+                        "Subtitles ready ({n} lines)"
+                    ));
                 }
             }
         }
@@ -250,7 +255,10 @@ impl EditorApp {
     /// background and the cut is applied.
     pub(crate) fn auto_cut(&mut self, ctx: &egui::Context, ids: &[u64]) {
         if self.caption_run.is_some() || self.autocut.is_some() {
-            self.error("Önce süren işin bitmesini bekleyin");
+            self.error(l(
+                "Önce süren işin bitmesini bekleyin",
+                "Wait for the running job to finish first",
+            ));
             return;
         }
         let (tx, rx) = unbounded();
@@ -320,7 +328,7 @@ impl EditorApp {
                     }
                 }
                 Ok(_) => {} // clip edited or removed meanwhile
-                Err(e) => self.error(format!("Otomatik kesme: {e}")),
+                Err(e) => self.error(t!("Otomatik kesme: {e}", "Auto-cut: {e}")),
             }
         }
         let done = self
@@ -358,13 +366,18 @@ impl EditorApp {
     fn report_cut(&mut self, s: &CutSummary) {
         if s.clips == 0 {
             if self.message.as_ref().is_none_or(|(_, err)| !err) {
-                self.error("Otomatik kesme: konuşma bulunamadı");
+                self.error(l(
+                    "Otomatik kesme: konuşma bulunamadı",
+                    "Auto-cut: no speech found",
+                ));
             }
         } else if s.removed < 0.05 {
-            self.info("Otomatik kesme: kesilecek sessizlik ya da dolgu sesi yok");
+            self.info(l(
+                "Otomatik kesme: kesilecek sessizlik ya da dolgu sesi yok",
+                "Auto-cut: no silences or filler words to cut",
+            ));
         } else {
-            self.info(format!(
-                "Otomatik kesme: {} sessizlik, {} dolgu sesi kesildi (−{:.1} sn). Geri almak için {}",
+            self.info(t!("Otomatik kesme: {} sessizlik, {} dolgu sesi kesildi (−{:.1} sn). Geri almak için {}", "Auto-cut: removed {} silence(s) and {} filler word(s) (−{:.1} s). Press {} to undo",
                 s.silences,
                 s.fillers,
                 s.removed,
@@ -417,7 +430,10 @@ impl EditorApp {
     pub(crate) fn save_srt(&mut self) {
         let items = self.project.timeline_captions();
         if items.is_empty() {
-            self.error("Kaydedilecek altyazı yok");
+            self.error(l(
+                "Kaydedilecek altyazı yok",
+                "There are no subtitles to save",
+            ));
             return;
         }
         let name = self
@@ -425,7 +441,7 @@ impl EditorApp {
             .as_ref()
             .and_then(|p| p.file_stem())
             .map(|s| format!("{}.srt", s.to_string_lossy()))
-            .unwrap_or_else(|| "altyazi.srt".into());
+            .unwrap_or_else(|| l("altyazi.srt", "subtitles.srt").into());
         let Some(path) = rfd::FileDialog::new()
             .set_file_name(name)
             .add_filter("SubRip", &["srt"])
@@ -434,8 +450,12 @@ impl EditorApp {
             return;
         };
         match std::fs::write(&path, to_srt(&items)) {
-            Ok(()) => self.info(format!("Altyazı kaydedildi: {}", path.display())),
-            Err(e) => self.error(format!("Kaydedilemedi: {e}")),
+            Ok(()) => self.info(t!(
+                "Altyazı kaydedildi: {}",
+                "Subtitles saved: {}",
+                path.display()
+            )),
+            Err(e) => self.error(t!("Kaydedilemedi: {e}", "Couldn't save: {e}")),
         }
     }
 }

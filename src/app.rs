@@ -9,6 +9,7 @@ use rodio::{MixerDeviceSink, Player};
 
 use crate::file_actions::PendingAction;
 use crate::history::History;
+use crate::i18n::l;
 use crate::media::audio::AudioStream;
 use crate::media::decoder::{Frame, Poll, VideoStream};
 use crate::media::enhance::{self, Analysis};
@@ -161,7 +162,11 @@ impl EditorApp {
         }
         let message = (!ffmpeg_ok).then(|| {
             (
-                "Uygulamayla gelen ffmpeg bulunamadı; Editify'ı yeniden indirip kurun".to_string(),
+                l(
+                    "Uygulamayla gelen ffmpeg bulunamadı; Editify'ı yeniden indirip kurun",
+                    "The bundled ffmpeg is missing; please download and install Editify again",
+                )
+                .to_string(),
                 true,
             )
         });
@@ -233,7 +238,7 @@ impl EditorApp {
     pub(crate) fn open_dialog(&mut self) {
         if let Some(files) = rfd::FileDialog::new()
             .add_filter("Video", VIDEO_EXTS)
-            .add_filter("Tüm dosyalar", &["*"])
+            .add_filter(l("Tüm dosyalar", "All files"), &["*"])
             .pick_files()
         {
             self.add_files(files);
@@ -271,7 +276,7 @@ impl EditorApp {
             if self.selected.is_none() {
                 self.selected = self.project.clips.first().map(|c| c.id);
             }
-            self.info(format!("{added} klip eklendi"));
+            self.info(t!("{added} klip eklendi", "{added} clip(s) added"));
             self.still_needed = true;
         }
     }
@@ -286,7 +291,10 @@ impl EditorApp {
                 self.selected = Some(self.project.clips[i].id);
             }
         } else {
-            self.error("Burada bölünemez (klip kenarına çok yakın)");
+            self.error(l(
+                "Burada bölünemez (klip kenarına çok yakın)",
+                "Can't split here (too close to a clip edge)",
+            ));
         }
     }
 
@@ -330,11 +338,17 @@ impl EditorApp {
 
     pub(crate) fn start_export(&mut self, ctx: &egui::Context) {
         if self.project.clips.is_empty() {
-            self.error("Dışa aktarılacak klip yok");
+            self.error(l(
+                "Dışa aktarılacak klip yok",
+                "There are no clips to export",
+            ));
             return;
         }
         if self.project.clips.iter().any(|c| c.enhance_pending()) {
-            self.error("Ses analizi henüz bitmedi; birkaç saniye sonra tekrar deneyin");
+            self.error(l(
+                "Ses analizi henüz bitmedi; birkaç saniye sonra tekrar deneyin",
+                "Audio analysis isn't finished yet; try again in a few seconds",
+            ));
             return;
         }
         let Some(out) = rfd::FileDialog::new()
@@ -347,7 +361,10 @@ impl EditorApp {
         self.pause();
         match ExportJob::start(&self.project, out, ctx.clone()) {
             Ok(job) => self.export = Some(job),
-            Err(e) => self.error(format!("Dışa aktarma başlatılamadı: {e}")),
+            Err(e) => self.error(t!(
+                "Dışa aktarma başlatılamadı: {e}",
+                "Couldn't start the export: {e}"
+            )),
         }
     }
 
@@ -721,7 +738,7 @@ impl EditorApp {
                 started: Instant::now(),
             }),
             Err(e) => {
-                self.error(format!("Önizleme hatası: {e}"));
+                self.error(t!("Önizleme hatası: {e}", "Preview error: {e}"));
                 None
             }
         }
@@ -736,7 +753,7 @@ impl EditorApp {
         };
         match AudioStream::start(&self.project, self.playhead, player.clone()) {
             Ok(a) => self.audio = Some(a),
-            Err(e) => self.message = Some((format!("Ses hatası: {e}"), true)),
+            Err(e) => self.message = Some((t!("Ses hatası: {e}", "Audio error: {e}"), true)),
         }
         // The wall clock is the fallback if audio can't start.
         self.play_anchor = (Instant::now(), self.playhead);
@@ -922,42 +939,42 @@ impl EditorApp {
             ui.set_width(380.0);
             match &status {
                 ExportStatus::Running(p) => {
-                    ui.heading("Dışa aktarılıyor…");
+                    ui.heading(l("Dışa aktarılıyor…", "Exporting…"));
                     ui.add_space(8.0);
                     ui.add(egui::ProgressBar::new(*p).show_percentage());
                     ui.add_space(8.0);
-                    if ui.button("İptal").clicked() {
+                    if ui.button(l("İptal", "Cancel")).clicked() {
                         cancel = true;
                     }
                 }
                 ExportStatus::Done(path) => {
-                    ui.heading("Tamamlandı");
+                    ui.heading(l("Tamamlandı", "Done"));
                     ui.label(path.display().to_string());
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if ui
                             .button(if cfg!(windows) {
-                                "Klasörde göster"
+                                l("Klasörde göster", "Show in folder")
                             } else {
-                                "Finder'da göster"
+                                l("Finder'da göster", "Show in Finder")
                             })
                             .clicked()
                         {
                             crate::util::reveal_in_file_manager(path);
                         }
-                        if ui.button("Kapat").clicked() {
+                        if ui.button(l("Kapat", "Close")).clicked() {
                             close = true;
                         }
                     });
                 }
                 ExportStatus::Failed(e) => {
-                    ui.heading("Dışa aktarma başarısız");
+                    ui.heading(l("Dışa aktarma başarısız", "Export failed"));
                     egui::ScrollArea::vertical()
                         .max_height(200.0)
                         .show(ui, |ui| {
                             ui.monospace(e);
                         });
-                    if ui.button("Kapat").clicked() {
+                    if ui.button(l("Kapat", "Close")).clicked() {
                         close = true;
                     }
                 }
@@ -967,7 +984,7 @@ impl EditorApp {
         if cancel {
             job.cancel();
             close = true;
-            self.info("Dışa aktarma iptal edildi");
+            self.info(l("Dışa aktarma iptal edildi", "Export cancelled"));
         }
         if close {
             self.export = None;

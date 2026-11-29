@@ -5,10 +5,16 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
+use crate::i18n::l;
 use crate::media::enhance::{analyze, filter_chain};
 use crate::util::command;
 
-const USAGE: &str = "Kullanım: editify enhance <girdi> [-o <çıktı>]";
+fn usage() -> &'static str {
+    l(
+        "Kullanım: editify enhance <girdi> [-o <çıktı>]",
+        "Usage: editify enhance <input> [-o <output>]",
+    )
+}
 
 fn default_output(input: &Path) -> PathBuf {
     let stem = input
@@ -46,26 +52,39 @@ pub fn enhance(args: &[String]) -> Result<()> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "-o" | "--output" => output = Some(PathBuf::from(it.next().context(USAGE)?)),
+            "-o" | "--output" => output = Some(PathBuf::from(it.next().context(usage())?)),
             "-h" | "--help" => {
-                println!("{USAGE}");
+                println!("{}", usage());
                 return Ok(());
             }
             _ if input.is_none() => input = Some(PathBuf::from(a)),
-            _ => bail!("Beklenmeyen argüman: {a}\n{USAGE}"),
+            _ => bail!(t!(
+                "Beklenmeyen argüman: {a}\n{}",
+                "Unexpected argument: {a}\n{}",
+                usage()
+            )),
         }
     }
-    let input = input.context(USAGE)?;
+    let input = input.context(usage())?;
     let output = output.unwrap_or_else(|| default_output(&input));
     if input == output {
-        bail!("Çıktı girdiyle aynı dosya olamaz");
+        bail!(t!(
+            "Çıktı girdiyle aynı dosya olamaz",
+            "The output can't be the same file as the input"
+        ));
     }
 
-    eprintln!("Analiz ediliyor: {}", input.display());
+    eprintln!(
+        "{}",
+        t!("Analiz ediliyor: {}", "Analysing: {}", input.display())
+    );
     let analysis = analyze(&input, None)?;
     eprintln!("{}", analysis.summary());
 
-    eprintln!("İşleniyor → {}", output.display());
+    eprintln!(
+        "{}",
+        t!("İşleniyor → {}", "Processing → {}", output.display())
+    );
     let status = command("ffmpeg")
         .args(["-y", "-hide_banner", "-nostdin", "-loglevel", "error", "-i"])
         .arg(&input)
@@ -73,11 +92,11 @@ pub fn enhance(args: &[String]) -> Result<()> {
         .args(output_args(&output))
         .arg(&output)
         .status()
-        .context("ffmpeg çalıştırılamadı")?;
+        .context(l("ffmpeg çalıştırılamadı", "Couldn't run ffmpeg"))?;
     if !status.success() {
-        bail!("ffmpeg başarısız oldu");
+        bail!(t!("ffmpeg başarısız oldu", "ffmpeg failed"));
     }
-    eprintln!("Tamamlandı.");
+    eprintln!("{}", t!("Tamamlandı.", "Done."));
     Ok(())
 }
 
@@ -90,33 +109,45 @@ pub fn subtitles(args: &[String]) -> Result<()> {
     use crate::subtitles::transcribe::{Transcriber, transcribe};
     use crate::subtitles::{Language, model, segment, to_srt};
 
-    const USAGE: &str = "Kullanım: editify subtitles <girdi> [-l tr|en|auto] [-o <çıktı.srt>]";
+    let usage = l(
+        "Kullanım: editify subtitles <girdi> [-l tr|en|auto] [-o <çıktı.srt>]",
+        "Usage: editify subtitles <input> [-l tr|en|auto] [-o <output.srt>]",
+    );
     let (mut input, mut output, mut lang) = (None, None, Language::Turkish);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "-o" | "--output" => output = Some(PathBuf::from(it.next().context(USAGE)?)),
+            "-o" | "--output" => output = Some(PathBuf::from(it.next().context(usage)?)),
             "-l" | "--language" => {
                 lang = match it.next().map(String::as_str) {
                     Some("tr") => Language::Turkish,
                     Some("en") => Language::English,
                     Some("auto") => Language::Auto,
-                    _ => bail!("{USAGE}"),
+                    _ => bail!("{usage}"),
                 }
             }
             "-h" | "--help" => {
-                println!("{USAGE}");
+                println!("{usage}");
                 return Ok(());
             }
             _ if input.is_none() => input = Some(PathBuf::from(a)),
-            _ => bail!("Beklenmeyen argüman: {a}\n{USAGE}"),
+            _ => bail!(t!(
+                "Beklenmeyen argüman: {a}\n{usage}",
+                "Unexpected argument: {a}\n{usage}"
+            )),
         }
     }
-    let input: PathBuf = input.context(USAGE)?;
+    let input: PathBuf = input.context(usage)?;
     let output = output.unwrap_or_else(|| input.with_extension("srt"));
 
     if !model::is_installed() {
-        eprintln!("Konuşma tanıma modeli indiriliyor (bir kez, ~550 MB)…");
+        eprintln!(
+            "{}",
+            t!(
+                "Konuşma tanıma modeli indiriliyor (bir kez, ~550 MB)…",
+                "Downloading the speech recognition model (once, ~550 MB)…"
+            )
+        );
         let mut last = 0;
         model::download(
             |done, total| {
@@ -130,7 +161,15 @@ pub fn subtitles(args: &[String]) -> Result<()> {
         )?;
         eprintln!();
     }
-    eprintln!("Yazıya dökülüyor ({}): {}", lang.label(), input.display());
+    eprintln!(
+        "{}",
+        t!(
+            "Yazıya dökülüyor ({}): {}",
+            "Transcribing ({}): {}",
+            lang.label(),
+            input.display()
+        )
+    );
     let transcriber = Transcriber::load(&model::path())?;
     let words = transcribe(
         &transcriber,
@@ -147,8 +186,16 @@ pub fn subtitles(args: &[String]) -> Result<()> {
         .map(|c| (c.start(), c.end(), c.text()))
         .collect();
     std::fs::write(&output, to_srt(&items))
-        .with_context(|| format!("{} yazılamadı", output.display()))?;
-    eprintln!("{} satır → {}", items.len(), output.display());
+        .with_context(|| t!("{} yazılamadı", "Couldn't write {}", output.display()))?;
+    eprintln!(
+        "{}",
+        t!(
+            "{} satır → {}",
+            "{} lines → {}",
+            items.len(),
+            output.display()
+        )
+    );
     Ok(())
 }
 

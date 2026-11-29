@@ -7,6 +7,7 @@ use eframe::egui::{self, RichText, ViewportCommand};
 
 use crate::app::EditorApp;
 use crate::history::{Snapshot, same_edits};
+use crate::i18n::l;
 use crate::project::{EnhanceState, Project};
 use crate::project_file::{self, EXTENSION};
 
@@ -36,14 +37,14 @@ impl EditorApp {
     pub(crate) fn undo(&mut self) {
         match self.history.undo(&self.project.snapshot()) {
             Some(s) => self.restore(s),
-            None => self.info("Geri alınacak bir şey yok"),
+            None => self.info(l("Geri alınacak bir şey yok", "Nothing to undo")),
         }
     }
 
     pub(crate) fn redo(&mut self) {
         match self.history.redo(&self.project.snapshot()) {
             Some(s) => self.restore(s),
-            None => self.info("Yinelenecek bir şey yok"),
+            None => self.info(l("Yinelenecek bir şey yok", "Nothing to redo")),
         }
     }
 
@@ -102,7 +103,7 @@ impl EditorApp {
 
     pub(crate) fn request_open(&mut self) {
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Editify projesi", &[EXTENSION])
+            .add_filter(l("Editify projesi", "Editify project"), &[EXTENSION])
             .pick_file()
         {
             self.request(PendingAction::Open(path));
@@ -113,23 +114,27 @@ impl EditorApp {
         match action {
             PendingAction::New => {
                 self.load_project(Project::default(), None);
-                self.info("Yeni proje");
+                self.info(l("Yeni proje", "New project"));
             }
             PendingAction::Open(path) => match project_file::open(&path) {
                 Ok(loaded) => {
                     let n = loaded.project.clips.len();
                     self.load_project(loaded.project, Some(path));
                     if loaded.missing.is_empty() {
-                        self.info(format!("Proje açıldı ({n} klip)"));
+                        self.info(t!("Proje açıldı ({n} klip)", "Project opened ({n} clips)"));
                     } else {
-                        self.error(format!(
+                        self.error(t!(
                             "{} klip bulunamadı: {}",
+                            "{} clip(s) not found: {}",
                             loaded.missing.len(),
                             loaded.missing.join(", ")
                         ));
                     }
                 }
-                Err(e) => self.error(format!("Proje açılamadı: {e:#}")),
+                Err(e) => self.error(t!(
+                    "Proje açılamadı: {e:#}",
+                    "Couldn't open the project: {e:#}"
+                )),
             },
             PendingAction::Quit => {
                 // The user saved or chose to discard: no recovery needed.
@@ -168,10 +173,10 @@ impl EditorApp {
             .as_ref()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| format!("proje.{EXTENSION}"));
+            .unwrap_or_else(|| t!("proje.{EXTENSION}", "project.{EXTENSION}"));
         let Some(mut path) = rfd::FileDialog::new()
             .set_file_name(name)
-            .add_filter("Editify projesi", &[EXTENSION])
+            .add_filter(l("Editify projesi", "Editify project"), &[EXTENSION])
             .save_file()
         else {
             return false;
@@ -186,12 +191,12 @@ impl EditorApp {
         match project_file::save(&self.project, &path) {
             Ok(()) => {
                 self.saved = self.project.snapshot();
-                self.info(format!("Kaydedildi: {}", path.display()));
+                self.info(t!("Kaydedildi: {}", "Saved: {}", path.display()));
                 self.project_path = Some(path);
                 true
             }
             Err(e) => {
-                self.error(format!("Kaydedilemedi: {e:#}"));
+                self.error(t!("Kaydedilemedi: {e:#}", "Couldn't save: {e:#}"));
                 false
             }
         }
@@ -206,7 +211,7 @@ impl EditorApp {
             .as_ref()
             .and_then(|p| p.file_stem())
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Adsız".into());
+            .unwrap_or_else(|| l("Adsız", "Untitled").into());
         let title = format!(
             "{name}{} — Editify",
             if self.is_dirty() { " •" } else { "" }
@@ -262,7 +267,10 @@ impl EditorApp {
         };
         match result {
             Ok(()) => self.last_autosave = Some(std::time::SystemTime::now()),
-            Err(e) => self.error(format!("Otomatik kayıt başarısız: {e:#}")),
+            Err(e) => self.error(t!(
+                "Otomatik kayıt başarısız: {e:#}",
+                "Autosave failed: {e:#}"
+            )),
         }
     }
 
@@ -286,18 +294,22 @@ impl EditorApp {
         let mut choice = None;
         egui::Modal::new(egui::Id::unique("recovery_modal")).show(ctx, |ui| {
             ui.set_width(380.0);
-            ui.heading("Kaydedilmemiş çalışma bulundu");
+            ui.heading(l("Kaydedilmemiş çalışma bulundu", "Unsaved work found"));
             ui.add_space(4.0);
-            ui.label(format!(
+            ui.label(t!(
                 "Editify son seferde çalışmanız kaydedilmeden kapandı. Otomatik kayıt: {}.",
+                "Editify closed last time before your work was saved. Autosaved: {}.",
                 r.age()
             ));
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.button(RichText::new("Geri yükle").strong()).clicked() {
+                if ui
+                    .button(RichText::new(l("Geri yükle", "Restore")).strong())
+                    .clicked()
+                {
                     choice = Some(true);
                 }
-                if ui.button("Sil").clicked() {
+                if ui.button(l("Sil", "Delete")).clicked() {
                     choice = Some(false);
                 }
             });
@@ -312,12 +324,14 @@ impl EditorApp {
                     self.saved = Default::default();
                     self.recovery_offer = None;
                     if missing.is_empty() {
-                        self.info(format!(
-                            "Çalışma geri yüklendi ({n} klip). Kaydetmeyi unutmayın."
+                        self.info(t!(
+                            "Çalışma geri yüklendi ({n} klip). Kaydetmeyi unutmayın.",
+                            "Work restored ({n} clips). Don't forget to save."
                         ));
                     } else {
-                        self.error(format!(
+                        self.error(t!(
                             "Geri yüklendi; {} dosya bulunamadı: {}",
+                            "Restored; {} file(s) not found: {}",
                             missing.len(),
                             missing.join(", ")
                         ));
@@ -325,7 +339,7 @@ impl EditorApp {
                 }
                 Err(e) => {
                     self.recovery_offer = None;
-                    self.error(format!("Geri yüklenemedi: {e:#}"));
+                    self.error(t!("Geri yüklenemedi: {e:#}", "Couldn't restore: {e:#}"));
                 }
             },
             Some(false) => {
@@ -341,27 +355,31 @@ impl EditorApp {
             return;
         };
         let verb = match action {
-            PendingAction::New => "Yeni proje açmadan",
-            PendingAction::Open(_) => "Başka bir proje açmadan",
-            PendingAction::Quit => "Çıkmadan",
+            PendingAction::New => l("Yeni proje açmadan", "starting a new project"),
+            PendingAction::Open(_) => l("Başka bir proje açmadan", "opening another project"),
+            PendingAction::Quit => l("Çıkmadan", "quitting"),
         };
         let mut choice = None;
         egui::Modal::new(egui::Id::unique("confirm_modal")).show(ctx, |ui| {
             ui.set_width(360.0);
-            ui.heading("Kaydedilmemiş değişiklikler");
+            ui.heading(l("Kaydedilmemiş değişiklikler", "Unsaved changes"));
             ui.add_space(4.0);
-            ui.label(format!(
-                "{verb} önce değişiklikleri kaydetmek ister misiniz?"
+            ui.label(t!(
+                "{verb} önce değişiklikleri kaydetmek ister misiniz?",
+                "Do you want to save your changes before {verb}?"
             ));
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.button(RichText::new("Kaydet").strong()).clicked() {
+                if ui
+                    .button(RichText::new(l("Kaydet", "Save")).strong())
+                    .clicked()
+                {
                     choice = Some("save");
                 }
-                if ui.button("Kaydetme").clicked() {
+                if ui.button(l("Kaydetme", "Don't save")).clicked() {
                     choice = Some("discard");
                 }
-                if ui.button("İptal").clicked() {
+                if ui.button(l("İptal", "Cancel")).clicked() {
                     choice = Some("cancel");
                 }
             });

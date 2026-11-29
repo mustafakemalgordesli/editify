@@ -4,6 +4,7 @@ use eframe::egui::{
 
 use super::{ACCENT, PANEL_BG, clip_color};
 use crate::app::EditorApp;
+use crate::i18n::l;
 use crate::media::waveform::peak_between;
 use crate::project::MIN_LEN;
 use crate::util::fmt_time;
@@ -129,12 +130,12 @@ impl EditorApp {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Timeline").strong());
                     ui.label(
-                        egui::RichText::new("Space oynat · S böl · I/O giriş/çıkış · Del sil · kenarı sürükle: kırp")
+                        egui::RichText::new(l("Space oynat · S böl · I/O giriş/çıkış · Del sil · kenarı sürükle: kırp", "Space play · S split · I/O in/out · Del delete · drag an edge: trim"))
                             .small()
                             .color(ui.visuals().weak_text_color()),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("Sığdır").on_hover_text("Tüm videoyu göster").clicked() {
+                        if ui.small_button(l("Sığdır", "Fit")).on_hover_text(l("Tüm videoyu göster", "Show the whole video")).clicked() {
                             self.timeline_view = View::default();
                         }
                         ui.spacing_mut().slider_width = 110.0;
@@ -143,8 +144,7 @@ impl EditorApp {
                                 .logarithmic(true)
                                 .show_value(false),
                         )
-                        .on_hover_text(format!(
-                            "Yakınlaştır ({} + kaydırma tekerleği)",
+                        .on_hover_text(t!("Yakınlaştır ({} + kaydırma tekerleği)", "Zoom ({} + scroll wheel)",
                             if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" }
                         ));
                         ui.label(egui::RichText::new("🔍").small());
@@ -425,13 +425,13 @@ impl EditorApp {
                 tags.push(format!("{}x", crate::util::num(c.speed)));
             }
             if c.muted {
-                tags.push("sessiz".into());
+                tags.push(l("sessiz", "muted").into());
             }
             if c.enhance && c.plays_audio() {
                 tags.push("ses+".into());
             }
             if !c.captions.is_empty() {
-                tags.push("altyazı".into());
+                tags.push(l("altyazı", "subtitles").into());
             }
             if c.rotation.degrees() != 0 {
                 tags.push(format!("{}°", c.rotation.degrees()));
@@ -604,9 +604,13 @@ impl EditorApp {
                     }
                 }
                 let resp = resp.on_hover_text(if h > 0.0 {
-                    format!("Geçiş: {}", self.project.clips[i].transition.kind.label())
+                    t!(
+                        "Geçiş: {}",
+                        "Transition: {}",
+                        self.project.clips[i].transition.kind.label()
+                    )
                 } else {
-                    "Geçiş ekle".to_string()
+                    l("Geçiş ekle", "Add transition").to_string()
                 });
                 if resp.clicked() {
                     add_transition = Some(i);
