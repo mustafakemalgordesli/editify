@@ -82,6 +82,8 @@ pub struct Settings {
     pub autosave_project: bool,
     /// Interface language.
     pub language: crate::i18n::UiLanguage,
+    /// Recently opened or saved projects, newest first.
+    pub recent: Vec<PathBuf>,
 }
 
 impl Default for Settings {
@@ -89,6 +91,7 @@ impl Default for Settings {
         Self {
             autosave_project: true,
             language: crate::i18n::UiLanguage::Auto,
+            recent: Vec::new(),
         }
     }
 }
@@ -103,6 +106,14 @@ impl Settings {
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default()
+    }
+
+    /// Puts `path` at the top of the recent projects (at most 30 kept).
+    pub fn remember(&mut self, path: &std::path::Path) {
+        self.recent.retain(|p| p != path);
+        self.recent.insert(0, path.to_path_buf());
+        self.recent.truncate(30);
+        self.save();
     }
 
     pub fn save(&self) {

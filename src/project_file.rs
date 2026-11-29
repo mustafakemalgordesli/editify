@@ -62,6 +62,8 @@ struct ProjectFile {
     titles: Vec<Title>,
     #[serde(default)]
     export: ExportSettings,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    media: Vec<PathBuf>,
     /// In a recovery file: the project file this autosave belongs to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     autosave_of: Option<PathBuf>,
@@ -95,6 +97,7 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
         music: project.music.clone(),
         titles: project.titles.clone(),
         export: project.export,
+        media: project.media.clone(),
     };
     Ok(serde_json::to_string_pretty(&file)?)
 }
@@ -231,6 +234,12 @@ fn from_json(
                 .clamp(transition::MIN_DURATION, transition::MAX_DURATION);
         });
     }
+    // Media-area files are found like clips; missing ones stay listed (shown as missing).
+    project.media = file
+        .media
+        .into_iter()
+        .map(|p| resolve(&p, project_dir).unwrap_or(p))
+        .collect();
     for mut t in file.titles {
         if !(t.start.is_finite() && t.end.is_finite()) {
             continue;
@@ -320,6 +329,9 @@ mod tests {
             duration: 1.2,
         };
         p.export = crate::media::export_settings::Preset::WhatsApp.settings();
+        let unused = dir.join("broll.mp4");
+        std::fs::write(&unused, b"x").unwrap();
+        p.add_media(&[media.clone(), unused.clone(), media.clone()]);
         let bg = dir.join("beach.png");
         std::fs::write(&bg, b"x").unwrap();
         p.clips[0].grade = Grade {
@@ -368,6 +380,7 @@ mod tests {
             loaded.project.export,
             crate::media::export_settings::Preset::WhatsApp.settings()
         );
+        assert_eq!(loaded.project.media, vec![media.clone(), unused]);
         assert_eq!(c.grade.preset, Preset::Cinematic);
         assert_eq!(
             (c.grade.amount, c.grade.warmth, c.grade.vignette),

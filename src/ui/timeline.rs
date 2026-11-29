@@ -639,6 +639,36 @@ impl EditorApp {
             );
         }
 
+        // Files dragged from the media panel: show where they'd go, insert on release.
+        if let Some(drag) = egui::DragAndDrop::payload::<crate::app::MediaDrag>(ui.ctx())
+            && let Some(p) = ui.input(|i| i.pointer.hover_pos())
+            && rect.contains(p)
+        {
+            // Insert before the first clip whose middle is right of the pointer.
+            let mut acc = 0.0;
+            let mut at = self.project.clips.len();
+            let mut at_t = dur;
+            for (j, c) in self.project.clips.iter().enumerate() {
+                let len = c.timeline_len();
+                if x_of(acc + len / 2.0) > p.x {
+                    at = j;
+                    at_t = acc;
+                    break;
+                }
+                acc += len;
+            }
+            let x = x_of(at_t).clamp(rect.left() + PAD, rect.right() - PAD);
+            painter.line_segment(
+                [pos2(x, track.top() - 2.0), pos2(x, track.bottom() + 2.0)],
+                Stroke::new(3.0, ACCENT),
+            );
+            if ui.input(|i| i.pointer.any_released()) {
+                egui::DragAndDrop::clear_payload(ui.ctx());
+                let files = drag.0.clone();
+                self.add_to_timeline(&files, Some(at));
+            }
+        }
+
         // Clicking or scrubbing on empty space / ruler moves the playhead.
         if (bg.clicked() || bg.dragged())
             && let Some(p) = pointer

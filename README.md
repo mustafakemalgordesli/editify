@@ -14,6 +14,8 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 
 ## Özellikler
 - Arayüz dili: Türkçe ya da İngilizce. Varsayılan olarak sistem diline uyar (Türkçe sistemde Türkçe, diğerlerinde İngilizce); **Proje → Dil / Language** menüsünden değiştirilir ve hatırlanır. Komut satırı da aynı dili kullanır.
+- Proje medyası ve genel kütüphane: dosyaları önce medya alanına toplu ekle, sonra timeline'a al (aşağıya bakın)
+- Proje yöneticisi: son projeleri aç, listeden kaldır ya da sil
 - Video ekleme (buton ya da sürükle-bırak), önizleme, sesli oynatma, zaman çubuğunda gezinme. Oynatma kesintisizdir: klip geçişlerinde ses ve görüntü takılmaz, ses ile görüntü kaymaz.
 - Kırpma: klip başına giriş/çıkış noktası
 - Timeline: birden çok klibi sıralama (sürükle ya da ◀/▶), playhead'de bölme, silme
@@ -83,6 +85,15 @@ Altyazılar klibe bağlıdır: klibi kırpar, hızlandırır ya da yerini deği�
 - Seçili yazı, Yazı sekmesi açıkken Delete ile silinir. Yazılar geri al/yinele ve proje dosyasına dahildir.
 
 Yazılar timeline'a bağlıdır (kliplere değil): klipleri değiştirsen de yazı aynı saniyede kalır.
+
+## Medya ve kütüphane
+Soldaki **▤ Medya** paneli iki bölümden oluşur:
+- **Proje medyası:** dosyalar timeline'a girmeden önce burada toplanır. **+ Medya Ekle** / **+ Dosyalar** ile birden çok dosya seç, **+ Klasör** ile bir klasördeki (alt klasörler dahil) tüm video ve ses dosyalarını al ya da dosyaları/klasörleri pencereye sürükleyip bırak. Dosyalar kopyalanmaz; proje yalnızca yerlerini hatırlar. Önizleme resmi, süre ve çözünürlük arka planda hazırlanır, yani yüzlerce dosya eklemek pencereyi dondurmaz.
+  Bir dosyayı timeline'a **sürükle** (istediğin yere bırak) ya da **çift tıkla**. ⌘/Ctrl ile birden çok dosya seçip birlikte ekleyebilirsin. Ses dosyaları müzik olarak eklenir. Sağ tık: timeline'a ekle, müzik olarak kullan, kütüphaneye taşı, listeden kaldır, klasörde göster.
+- **Kütüphane:** tüm projelerin ortak dosyaları. Kütüphaneye eklenen dosyalar Editify'ın kütüphane klasörüne **taşınır** (onaydan sonra) ve orada kalır: bir proje silinse de silinmezler, yalnızca kütüphaneden **Kalıcı olarak sil…** ile silinirler. Açık projede kullanılan bir dosya silinemez; başka projelerin kullandığı dosya silinirken uyarı çıkar.
+
+## Projeler
+**Proje → Projeler…** son açılan ve kaydedilen projeleri listeler: **Aç**, listeden kaldır (✕, dosya silinmez) ya da **Sil…**. Silme yalnızca `.editify` proje dosyasını kaldırır; projenin kullandığı video/ses dosyalarına ve kütüphane dosyalarına dokunmaz.
 
 ## Renk
 Klip sekmesi → **Renk**:
@@ -190,6 +201,8 @@ src/
   project_file.rs  .editify kaydetme / açma
   file_actions.rs  yeni/aç/kaydet, geri al, otomatik kayıt, kaydedilmemiş değişiklik uyarısı
   autosave.rs      kurtarma dosyası ve kalıcı ayarlar
+  library.rs       genel kütüphane: dosyaları taşıyarak saklama, listeleme, silme
+  media_bin.rs     proje medyası ve kütüphane için arka planda bilgi + önizleme resmi
   i18n.rs          arayüz dili: her metin Türkçe/İngilizce çift olarak yazılır (l(), t!())
   util.rs          gömülü ffmpeg'i bulma, platform yardımcıları, zaman biçimlendirme
   media/probe.rs   ffprobe ile süre, boyut, fps, ses bilgisi

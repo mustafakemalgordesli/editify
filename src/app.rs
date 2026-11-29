@@ -121,6 +121,17 @@ pub struct EditorApp {
     wave_tx: Sender<(PathBuf, Option<Arc<Vec<f32>>>)>,
     wave_rx: Receiver<(PathBuf, Option<Arc<Vec<f32>>>)>,
 
+    /// For starting background work from anywhere.
+    pub(crate) ctx: egui::Context,
+    pub(crate) media_cache: crate::media_bin::MediaCache,
+    pub(crate) library: crate::library::Library,
+    pub(crate) media_panel: bool,
+    pub(crate) media_tab: MediaTab,
+    /// Selected files in the media panel.
+    pub(crate) media_selection: Vec<PathBuf>,
+    pub(crate) file_confirm: Option<FileConfirm>,
+    pub(crate) projects_open: bool,
+
     pub(crate) settings: crate::autosave::Settings,
     /// When the last autosave check wrote something.
     pub(crate) autosave_at: Instant,
@@ -130,6 +141,26 @@ pub struct EditorApp {
     /// A recovery file from an earlier session, offered at start.
     pub(crate) recovery_offer: Option<crate::autosave::Recovery>,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum MediaTab {
+    #[default]
+    Project,
+    Library,
+}
+
+/// Actions on files that need a yes first.
+pub enum FileConfirm {
+    /// Move these files into the global library.
+    MoveToLibrary(Vec<PathBuf>),
+    /// Delete this library file (its name in the library) permanently.
+    DeleteFromLibrary(String),
+    /// Delete this project file permanently.
+    DeleteProject(PathBuf),
+}
+
+/// Files being dragged from the media panel onto the timeline.
+pub struct MediaDrag(pub Vec<PathBuf>);
 
 pub enum Waveform {
     Loading,
@@ -220,6 +251,14 @@ impl EditorApp {
             waveforms: HashMap::new(),
             wave_tx,
             wave_rx,
+            ctx: cc.egui_ctx.clone(),
+            media_cache: Default::default(),
+            library: crate::library::Library::open(crate::library::default_root()),
+            media_panel: true,
+            media_tab: MediaTab::Project,
+            media_selection: Vec::new(),
+            file_confirm: None,
+            projects_open: false,
             settings: crate::autosave::Settings::load(),
             autosave_at: Instant::now(),
             autosaved: Default::default(),
@@ -238,32 +277,77 @@ impl EditorApp {
         self.message = Some((msg.into(), true));
     }
 
+    /// Picks any number of video/audio files into the project's media area.
     pub(crate) fn open_dialog(&mut self) {
+        let all: Vec<&str> = VIDEO_EXTS
+            .iter()
+            .chain(crate::media::music::AUDIO_EXTS)
+            .copied()
+            .collect();
         if let Some(files) = rfd::FileDialog::new()
-            .add_filter("Video", VIDEO_EXTS)
+            .add_filter(l("Video ve ses", "Video and audio"), &all)
             .add_filter(l("Tüm dosyalar", "All files"), &["*"])
             .pick_files()
         {
-            self.add_files(files);
+            self.import_media(files);
         }
     }
 
-    pub(crate) fn add_files(&mut self, files: Vec<PathBuf>) {
+    /// Picks a folder and imports every video/audio file in it (and below).
+    pub(crate) fn import_folder_dialog(&mut self) {
+        if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+            self.import_media(vec![dir]);
+        }
+    }
+
+    /// Puts files (folders are searched) into the project's media area.
+    pub(crate) fn import_media(&mut self, items: Vec<PathBuf>) {
+        const MAX: usize = 1000;
+        let mut files = Vec::new();
+        for p in items {
+            if p.is_dir() {
+                files.extend(crate::media_bin::scan_folder(&p, MAX));
+            } else if crate::media_bin::kind_of(&p).is_some() {
+                files.push(p);
+            }
+        }
+        if files.is_empty() {
+            self.error(l(
+                "Desteklenen video ya da ses dosyası yok",
+                "No supported video or audio files",
+            ));
+            return;
+        }
+        let added = self.project.add_media(&files);
+        for f in &files {
+            self.media_cache.request(&self.ctx, f);
+        }
+        self.media_panel = true;
+        self.media_tab = MediaTab::Project;
+        self.info(t!(
+            "{added} dosya proje medyasına eklendi",
+            "{added} file(s) added to project media"
+        ));
+    }
+
+    /// Adds files to the timeline (at clip position `at`, or the end).
+    /// Audio files become the background music.
+    pub(crate) fn add_to_timeline(&mut self, files: &[PathBuf], at: Option<usize>) {
+        let mut pos = at.unwrap_or(self.project.clips.len());
         let mut added = 0;
         for path in files {
-            // Audio files dropped on the window become the background music.
-            let ext = path
-                .extension()
-                .map(|e| e.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
-            if crate::media::music::AUDIO_EXTS.contains(&ext.as_str()) {
-                self.set_music(path);
-                self.inspector_tab = InspectorTab::Music;
+            if crate::media_bin::kind_of(path) == Some(crate::media_bin::Kind::Audio) {
+                self.set_music(path.clone());
                 continue;
             }
-            match probe(&path) {
+            let info = match self.media_cache.video_info(path) {
+                Some(i) => Ok(i),
+                None => probe(path),
+            };
+            match info {
                 Ok(info) => {
-                    self.project.add(path, info);
+                    self.project.insert(pos, path.clone(), info);
+                    pos += 1;
                     added += 1;
                 }
                 Err(e) => {
@@ -276,12 +360,53 @@ impl EditorApp {
             }
         }
         if added > 0 {
-            if self.selected.is_none() {
-                self.selected = self.project.clips.first().map(|c| c.id);
-            }
+            self.selected = Some(self.project.clips[pos - 1].id);
             self.info(t!("{added} klip eklendi", "{added} clip(s) added"));
+            self.seek(self.playhead);
             self.still_needed = true;
         }
+    }
+
+    /// Moves files into the global library and points the open project at
+    /// their new place. (Called after the user confirmed.)
+    pub(crate) fn move_to_library(&mut self, files: &[PathBuf]) {
+        let (moved, failed) = self.library.add(files);
+        for (from, to) in &moved {
+            self.project.relink(from, to);
+            self.media_cache.forget(from);
+            self.waveforms.remove(from);
+            self.media_selection.retain(|p| p != from);
+        }
+        if failed.is_empty() {
+            self.info(t!(
+                "{} dosya kütüphaneye taşındı",
+                "{} file(s) moved to the library",
+                moved.len()
+            ));
+        } else {
+            self.error(t!(
+                "{} dosya taşındı; taşınamayanlar: {}",
+                "{} file(s) moved; couldn't move: {}",
+                moved.len(),
+                failed.join(", ")
+            ));
+        }
+        self.media_tab = MediaTab::Library;
+        self.seek(self.playhead);
+    }
+
+    /// Projects in the recent list that mention `path` (for warnings).
+    pub(crate) fn projects_using(&self, path: &std::path::Path) -> Vec<String> {
+        let needle = serde_json::to_string(path).unwrap_or_default();
+        self.settings
+            .recent
+            .iter()
+            .filter(|p| Some(*p) != self.project_path.as_ref())
+            .filter(|p| {
+                std::fs::read_to_string(p).is_ok_and(|s| s.contains(needle.trim_matches('"')))
+            })
+            .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+            .collect()
     }
 
     pub(crate) fn selected_index(&self) -> Option<usize> {
@@ -836,11 +961,11 @@ impl EditorApp {
                 .dropped_files
                 .iter()
                 .map(|f| f.path().to_path_buf())
-                .filter(|p| p.is_file())
+                .filter(|p| p.exists())
                 .collect()
         });
         if !dropped.is_empty() {
-            self.add_files(dropped);
+            self.import_media(dropped);
         }
 
         // Cmd+Q / Ctrl+Q always goes through the unsaved-changes prompt.
@@ -850,6 +975,8 @@ impl EditorApp {
         if ctx.egui_wants_keyboard_input()
             || self.export.is_some()
             || self.export_dialog
+            || self.file_confirm.is_some()
+            || self.projects_open
             || self.confirm.is_some()
             || self.recovery_offer.is_some()
         {
@@ -1111,6 +1238,7 @@ impl eframe::App for EditorApp {
         self.update_captions(&ctx);
         self.update_autocut();
         self.update_waveforms();
+        self.media_cache.update(&ctx);
         self.tick(&ctx);
         self.update_caption_overlay(&ctx);
         self.update_titles(&ctx);
@@ -1118,7 +1246,10 @@ impl eframe::App for EditorApp {
         self.top_bar(ui);
         self.inspector(ui);
         self.timeline(ui);
+        self.media_panel(ui);
         self.preview(ui);
+        self.projects_modal(&ctx);
+        self.file_confirm_modal(&ctx);
         self.export_settings_modal(&ctx);
         self.export_modal(&ctx);
         self.confirm_modal(&ctx);

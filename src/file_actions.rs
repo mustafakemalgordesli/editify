@@ -56,7 +56,9 @@ impl EditorApp {
             fill,
             music,
             titles,
+            media,
         } = snapshot;
+        self.project.media = media;
         self.project.music = music;
         self.project.set_titles(titles);
         if self
@@ -119,6 +121,7 @@ impl EditorApp {
             PendingAction::Open(path) => match project_file::open(&path) {
                 Ok(loaded) => {
                     let n = loaded.project.clips.len();
+                    self.settings.remember(&path);
                     self.load_project(loaded.project, Some(path));
                     if loaded.missing.is_empty() {
                         self.info(t!("Proje açıldı ({n} klip)", "Project opened ({n} clips)"));
@@ -143,6 +146,11 @@ impl EditorApp {
                 self.quit_requested = true;
             }
         }
+    }
+
+    /// Replaces the open project with an empty one, without asking.
+    pub(crate) fn new_project_now(&mut self) {
+        self.load_project(Project::default(), None);
     }
 
     fn load_project(&mut self, project: Project, path: Option<PathBuf>) {
@@ -192,6 +200,7 @@ impl EditorApp {
             Ok(()) => {
                 self.saved = self.project.snapshot();
                 self.info(t!("Kaydedildi: {}", "Saved: {}", path.display()));
+                self.settings.remember(&path);
                 self.project_path = Some(path);
                 true
             }

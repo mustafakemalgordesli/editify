@@ -1,6 +1,8 @@
 mod inspector;
+mod media_panel;
 mod music_panel;
 mod preview;
+mod projects;
 mod subtitles_panel;
 pub mod timeline;
 mod titles_panel;

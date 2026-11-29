@@ -33,6 +33,11 @@ impl EditorApp {
                         self.save_as();
                     }
                     ui.separator();
+                    if ui.button(l("Projeler…", "Projects…")).clicked() {
+                        self.projects_open = true;
+                        ui.close();
+                    }
+                    ui.separator();
                     if ui
                         .checkbox(
                             &mut self.settings.autosave_project,
@@ -78,9 +83,18 @@ impl EditorApp {
                     self.redo();
                 }
                 ui.separator();
+                ui.toggle_value(&mut self.media_panel, l("▤ Medya", "▤ Media"))
+                    .on_hover_text(l(
+                        "Proje medyası ve kütüphane panelini aç / kapat",
+                        "Show / hide the project media and library panel",
+                    ));
                 let enabled = self.ffmpeg_ok;
                 if ui
-                    .add_enabled(enabled, egui::Button::new(l("+ Klip Ekle", "+ Add Clips")))
+                    .add_enabled(enabled, egui::Button::new(l("+ Medya Ekle", "+ Add Media")))
+                    .on_hover_text(l(
+                        "Dosyaları proje medyasına ekler (birden çok seçilebilir)",
+                        "Adds files to the project media (select as many as you like)",
+                    ))
                     .clicked()
                 {
                     self.open_dialog();
@@ -178,7 +192,7 @@ impl EditorApp {
                     painter.text(
                         rect.center(),
                         egui::Align2::CENTER_CENTER,
-                        l("Video eklemek için \"+ Klip Ekle\"ye tıklayın\nya da dosyaları buraya sürükleyin", "Click \"+ Add Clips\" to add videos\nor drop files here"),
+                        l("Medyadan bir dosyayı timeline'a sürükleyin ya da çift tıklayın\n(\"+ Medya Ekle\" ile ya da sürükleyip bırakarak dosya ekleyin)", "Drag a file from the media panel to the timeline or double-click it\n(add files with \"+ Add Media\" or by dropping them on the window)"),
                         egui::FontId::proportional(15.0),
                         ui.visuals().weak_text_color(),
                     );

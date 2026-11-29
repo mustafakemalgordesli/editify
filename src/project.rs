@@ -195,6 +195,9 @@ pub struct Project {
     pub format: crate::media::framing::OutputFormat,
     pub fill: crate::media::framing::Fill,
     pub music: Option<crate::media::music::Music>,
+    /// The project's media area: files imported but not necessarily on the
+    /// timeline. Only references; the files stay where they are.
+    pub media: Vec<PathBuf>,
     /// Export resolution, quality and frame rate.
     pub export: crate::media::export_settings::ExportSettings,
     /// Text overlays, in timeline time.
@@ -311,7 +314,68 @@ impl Project {
             fill: self.fill,
             music: self.music.clone(),
             titles: self.titles.clone(),
+            media: self.media.clone(),
         }
+    }
+
+    /// Adds files to the media area (skipping ones already there).
+    /// Returns how many were new.
+    pub fn add_media(&mut self, files: &[PathBuf]) -> usize {
+        let before = self.media.len();
+        for f in files {
+            if !self.media.contains(f) {
+                self.media.push(f.clone());
+            }
+        }
+        self.media.len() - before
+    }
+
+    /// Whether `path` is used anywhere in the edit (a clip, the music or a
+    /// green-screen background).
+    pub fn uses(&self, path: &std::path::Path) -> bool {
+        self.clips.iter().any(|c| {
+            c.path == path
+                || c.key
+                    .as_ref()
+                    .and_then(|k| match &k.background {
+                        crate::media::chroma::KeyBackground::Image(p)
+                        | crate::media::chroma::KeyBackground::Video { path: p, .. } => Some(p),
+                        _ => None,
+                    })
+                    .is_some_and(|p| p == path)
+        }) || self.music.as_ref().is_some_and(|m| m.path == path)
+    }
+
+    /// Points everything that used `from` at `to` (after a file was moved).
+    pub fn relink(&mut self, from: &std::path::Path, to: &std::path::Path) {
+        for c in &mut self.clips {
+            if c.path == from {
+                c.path = to.to_path_buf();
+            }
+            if let Some(p) = c.key.as_mut().and_then(|k| k.background.path_mut())
+                && p == from
+            {
+                *p = to.to_path_buf();
+            }
+        }
+        if let Some(m) = &mut self.music
+            && m.path == from
+        {
+            m.path = to.to_path_buf();
+        }
+        for m in &mut self.media {
+            if m == from {
+                *m = to.to_path_buf();
+            }
+        }
+        self.touch();
+    }
+
+    /// Adds a clip at timeline position `idx` (clamped).
+    pub fn insert(&mut self, idx: usize, path: PathBuf, info: MediaInfo) {
+        self.add(path, info);
+        let last = self.clips.len() - 1;
+        self.move_clip(last, idx.min(last));
     }
 
     /// The caption showing at timeline time `t`: `(clip index, caption index, word index)`.
@@ -586,5 +650,43 @@ mod tests {
         assert_eq!(p.clips[0].captions[0].text(), "bir");
         assert_eq!(p.clips[1].captions[0].text(), "iki");
         assert!((p.duration() - (0.7 + 0.7 + 4.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn media_area_insert_relink_and_usage() {
+        let mut p = project();
+        assert_eq!(
+            p.add_media(&["a.mp4".into(), "x.mp4".into(), "a.mp4".into()]),
+            2
+        );
+        assert_eq!(p.add_media(&["x.mp4".into()]), 0);
+        // Insert in the middle of the timeline.
+        p.insert(1, "x.mp4".into(), info(2.0));
+        let names: Vec<_> = p
+            .clips
+            .iter()
+            .map(|c| c.path.display().to_string())
+            .collect();
+        assert_eq!(names, ["a.mp4", "x.mp4", "b.mp4"]);
+        p.insert(99, "y.mp4".into(), info(1.0));
+        assert_eq!(p.clips.last().unwrap().path, std::path::Path::new("y.mp4"));
+        assert!(p.uses(std::path::Path::new("x.mp4")));
+        assert!(!p.uses(std::path::Path::new("unused.mp4")));
+        // Moving a file (e.g. into the library) relinks clips, music and the media list.
+        p.music = Some(crate::media::music::Music {
+            path: "x.mp4".into(),
+            ..Default::default()
+        });
+        p.relink(
+            std::path::Path::new("x.mp4"),
+            std::path::Path::new("/lib/x.mp4"),
+        );
+        assert_eq!(p.clips[1].path, std::path::Path::new("/lib/x.mp4"));
+        assert_eq!(
+            p.music.as_ref().unwrap().path,
+            std::path::Path::new("/lib/x.mp4")
+        );
+        assert!(p.media.contains(&"/lib/x.mp4".into()));
+        assert!(!p.uses(std::path::Path::new("x.mp4")));
     }
 }

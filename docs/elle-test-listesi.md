@@ -17,6 +17,13 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Timeline'a tıklayınca playhead gider, önizleme güncellenir.
 - [ ] Klipte dalga formu görünür.
 
+## 2b. Medya ve kütüphane
+- [ ] "+ Klasör" ile 20+ dosyalı bir klasör ekle: pencere donmaz, önizleme resimleri birer birer gelir.
+- [ ] Bir dosyayı timeline'da iki klibin arasına sürükle: oraya eklenir. Çift tıklama sona ekler.
+- [ ] Sağ tık → "Kütüphaneye taşı…": onay penceresi çıkar; dosya eski klasöründen kalkar, kütüphane klasöründe görünür, proje çalışmaya devam eder.
+- [ ] Kütüphanede kullanılan bir dosyayı silmeye çalış: izin verilmez. Kullanılmayanı sil: diskten kalkar.
+- [ ] Proje → Projeler… → başka bir projeyi "Sil…": yalnızca .editify dosyası silinir, videolar ve kütüphane yerinde kalır.
+
 ## 3. Düzenleme
 - [ ] S ile bölme, Delete ile silme, klipleri sürükleyerek sıralama.
 - [ ] Klip kenarını sürükleyerek kırpma; önizleme kenar karesini gösterir.
