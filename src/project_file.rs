@@ -9,6 +9,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::l;
+use crate::media::chroma::{ChromaKey, KeyBackground};
 use crate::media::framing::{Fill, OutputFormat};
 use crate::media::music::Music;
 use crate::media::probe::{MediaInfo, probe};
@@ -37,6 +38,8 @@ struct FileClip {
     framing: (f32, f32),
     #[serde(default, skip_serializing_if = "Transition::is_none")]
     transition: Transition,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key: Option<ChromaKey>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -76,6 +79,7 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
                 captions: c.captions.clone(),
                 framing: c.framing,
                 transition: c.transition,
+                key: c.key.clone(),
             })
             .collect(),
         caption_style: project.caption_style.clone(),
@@ -159,6 +163,19 @@ fn from_json(
             }
         };
         let dur = info.duration;
+        // The key's background image/video is looked up like the clips.
+        let mut key = fc.key;
+        if let Some(k) = &mut key
+            && let Some(p) = k.background.path_mut()
+        {
+            match resolve(p, project_dir) {
+                Some(found) => *p = found,
+                None => {
+                    missing.push(p.display().to_string());
+                    k.background = KeyBackground::Color([20, 20, 24, 255]);
+                }
+            }
+        }
         project.add_with(path, info, |c| {
             // The source may have changed since saving; keep the trim valid.
             c.in_s = fc.in_s.clamp(0.0, (dur - MIN_LEN).max(0.0));
@@ -174,6 +191,7 @@ fn from_json(
             c.captions = fc.captions;
             c.framing = (fc.framing.0.clamp(-1.0, 1.0), fc.framing.1.clamp(-1.0, 1.0));
             c.transition = fc.transition;
+            c.key = key;
             c.transition.duration = c
                 .transition
                 .duration
@@ -267,6 +285,13 @@ mod tests {
             kind: transition::TransitionKind::Circle,
             duration: 1.2,
         };
+        let bg = dir.join("beach.png");
+        std::fs::write(&bg, b"x").unwrap();
+        p.clips[0].key = Some(ChromaKey {
+            strength: 0.3,
+            background: KeyBackground::Image(bg.clone()),
+            ..ChromaKey::default()
+        });
         p.add_title(Title {
             text: "Başlık\nikinci satır".into(),
             start: 1.0,
@@ -297,6 +322,9 @@ mod tests {
         assert_eq!(c.framing, (-0.5, 0.25));
         assert_eq!(c.transition.kind, transition::TransitionKind::Circle);
         assert_eq!(c.transition.duration, 1.2);
+        let k = c.key.as_ref().unwrap();
+        assert_eq!(k.strength, 0.3);
+        assert_eq!(k.background, KeyBackground::Image(bg));
         let t = &loaded.project.titles[0];
         assert_eq!(
             (t.text.as_str(), t.start, t.end),

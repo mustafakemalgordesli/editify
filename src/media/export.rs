@@ -177,7 +177,8 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
             g.push(',');
             g.push_str(r);
         }
-        let chain = video_chain(c, w, h, project.format, project.fill, &format!("c{i}"));
+        let tag = format!("c{i}");
+        let chain = video_chain(c, w, h, project.format, project.fill, &tag, fps, 0.0);
         g.push_str(&format!(
             ",{chain},setsar=1,fps={},format=yuv420p,{BT709_TAGS},trim=duration={len}",
             num(fps)

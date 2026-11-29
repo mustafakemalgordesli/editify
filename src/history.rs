@@ -45,6 +45,7 @@ pub fn same_edits(a: &Snapshot, b: &Snapshot) -> bool {
                 && x.captions == y.captions
                 && x.framing == y.framing
                 && x.transition == y.transition
+                && x.key == y.key
         })
 }
 

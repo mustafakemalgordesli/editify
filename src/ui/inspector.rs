@@ -7,6 +7,68 @@ use crate::project::{EnhanceState, MIN_LEN};
 use crate::util::fmt_time;
 
 impl EditorApp {
+    /// Measures the screen colour at the playhead (or the clip's middle).
+    /// With `enable`, turns the key on first (green if nothing is found).
+    fn detect_key(&mut self, idx: usize, enable: bool) {
+        let c = &self.project.clips[idx];
+        let src = self
+            .project
+            .locate(self.playhead)
+            .filter(|(i, _)| *i == idx)
+            .map_or((c.in_s + c.out_s) / 2.0, |(_, s)| s);
+        let found = crate::media::chroma::detect(c, src);
+        let c = &mut self.project.clips[idx];
+        if enable && c.key.is_none() {
+            c.key = Some(Default::default());
+        }
+        match found {
+            Ok(color) => {
+                if let Some(k) = &mut c.key {
+                    k.color = color;
+                }
+                self.info(l("Perde rengi algılandı", "Screen colour detected"));
+            }
+            Err(e) => self.error(e.to_string()),
+        }
+        self.project.touch();
+        self.seek(self.playhead);
+    }
+
+    /// Picks an image or a video to put behind a keyed clip.
+    fn pick_key_background(&mut self, idx: usize, video: bool) {
+        use crate::media::chroma::{IMAGE_EXTS, KeyBackground};
+        let exts = if video {
+            crate::app::VIDEO_EXTS
+        } else {
+            IMAGE_EXTS
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(if video { "Video" } else { l("Resim", "Image") }, exts)
+            .pick_file()
+        else {
+            return;
+        };
+        let bg = if video {
+            match crate::media::probe::probe(&path) {
+                Ok(info) => KeyBackground::Video {
+                    path,
+                    duration: info.duration,
+                },
+                Err(e) => {
+                    self.error(e.to_string());
+                    return;
+                }
+            }
+        } else {
+            KeyBackground::Image(path)
+        };
+        if let Some(k) = &mut self.project.clips[idx].key {
+            k.background = bg;
+            self.project.touch();
+            self.seek(self.playhead);
+        }
+    }
+
     pub(crate) fn inspector(&mut self, ui: &mut egui::Ui) {
         egui::Panel::right("inspector")
             .resizable(false)
@@ -255,6 +317,124 @@ impl EditorApp {
         }
         ui.separator();
 
+        // ---- green / blue screen ----
+        ui.label(RichText::new(l("Arka planı kaldır", "Remove background")).strong())
+            .on_hover_text(l(
+                "Yeşil ya da mavi perde önünde çekilmiş videolar için",
+                "For videos shot in front of a green or blue screen",
+            ));
+        {
+            use crate::media::chroma::{BLUE, GREEN, KeyBackground};
+            use crate::ui::subtitles_panel::color_row;
+            let c = &mut self.project.clips[idx];
+            let before = c.key.clone();
+            let mut on = c.key.is_some();
+            if ui
+                .checkbox(
+                    &mut on,
+                    l("Yeşil / mavi perdeyi kaldır", "Remove green / blue screen"),
+                )
+                .changed()
+            {
+                if on {
+                    action = Some("key_on");
+                } else {
+                    c.key = None;
+                }
+            }
+            if let Some(k) = &mut c.key {
+                ui.horizontal(|ui| {
+                    if ui
+                        .selectable_label(k.color == GREEN, l("Yeşil", "Green"))
+                        .clicked()
+                    {
+                        k.color = GREEN;
+                    }
+                    if ui
+                        .selectable_label(k.color == BLUE, l("Mavi", "Blue"))
+                        .clicked()
+                    {
+                        k.color = BLUE;
+                    }
+                    if ui
+                        .small_button(l("🎯 Algıla", "🎯 Detect"))
+                        .on_hover_text(l(
+                            "Perde rengini playhead'deki kareden ölçer",
+                            "Measures the screen colour in the frame at the playhead",
+                        ))
+                        .clicked()
+                    {
+                        action = Some("key_detect");
+                    }
+                });
+                color_row(ui, l("Perde rengi", "Screen colour"), &mut k.color);
+                ui.horizontal(|ui| {
+                    ui.label(l("Güç", "Strength"));
+                    ui.add(egui::Slider::new(&mut k.strength, 0.01..=0.6).max_decimals(2))
+                        .on_hover_text(l(
+                            "Artırınca perde rengine yakın tonlar da silinir",
+                            "Higher also removes shades close to the screen colour",
+                        ));
+                });
+                ui.horizontal(|ui| {
+                    ui.label(l("Kenar", "Edges"));
+                    ui.add(egui::Slider::new(&mut k.softness, 0.0..=0.4).max_decimals(2))
+                        .on_hover_text(l(
+                            "Kenarların yumuşaklığı (saç gibi ince detaylar için artırın)",
+                            "How soft the edges are (raise it for fine detail like hair)",
+                        ));
+                });
+                ui.checkbox(
+                    &mut k.despill,
+                    l(
+                        "Kenarlardaki renk yansımasını temizle",
+                        "Clean colour spill on edges",
+                    ),
+                );
+                ui.label(l("Yeni arka plan", "New background"));
+                ui.horizontal(|ui| {
+                    let is_color = matches!(k.background, KeyBackground::Color(_));
+                    if ui.selectable_label(is_color, l("Renk", "Colour")).clicked() && !is_color {
+                        k.background = KeyBackground::Color([20, 20, 24, 255]);
+                    }
+                    let is_image = matches!(k.background, KeyBackground::Image(_));
+                    if ui
+                        .selectable_label(is_image, l("Resim…", "Image…"))
+                        .clicked()
+                    {
+                        action = Some("key_image");
+                    }
+                    let is_video = matches!(k.background, KeyBackground::Video { .. });
+                    if ui
+                        .selectable_label(is_video, l("Video…", "Video…"))
+                        .clicked()
+                    {
+                        action = Some("key_video");
+                    }
+                });
+                match &mut k.background {
+                    KeyBackground::Color(col) => {
+                        color_row(ui, l("Arka plan rengi", "Background colour"), col);
+                    }
+                    KeyBackground::Image(p) | KeyBackground::Video { path: p, .. } => {
+                        let name = p
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        ui.label(
+                            RichText::new(name)
+                                .small()
+                                .color(ui.visuals().weak_text_color()),
+                        );
+                    }
+                }
+            }
+            if c.key != before {
+                changed = true;
+            }
+        }
+        ui.separator();
+
         // ---- transition into the next clip ----
         ui.label(RichText::new(l("Sonraki klibe geçiş", "Transition to next clip")).strong());
         if idx + 1 < n {
@@ -496,6 +676,10 @@ impl EditorApp {
             Some("autocut_one") => {
                 let id = self.project.clips[idx].id;
                 self.auto_cut(&ui.ctx().clone(), &[id]);
+            }
+            Some("key_on") | Some("key_detect") => self.detect_key(idx, action == Some("key_on")),
+            Some("key_image") | Some("key_video") => {
+                self.pick_key_background(idx, action == Some("key_video"))
             }
             Some("autocut_all") => {
                 let ids: Vec<u64> = self.project.clips.iter().map(|c| c.id).collect();

@@ -25,6 +25,7 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Çıktı formatı: Orijinal, 9:16 (Reels/Shorts/TikTok), 1:1, 16:9; kırpma ya da bulanık arka plan (aşağıya bakın)
 - Otomatik kesme: uzun sessizlikleri ve "ııı, eee, um" gibi dolgu seslerini tek tıkla keser (aşağıya bakın)
 - Yazı ekleme: videonun istediğin yerine başlık ya da açıklama, renk, kutu ve animasyonla (aşağıya bakın)
+- Yeşil / mavi perde kaldırma: arkaplanı renk, resim ya da videoyla değiştirir (aşağıya bakın)
 - Klipler arası geçişler: çapraz geçiş, siyahtan/beyazdan geçiş, silme, kaydırma, daire (aşağıya bakın)
 - Geri al / yinele (100 adım). Bir sürükleme ya da kaydırıcı hareketi tek adım sayılır.
 - Projeyi `.editify` dosyası olarak kaydetme ve açma. Kaydedilmemiş değişiklik varsa pencere başlığında `•` görünür; yeni proje açarken, başka proje açarken ya da çıkarken (pencereyi kapatma, ⌘Q / Ctrl+Q, Alt+F4) sorulur.
@@ -80,6 +81,16 @@ Altyazılar klibe bağlıdır: klibi kırpar, hızlandırır ya da yerini deği�
 - Seçili yazı, Yazı sekmesi açıkken Delete ile silinir. Yazılar geri al/yinele ve proje dosyasına dahildir.
 
 Yazılar timeline'a bağlıdır (kliplere değil): klipleri değiştirsen de yazı aynı saniyede kalır.
+
+## Yeşil / mavi perde (arka plan kaldırma)
+Yeşil ya da mavi perde önünde çekilmiş bir klibi seç → Klip sekmesi → **Arka planı kaldır** → **Yeşil / mavi perdeyi kaldır**. Perde rengi o anki kareden otomatik ölçülür (gerçek perdeler hiçbir zaman tam yeşil değildir; ölçülen renk çok daha temiz sonuç verir).
+- **Yeşil / Mavi** hazır renkleri, renk seçici ve **🎯 Algıla** (playhead'deki kareden yeniden ölçer).
+- **Güç:** perde rengine ne kadar yakın tonların silineceği. Perde kalıyorsa artır, kişinin kenarları siliniyorsa azalt.
+- **Kenar:** kenar yumuşaklığı; saç gibi ince detaylar için biraz artır.
+- **Renk yansımasını temizle:** perdenin saça ve kenarlara vurduğu yeşil/mavi tonu giderir.
+- **Yeni arka plan:** düz renk, resim (png, jpg, webp, bmp) ya da video. Arka plan çıktı karesini doldurur; video kısaysa başa sararak tekrar eder.
+
+Önizleme ve dışa aktarma aynı ffmpeg filtrelerini (`chromakey` + `despill`) kullanır; önizlemede gördüğün sonuç dışa aktarılan sonuçtur. Arka plan dosyaları proje dosyasına kaydedilir; proje taşınırsa yanında aranır.
 
 ## Geçişler
 Timeline'da iki klibin arasındaki noktanın üstüne gelip **+** işaretine tıkla: çapraz geçiş eklenir. Klip sekmesindeki **Sonraki klibe geçiş** bölümünden türü ve süresini (0.2–2 sn) değiştir; **Tüm kesimlere uygula** aynı geçişi her klip arasına koyar.
@@ -185,6 +196,7 @@ src/
   media/framing.rs çıktı formatı, kırpma / bulanık arka plan filtreleri
   media/music.rs   arka plan müziği: seviye, fade, konuşmada kısma (ducking)
   media/waveform.rs timeline dalga formları için ses tepe değerleri
+  media/chroma.rs  yeşil/mavi perde: anahtar filtreleri, yeni arka plan, perde rengi ölçümü
   media/transition.rs klipler arası geçişler (xfade ile aynı karıştırma formülleri)
   titles.rs        yazılar: model, çizim, animasyon, dışa aktarma filtresi
   ui/              üst bar + önizleme, timeline, inspector

@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod chroma;
 pub mod color;
 pub mod decoder;
 pub mod encoder;

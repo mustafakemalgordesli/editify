@@ -145,7 +145,7 @@ fn lut_path(transfer: Transfer) -> Option<PathBuf> {
 
 /// A path written as a filtergraph option value: forward slashes, escaped
 /// colons (Windows drive letters), quoted.
-fn filter_path(p: &std::path::Path) -> String {
+pub(crate) fn filter_path(p: &std::path::Path) -> String {
     let s = p
         .to_string_lossy()
         .replace('\\', "/")

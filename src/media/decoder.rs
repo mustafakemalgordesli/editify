@@ -84,7 +84,8 @@ impl VideoStream {
             vf.push_str(r);
         }
         // Same shaping as the export (crop / blur / letterbox), at preview size.
-        let chain = video_chain(clip, pw, ph, look.format, look.fill, "p");
+        let offset = (src - clip.in_s) / clip.speed;
+        let chain = video_chain(clip, pw, ph, look.format, look.fill, "p", fps, offset);
         vf.push_str(&format!(",{chain},fps={}", num(fps)));
 
         let mut cmd = ffmpeg();

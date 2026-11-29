@@ -89,6 +89,9 @@ pub fn is_cropped(format: OutputFormat, fill: Fill) -> bool {
 
 /// The filters that turn a clip's (rotated) frames into a `w`x`h` frame.
 /// `tag` keeps internal pad labels unique when several clips share one graph.
+/// `fps` and `offset` (seconds into the clip where the stream starts) are
+/// only used for a green/blue screen clip's new background.
+#[allow(clippy::too_many_arguments)]
 pub fn video_chain(
     clip: &Clip,
     w: u32,
@@ -96,7 +99,25 @@ pub fn video_chain(
     format: OutputFormat,
     fill: Fill,
     tag: &str,
+    fps: f64,
+    offset: f64,
 ) -> String {
+    if let Some(key) = &clip.key {
+        // Keyed clip: fit it (transparent where letterboxed) over the new background.
+        let fit = if is_cropped(format, fill) {
+            crop_chain(clip, w, h)
+        } else {
+            format!(
+                "scale={w}:{h}:force_original_aspect_ratio=decrease,\
+                 pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black@0"
+            )
+        };
+        return format!(
+            "{},{fit}[{tag}kf];{};[{tag}kb][{tag}kf]overlay=format=auto:shortest=1",
+            key.key_filters(),
+            key.background_source(w, h, fps, offset, &format!("{tag}kb"))
+        );
+    }
     if format == OutputFormat::Original {
         // Letterbox clips whose shape differs from the first one.
         return format!(
@@ -104,16 +125,7 @@ pub fn video_chain(
         );
     }
     match fill {
-        Fill::Crop => {
-            // framing -1..1 maps to the left/top .. right/bottom edge of the overflow.
-            let px = ((clip.framing.0 + 1.0) / 2.0).clamp(0.0, 1.0);
-            let py = ((clip.framing.1 + 1.0) / 2.0).clamp(0.0, 1.0);
-            format!(
-                "scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}:(iw-ow)*{}:(ih-oh)*{}",
-                num(px as f64),
-                num(py as f64)
-            )
-        }
+        Fill::Crop => crop_chain(clip, w, h),
         Fill::Blur => {
             // Blur a small copy and scale it back up: same look, a fraction of the work.
             let (bw, bh) = (even(w as f64 / 8.0), even(h as f64 / 8.0));
@@ -126,6 +138,18 @@ pub fn video_chain(
             )
         }
     }
+}
+
+/// Scales the clip to cover `w`x`h` and crops the overflow by its framing.
+fn crop_chain(clip: &Clip, w: u32, h: u32) -> String {
+    // framing -1..1 maps to the left/top .. right/bottom edge of the overflow.
+    let px = ((clip.framing.0 + 1.0) / 2.0).clamp(0.0, 1.0);
+    let py = ((clip.framing.1 + 1.0) / 2.0).clamp(0.0, 1.0);
+    format!(
+        "scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}:(iw-ow)*{}:(ih-oh)*{}",
+        num(px as f64),
+        num(py as f64)
+    )
 }
 
 #[cfg(test)]
@@ -153,35 +177,80 @@ mod tests {
     #[test]
     fn crop_follows_framing() {
         let mut c = clip();
-        let centre = video_chain(&c, 1080, 1920, OutputFormat::Vertical, Fill::Crop, "0");
+        let centre = video_chain(
+            &c,
+            1080,
+            1920,
+            OutputFormat::Vertical,
+            Fill::Crop,
+            "0",
+            30.0,
+            0.0,
+        );
         assert!(
             centre.contains("crop=1080:1920:(iw-ow)*0.5:(ih-oh)*0.5"),
             "{centre}"
         );
         c.framing = (-1.0, 0.0);
         assert!(
-            video_chain(&c, 1080, 1920, OutputFormat::Vertical, Fill::Crop, "0")
-                .contains("(iw-ow)*0:")
+            video_chain(
+                &c,
+                1080,
+                1920,
+                OutputFormat::Vertical,
+                Fill::Crop,
+                "0",
+                30.0,
+                0.0
+            )
+            .contains("(iw-ow)*0:")
         );
         c.framing = (1.0, 0.0);
         assert!(
-            video_chain(&c, 1080, 1920, OutputFormat::Vertical, Fill::Crop, "0")
-                .contains("(iw-ow)*1:")
+            video_chain(
+                &c,
+                1080,
+                1920,
+                OutputFormat::Vertical,
+                Fill::Crop,
+                "0",
+                30.0,
+                0.0
+            )
+            .contains("(iw-ow)*1:")
         );
     }
 
     #[test]
     fn blur_uses_tagged_labels_and_original_letterboxes() {
         let c = clip();
-        let b = video_chain(&c, 1080, 1920, OutputFormat::Vertical, Fill::Blur, "3");
+        let b = video_chain(
+            &c,
+            1080,
+            1920,
+            OutputFormat::Vertical,
+            Fill::Blur,
+            "3",
+            30.0,
+            0.0,
+        );
         assert!(
             b.starts_with("split[3f][3b];")
                 && b.contains("gblur")
                 && b.ends_with("overlay=(W-w)/2:(H-h)/2")
         );
         assert!(
-            video_chain(&c, 1920, 1080, OutputFormat::Original, Fill::Blur, "0")
-                .contains("pad=1920:1080")
+            video_chain(
+                &c,
+                1920,
+                1080,
+                OutputFormat::Original,
+                Fill::Blur,
+                "0",
+                30.0,
+                0.0
+            )
+            .contains("pad=1920:1080")
         );
         assert!(is_cropped(OutputFormat::Vertical, Fill::Crop));
         assert!(!is_cropped(OutputFormat::Original, Fill::Crop));

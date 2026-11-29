@@ -104,6 +104,8 @@ pub struct Clip {
     pub framing: (f32, f32),
     /// Transition into the next clip (ignored on the last clip).
     pub transition: Transition,
+    /// Green/blue screen removal, with the new background.
+    pub key: Option<crate::media::chroma::ChromaKey>,
 }
 
 impl Clip {
@@ -217,6 +219,7 @@ impl Project {
             caption_job: CaptionJob::Idle,
             framing: (0.0, 0.0),
             transition: Transition::default(),
+            key: None,
         });
         self.touch();
     }

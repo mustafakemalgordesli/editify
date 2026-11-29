@@ -42,6 +42,11 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Geçiş türünü "Daire" ya da "Kaydırma" yap; duraklatıp playhead'i geçişin içinde gezdir: önizleme karışık kareyi gösterir.
 - [ ] Dışa aktarılan videoda yazılar ve geçişler önizlemedeki gibi; toplam süre değişmemiş.
 
+## 5b2. Yeşil / mavi perde
+- [ ] Yeşil perdeli bir video ekle → "Yeşil / mavi perdeyi kaldır": perde kaybolur, koyu arka plan gelir.
+- [ ] Güç / Kenar kaydırıcıları ve "renk yansımasını temizle" sonucu önizlemede anında değiştirir.
+- [ ] Arka plan olarak bir resim ve bir video seç; dışa aktarılan videoda önizlemedeki gibi görünür.
+
 ## 5c. Dil
 - [ ] İngilizce Windows'ta uygulama İngilizce açılır; Türkçe Windows'ta Türkçe.
 - [ ] Proje → Dil / Language → English: tüm menüler, düğmeler, ipuçları ve mesajlar anında İngilizce olur; uygulamayı kapatıp açınca da İngilizce kalır.
