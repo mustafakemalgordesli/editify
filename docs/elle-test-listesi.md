@@ -35,6 +35,13 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Müzik sekmesi → şarkı ekle: konuşurken müzik kısılır, duraklamalarda yükselir.
 - [ ] Format → 9:16: önizleme dikey olur; önizlemeyi sürükleyerek kadraj kayar; "Bulanık arka plan" çalışır.
 
+## 5b. Yazılar ve geçişler
+- [ ] Yazı sekmesi → "+ Yazı ekle": yazı önizlemede büyüyerek görünür; önizlemede sürükleyince yeri değişir.
+- [ ] Metni değiştir (Türkçe karakterlerle), renk/kutu/boyut/animasyon değiştir; önizleme anında güncellenir.
+- [ ] İki klip arasındaki "+" işaretine tıkla: çapraz geçiş eklenir. Oynatırken geçiş akıcı görünür, ses kesilmez.
+- [ ] Geçiş türünü "Daire" ya da "Kaydırma" yap; duraklatıp playhead'i geçişin içinde gezdir: önizleme karışık kareyi gösterir.
+- [ ] Dışa aktarılan videoda yazılar ve geçişler önizlemedeki gibi; toplam süre değişmemiş.
+
 ## 6. Dışa aktarma
 - [ ] "Dışa Aktar" → ilerleme çubuğu → "Tamamlandı" → "Klasörde göster / Finder'da göster" dosyayı açar.
 - [ ] Çıkan MP4 telefonda ve bilgisayarda oynar; altyazı, müzik ve renkler önizlemedeki gibi.

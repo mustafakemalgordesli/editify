@@ -11,12 +11,14 @@ use serde::{Deserialize, Serialize};
 use crate::media::framing::{Fill, OutputFormat};
 use crate::media::music::Music;
 use crate::media::probe::{MediaInfo, probe};
+use crate::media::transition::{self, Transition};
 use crate::project::{MIN_LEN, Project, Rotation};
 use crate::subtitles::Caption;
 use crate::subtitles::style::CaptionStyle;
+use crate::titles::Title;
 
 pub const EXTENSION: &str = "editify";
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 struct FileClip {
@@ -32,6 +34,8 @@ struct FileClip {
     captions: Vec<Caption>,
     #[serde(default)]
     framing: (f32, f32),
+    #[serde(default, skip_serializing_if = "Transition::is_none")]
+    transition: Transition,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -46,6 +50,8 @@ struct ProjectFile {
     fill: Fill,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     music: Option<Music>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    titles: Vec<Title>,
     /// In a recovery file: the project file this autosave belongs to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     autosave_of: Option<PathBuf>,
@@ -68,12 +74,14 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
                 enhance: c.enhance,
                 captions: c.captions.clone(),
                 framing: c.framing,
+                transition: c.transition,
             })
             .collect(),
         caption_style: project.caption_style.clone(),
         format: project.format,
         fill: project.fill,
         music: project.music.clone(),
+        titles: project.titles.clone(),
     };
     Ok(serde_json::to_string_pretty(&file)?)
 }
@@ -157,7 +165,22 @@ fn from_json(
             c.enhance = fc.enhance;
             c.captions = fc.captions;
             c.framing = (fc.framing.0.clamp(-1.0, 1.0), fc.framing.1.clamp(-1.0, 1.0));
+            c.transition = fc.transition;
+            c.transition.duration = c
+                .transition
+                .duration
+                .clamp(transition::MIN_DURATION, transition::MAX_DURATION);
         });
+    }
+    for mut t in file.titles {
+        if !(t.start.is_finite() && t.end.is_finite()) {
+            continue;
+        }
+        t.start = t.start.max(0.0);
+        t.end = t.end.max(t.start + crate::titles::MIN_LEN);
+        t.size = t.size.clamp(0.02, 0.3);
+        t.pos = (t.pos.0.clamp(0.0, 1.0), t.pos.1.clamp(0.0, 1.0));
+        project.add_title(t);
     }
     if let Some(mut m) = file.music {
         // Same lookup as clips; the length is re-read in case the file changed.
@@ -232,6 +255,17 @@ mod tests {
         p.format = OutputFormat::Vertical;
         p.fill = Fill::Blur;
         p.clips[0].framing = (-0.5, 0.25);
+        p.clips[0].transition = Transition {
+            kind: transition::TransitionKind::Circle,
+            duration: 1.2,
+        };
+        p.add_title(Title {
+            text: "Başlık\nikinci satır".into(),
+            start: 1.0,
+            end: 2.5,
+            boxed: true,
+            ..Title::default()
+        });
         let song = dir.join("song.mp3");
         std::fs::write(&song, b"x").unwrap();
         p.music = Some(crate::media::music::Music {
@@ -253,6 +287,14 @@ mod tests {
         assert_eq!(c.path, media);
         assert_eq!(c.captions[0].text(), "Merhaba");
         assert_eq!(c.framing, (-0.5, 0.25));
+        assert_eq!(c.transition.kind, transition::TransitionKind::Circle);
+        assert_eq!(c.transition.duration, 1.2);
+        let t = &loaded.project.titles[0];
+        assert_eq!(
+            (t.text.as_str(), t.start, t.end),
+            ("Başlık\nikinci satır", 1.0, 2.5)
+        );
+        assert!(t.boxed && t.id != 0);
         let m = loaded.project.music.as_ref().unwrap();
         assert_eq!((m.volume_db, m.duration), (-18.0, 60.0));
         assert_eq!(

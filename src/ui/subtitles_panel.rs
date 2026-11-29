@@ -5,11 +5,11 @@ use crate::subtitles::style::{Mode, PRESETS, Position, Rgba};
 use crate::subtitles::{CaptionJob, Language, model};
 use crate::util::fmt_time;
 
-fn color32(c: Rgba) -> Color32 {
+pub(super) fn color32(c: Rgba) -> Color32 {
     Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3])
 }
 
-fn color_row(ui: &mut egui::Ui, label: &str, value: &mut Rgba) -> bool {
+pub(super) fn color_row(ui: &mut egui::Ui, label: &str, value: &mut Rgba) -> bool {
     ui.horizontal(|ui| {
         ui.label(label);
         let mut c = color32(*value);

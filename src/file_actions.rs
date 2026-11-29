@@ -54,8 +54,16 @@ impl EditorApp {
             format,
             fill,
             music,
+            titles,
         } = snapshot;
         self.project.music = music;
+        self.project.set_titles(titles);
+        if self
+            .selected_title
+            .is_some_and(|id| self.project.title_index(id).is_none())
+        {
+            self.selected_title = None;
+        }
         self.project.caption_style = style;
         self.project.format = format;
         self.project.fill = fill;

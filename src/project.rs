@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use crate::media::enhance::Analysis;
 use crate::media::export::atempo_chain;
 use crate::media::probe::MediaInfo;
+use crate::media::transition::{Transition, TransitionKind};
 use crate::subtitles::style::CaptionStyle;
 use crate::subtitles::{Caption, CaptionJob};
 
@@ -100,6 +101,8 @@ pub struct Clip {
     /// Which part of the frame stays visible when cropping to another shape:
     /// -1..1 horizontally (left..right) and vertically (top..bottom).
     pub framing: (f32, f32),
+    /// Transition into the next clip (ignored on the last clip).
+    pub transition: Transition,
 }
 
 impl Clip {
@@ -187,6 +190,9 @@ pub struct Project {
     pub format: crate::media::framing::OutputFormat,
     pub fill: crate::media::framing::Fill,
     pub music: Option<crate::media::music::Music>,
+    /// Text overlays, in timeline time.
+    pub titles: Vec<crate::titles::Title>,
+    next_title_id: u64,
     /// Bumped on every edit, so cached preview streams know to restart.
     pub revision: u64,
 }
@@ -209,8 +215,67 @@ impl Project {
             captions: Vec::new(),
             caption_job: CaptionJob::Idle,
             framing: (0.0, 0.0),
+            transition: Transition::default(),
         });
         self.touch();
+    }
+
+    /// Adds a title and returns its id.
+    pub fn add_title(&mut self, mut title: crate::titles::Title) -> u64 {
+        self.next_title_id += 1;
+        title.id = self.next_title_id;
+        self.titles.push(title);
+        self.touch();
+        self.next_title_id
+    }
+
+    /// Replaces all titles (undo/redo, opening a project); ids stay unique.
+    pub fn set_titles(&mut self, titles: Vec<crate::titles::Title>) {
+        let max = titles.iter().map(|t| t.id).max().unwrap_or(0);
+        self.next_title_id = self.next_title_id.max(max);
+        self.titles = titles;
+        self.touch();
+    }
+
+    pub fn title_index(&self, id: u64) -> Option<usize> {
+        self.titles.iter().position(|t| t.id == id)
+    }
+
+    /// Half the length of the transition after clip `i`, or 0 for a plain cut.
+    /// Limited to half of each neighbouring clip, so transitions never overlap.
+    pub fn transition_half(&self, i: usize) -> f64 {
+        let (Some(a), Some(b)) = (self.clips.get(i), self.clips.get(i + 1)) else {
+            return 0.0;
+        };
+        if a.transition.is_none() {
+            return 0.0;
+        }
+        (a.transition.duration / 2.0)
+            .min(a.timeline_len() / 2.0)
+            .min(b.timeline_len() / 2.0)
+            .max(0.0)
+    }
+
+    /// The transition playing at timeline time `t`:
+    /// `(index of the outgoing clip, kind, progress 0..1, time of the cut)`.
+    pub fn transition_at(&self, t: f64) -> Option<(usize, TransitionKind, f64, f64)> {
+        let mut cut = 0.0;
+        for i in 0..self.clips.len().saturating_sub(1) {
+            cut += self.clips[i].timeline_len();
+            let h = self.transition_half(i);
+            if h > 0.0 && t >= cut - h && t < cut + h {
+                let p = (t - (cut - h)) / (2.0 * h);
+                return Some((i, self.clips[i].transition.kind, p, cut));
+            }
+            if cut - h > t {
+                break;
+            }
+        }
+        None
+    }
+
+    pub fn has_transitions(&self) -> bool {
+        (0..self.clips.len()).any(|i| self.transition_half(i) > 0.0)
     }
 
     /// Replaces the timeline (undo/redo, opening a project). Ids stay unique.
@@ -236,6 +301,7 @@ impl Project {
             format: self.format,
             fill: self.fill,
             music: self.music.clone(),
+            titles: self.titles.clone(),
         }
     }
 
@@ -294,6 +360,9 @@ impl Project {
             piece.in_s = s;
             piece.out_s = e;
             piece.captions.retain(|c| c.end() > s && c.start() < e);
+            if n + 1 < keep.len() {
+                piece.transition.kind = TransitionKind::None;
+            }
             self.clips.insert(idx + n, piece);
         }
         self.touch();
@@ -346,6 +415,8 @@ impl Project {
         second.id = self.next_id;
         second.in_s = src;
         self.clips[i].out_s = src;
+        // The original transition stays at the original end (on the second half).
+        self.clips[i].transition.kind = TransitionKind::None;
         self.clips.insert(i + 1, second);
         self.touch();
         true

@@ -33,6 +33,26 @@ const STILL_THROTTLE: std::time::Duration = std::time::Duration::from_millis(40)
 /// (clip id, media path, analysed source range, result)
 type AnalysisResult = (u64, PathBuf, (f64, f64), Result<Analysis, String>);
 
+/// Edge frames of the two clips around a transition, for blending in the preview.
+struct TransitionStills {
+    /// (outgoing clip id, incoming clip id, project revision)
+    key: (u64, u64, u64),
+    started: Instant,
+    /// The outgoing clip's last frame and the incoming clip's first frame.
+    a_last: Option<egui::ColorImage>,
+    b_first: Option<egui::ColorImage>,
+    a_stream: Option<VideoStream>,
+    b_stream: Option<VideoStream>,
+}
+
+/// A title drawn to a texture, at output resolution.
+pub(crate) struct TitleTexture {
+    key: u64,
+    pub texture: TextureHandle,
+    /// Image size in output pixels.
+    pub size: egui::Vec2,
+}
+
 struct ActiveVideo {
     stream: VideoStream,
     single: bool,
@@ -42,6 +62,11 @@ struct ActiveVideo {
 pub struct EditorApp {
     pub(crate) project: Project,
     pub(crate) selected: Option<u64>,
+    pub(crate) selected_title: Option<u64>,
+    /// Title being dragged in the preview.
+    pub(crate) title_drag: Option<u64>,
+    pub(crate) title_textures: HashMap<u64, TitleTexture>,
+    trans_stills: Option<TransitionStills>,
     pub(crate) playhead: f64,
     pub(crate) playing: bool,
     play_anchor: (Instant, f64),
@@ -114,6 +139,7 @@ pub enum InspectorTab {
     #[default]
     Clip,
     Subtitles,
+    Text,
     Music,
 }
 
@@ -145,6 +171,10 @@ impl EditorApp {
         Self {
             project: Project::default(),
             selected: None,
+            selected_title: None,
+            title_drag: None,
+            title_textures: HashMap::new(),
+            trans_stills: None,
             playhead: 0.0,
             playing: false,
             play_anchor: (Instant::now(), 0.0),
@@ -363,6 +393,9 @@ impl EditorApp {
     /// Drops all preview state, e.g. before switching to another project.
     pub(crate) fn reset_playback(&mut self) {
         self.pause();
+        self.trans_stills = None;
+        self.selected_title = None;
+        self.title_drag = None;
         self.texture = None;
         self.playhead = 0.0;
         self.still_needed = true;
@@ -379,12 +412,163 @@ impl EditorApp {
 
     fn show_frame(&mut self, ctx: &egui::Context, f: Frame) {
         self.shown_t = f.t;
+        let image = self.blend_transition(f.t, f.image);
         match &mut self.texture {
-            Some(t) => t.set(f.image, TextureOptions::LINEAR),
-            None => {
-                self.texture = Some(ctx.load_texture("preview", f.image, TextureOptions::LINEAR))
+            Some(t) => t.set(image, TextureOptions::LINEAR),
+            None => self.texture = Some(ctx.load_texture("preview", image, TextureOptions::LINEAR)),
+        }
+    }
+
+    /// Inside a transition, mixes the frame with the other clip's edge frame.
+    fn blend_transition(&self, t: f64, image: egui::ColorImage) -> egui::ColorImage {
+        let Some((i, kind, p, cut)) = self.project.transition_at(t) else {
+            return image;
+        };
+        let Some(st) = &self.trans_stills else {
+            return image;
+        };
+        let (a_id, b_id) = (self.project.clips[i].id, self.project.clips[i + 1].id);
+        if st.key != (a_id, b_id, self.project.revision) {
+            return image;
+        }
+        let other = if t < cut { &st.b_first } else { &st.a_last };
+        let Some(other) = other.as_ref().filter(|o| o.size == image.size) else {
+            return image;
+        };
+        let (a, b) = if t < cut {
+            (&image, other)
+        } else {
+            (other, &image)
+        };
+        let [w, h] = image.size;
+        let mixed = crate::media::transition::blend(kind, a.as_raw(), b.as_raw(), w, h, p as f32);
+        egui::ColorImage::from_rgba_unmultiplied(image.size, &mixed)
+    }
+
+    /// Keeps the edge frames of the transition around the playhead decoded
+    /// (started [`PREFETCH`] ahead while playing).
+    fn update_transition_stills(&mut self, ctx: &egui::Context, idx: usize) {
+        let t = self.playhead;
+        let lead = if self.playing { PREFETCH } else { 0.0 };
+        let mut want = None;
+        if idx > 0 {
+            let h = self.project.transition_half(idx - 1);
+            if h > 0.0 && t < self.project.clip_start(idx) + h {
+                want = Some(idx - 1);
             }
         }
+        if want.is_none() {
+            let h = self.project.transition_half(idx);
+            if h > 0.0 && t >= self.project.clip_start(idx + 1) - h - lead {
+                want = Some(idx);
+            }
+        }
+        let Some(i) = want else {
+            self.trans_stills = None;
+            return;
+        };
+        let key = (
+            self.project.clips[i].id,
+            self.project.clips[i + 1].id,
+            self.project.revision,
+        );
+        // Like scrubbing: while the mouse is held (e.g. dragging a slider),
+        // restart the edge decoders at most every 40 ms.
+        let busy = ctx.input(|i| i.pointer.any_down())
+            && self
+                .trans_stills
+                .as_ref()
+                .is_some_and(|s| s.started.elapsed() < STILL_THROTTLE);
+        if busy && self.trans_stills.as_ref().is_some_and(|s| s.key != key) {
+            ctx.request_repaint_after(STILL_THROTTLE);
+        } else if self.trans_stills.as_ref().is_none_or(|s| s.key != key) {
+            let a = &self.project.clips[i];
+            // A frame or two before the out point, so the decoder surely has one.
+            let a_src = (a.out_s - 1.5 * a.speed / a.info.fps.clamp(1.0, 120.0)).max(a.in_s);
+            let b_src = self.project.clips[i + 1].in_s;
+            let a_stream = self.start_video(ctx, i, a_src, true).map(|v| v.stream);
+            let b_stream = self.start_video(ctx, i + 1, b_src, true).map(|v| v.stream);
+            self.trans_stills = Some(TransitionStills {
+                key,
+                started: Instant::now(),
+                a_last: None,
+                b_first: None,
+                a_stream,
+                b_stream,
+            });
+        }
+        let Some(st) = &mut self.trans_stills else {
+            return;
+        };
+        let mut arrived = false;
+        for (stream, slot) in [
+            (&mut st.a_stream, &mut st.a_last),
+            (&mut st.b_stream, &mut st.b_first),
+        ] {
+            if let Some(s) = stream {
+                match s.poll() {
+                    Poll::Frame(f) => {
+                        *slot = Some(f.image);
+                        *stream = None;
+                        arrived = true;
+                    }
+                    Poll::Finished => *stream = None,
+                    Poll::Empty => {}
+                }
+            }
+        }
+        // Paused: redraw the current frame now that it can be blended.
+        if arrived && !self.playing {
+            self.still_needed = true;
+        }
+    }
+
+    /// Keeps a texture for every title on screen (and the selected one).
+    fn update_titles(&mut self, ctx: &egui::Context) {
+        use std::hash::{Hash, Hasher};
+        let (w, h, _) = crate::media::export::output_format(&self.project);
+        let t = self.playhead;
+        let mut keep = Vec::new();
+        for title in &self.project.titles {
+            if !(title.visible_at(t) || self.selected_title == Some(title.id)) {
+                continue;
+            }
+            keep.push(title.id);
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            (
+                &title.text,
+                title.size.to_bits(),
+                title.color,
+                title.outline,
+                title.boxed,
+                title.box_color,
+                w,
+                h,
+            )
+                .hash(&mut hasher);
+            let key = hasher.finish();
+            if self
+                .title_textures
+                .get(&title.id)
+                .is_some_and(|tt| tt.key == key)
+            {
+                continue;
+            }
+            let band = title.render(w, h);
+            let size = [band.width as usize, band.height as usize];
+            let image = egui::ColorImage::from_rgba_unmultiplied(size, &band.rgba);
+            let texture =
+                ctx.load_texture(format!("title{}", title.id), image, TextureOptions::LINEAR);
+            self.title_textures.insert(
+                title.id,
+                TitleTexture {
+                    key,
+                    texture,
+                    size: egui::vec2(band.width as f32, band.height as f32),
+                },
+            );
+        }
+        self.title_textures.retain(|id, _| keep.contains(id));
     }
 
     /// The playback clock. With an audio device it is the sound actually
@@ -428,6 +612,7 @@ impl EditorApp {
             let c = &self.project.clips[idx];
             (c.id, c.info.fps.min(30.0))
         };
+        self.update_transition_stills(ctx, idx);
         let matches = |v: &ActiveVideo| v.stream.clip_id == clip_id && v.stream.revision == rev;
         let stale = self.video.as_ref().is_none_or(|v| !matches(v));
 
@@ -698,7 +883,17 @@ impl EditorApp {
             self.split_at_playhead();
         }
         if del {
-            self.delete_selected();
+            let title = self
+                .selected_title
+                .filter(|_| self.inspector_tab == InspectorTab::Text)
+                .and_then(|id| self.project.title_index(id));
+            match title {
+                Some(i) => {
+                    self.project.titles.remove(i);
+                    self.selected_title = None;
+                }
+                None => self.delete_selected(),
+            }
         }
         if key_i {
             self.mark(true);
@@ -796,6 +991,7 @@ impl eframe::App for EditorApp {
         self.update_waveforms();
         self.tick(&ctx);
         self.update_caption_overlay(&ctx);
+        self.update_titles(&ctx);
 
         self.top_bar(ui);
         self.inspector(ui);

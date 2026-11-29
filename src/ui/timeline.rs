@@ -11,6 +11,8 @@ use crate::util::fmt_time;
 const RULER_H: f32 = 20.0;
 const PAD: f32 = 10.0;
 const MUSIC_LANE: f32 = 18.0;
+const TITLE_LANE: f32 = 18.0;
+const TITLE_COLOR: Color32 = Color32::from_rgb(0x9B, 0x6B, 0xD8);
 /// Width of the grab zone at each clip edge.
 const EDGE: f32 = 7.0;
 /// Edges snap to caption word boundaries within this many pixels.
@@ -221,8 +223,14 @@ impl EditorApp {
         } else {
             0.0
         };
+        // With titles, a lane above the clips shows when each one is on screen.
+        let title_lane = if self.project.titles.is_empty() {
+            0.0
+        } else {
+            TITLE_LANE + 3.0
+        };
         let track = Rect::from_min_max(
-            pos2(rect.left(), rect.top() + RULER_H + 4.0),
+            pos2(rect.left(), rect.top() + RULER_H + 4.0 + title_lane),
             pos2(rect.right(), rect.bottom() - 6.0 - music_lane),
         );
         let track_painter = painter.with_clip_rect(Rect::from_min_max(
@@ -250,8 +258,69 @@ impl EditorApp {
             );
         }
 
-        let mut start = 0.0;
         let mut seek_to = None;
+        let mut title_move: Option<(usize, f64)> = None;
+        for (ti, t) in self.project.titles.iter().enumerate() {
+            let r = Rect::from_min_max(
+                pos2(x_of(t.start) + 1.0, rect.top() + RULER_H + 4.0),
+                pos2(
+                    x_of(t.end).max(x_of(t.start) + 6.0) - 1.0,
+                    rect.top() + RULER_H + 4.0 + TITLE_LANE,
+                ),
+            );
+            if r.right() < rect.left() || r.left() > rect.right() {
+                continue;
+            }
+            let resp = ui.interact(
+                r,
+                ui.scope_id().with(("title", t.id)),
+                Sense::click_and_drag(),
+            );
+            let selected = self.selected_title == Some(t.id);
+            let fill = if resp.hovered() || resp.dragged() {
+                TITLE_COLOR.gamma_multiply(1.2)
+            } else {
+                TITLE_COLOR
+            };
+            track_painter.rect_filled(r, CornerRadius::same(3), fill);
+            if selected {
+                track_painter.rect_stroke(
+                    r,
+                    CornerRadius::same(3),
+                    Stroke::new(1.5, Color32::WHITE),
+                    StrokeKind::Inside,
+                );
+            }
+            let name = t.text.lines().next().unwrap_or("").trim().to_string();
+            track_painter.with_clip_rect(r.shrink(2.0)).text(
+                pos2(r.left().max(rect.left() + PAD) + 5.0, r.center().y),
+                Align2::LEFT_CENTER,
+                format!("T  {name}"),
+                FontId::proportional(10.5),
+                Color32::from_white_alpha(230),
+            );
+            if resp.clicked() || resp.drag_started() {
+                self.selected_title = Some(t.id);
+                self.inspector_tab = crate::app::InspectorTab::Text;
+                if resp.clicked() && !t.visible_at(self.playhead) {
+                    seek_to = Some(t.start);
+                }
+            }
+            if resp.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                title_move = Some((ti, (resp.drag_delta().x / pps) as f64));
+            } else if resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
+        }
+        if let Some((ti, dt)) = title_move {
+            let t = &mut self.project.titles[ti];
+            let dt = dt.max(-t.start);
+            t.start += dt;
+            t.end += dt;
+        }
+
+        let mut start = 0.0;
         let mut select = None;
         let mut drop_move = None;
         let mut trim_update: Option<(usize, f64, f64)> = None;
@@ -471,6 +540,88 @@ impl EditorApp {
 
         for path in need_waves {
             self.request_waveform(ui.ctx(), path);
+        }
+
+        // Transition markers at the cuts: a band over the transition and a
+        // button that selects it (or adds a crossfade to a plain cut).
+        let mut add_transition = None;
+        if self.drag_from.is_none() && self.trim_drag.is_none() {
+            let mut cut = 0.0;
+            for i in 0..self.project.clips.len().saturating_sub(1) {
+                cut += self.project.clips[i].timeline_len();
+                let x = x_of(cut);
+                if x < rect.left() || x > rect.right() {
+                    continue;
+                }
+                let h = self.project.transition_half(i);
+                if h > 0.0 {
+                    let band = Rect::from_min_max(
+                        pos2(x_of(cut - h), track.top()),
+                        pos2(x_of(cut + h), track.bottom()),
+                    );
+                    track_painter.rect_filled(
+                        band,
+                        CornerRadius::ZERO,
+                        Color32::from_white_alpha(35),
+                    );
+                }
+                let center = pos2(x, track.center().y);
+                let hit = Rect::from_center_size(center, vec2(18.0, 18.0));
+                let resp = ui.interact(
+                    hit,
+                    ui.scope_id().with(("cut", self.project.clips[i].id)),
+                    Sense::click(),
+                );
+                if h > 0.0 || resp.hovered() {
+                    let col = if h > 0.0 {
+                        Color32::WHITE
+                    } else {
+                        Color32::from_white_alpha(200)
+                    };
+                    painter.circle_filled(center, 8.0, Color32::from_gray(30));
+                    painter.circle_stroke(center, 8.0, Stroke::new(1.5, col));
+                    if h > 0.0 {
+                        // Bow tie: two triangles meeting at the cut.
+                        for dir in [-1.0f32, 1.0] {
+                            painter.add(Shape::convex_polygon(
+                                vec![
+                                    center,
+                                    pos2(center.x + 4.5 * dir, center.y - 4.0),
+                                    pos2(center.x + 4.5 * dir, center.y + 4.0),
+                                ],
+                                col,
+                                Stroke::NONE,
+                            ));
+                        }
+                    } else {
+                        painter.text(
+                            center,
+                            Align2::CENTER_CENTER,
+                            "+",
+                            FontId::proportional(13.0),
+                            col,
+                        );
+                    }
+                }
+                let resp = resp.on_hover_text(if h > 0.0 {
+                    format!("Geçiş: {}", self.project.clips[i].transition.kind.label())
+                } else {
+                    "Geçiş ekle".to_string()
+                });
+                if resp.clicked() {
+                    add_transition = Some(i);
+                }
+            }
+        }
+        if let Some(i) = add_transition {
+            let c = &mut self.project.clips[i];
+            if c.transition.is_none() {
+                c.transition.kind = crate::media::transition::TransitionKind::Fade;
+                self.project.touch();
+            }
+            select = Some(self.project.clips[i].id);
+            self.inspector_tab = crate::app::InspectorTab::Clip;
+            self.seek(self.playhead);
         }
 
         // Drop indicator while dragging a clip.

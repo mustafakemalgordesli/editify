@@ -21,6 +21,7 @@ pub struct Snapshot {
     pub format: OutputFormat,
     pub fill: Fill,
     pub music: Option<Music>,
+    pub titles: Vec<crate::titles::Title>,
 }
 
 /// Whether two states are the same as far as the user's edits go.
@@ -30,6 +31,7 @@ pub fn same_edits(a: &Snapshot, b: &Snapshot) -> bool {
         && a.format == b.format
         && a.fill == b.fill
         && a.music == b.music
+        && a.titles == b.titles
         && a.clips.len() == b.clips.len()
         && a.clips.iter().zip(&b.clips).all(|(x, y)| {
             x.id == y.id
@@ -42,6 +44,7 @@ pub fn same_edits(a: &Snapshot, b: &Snapshot) -> bool {
                 && x.enhance == y.enhance
                 && x.captions == y.captions
                 && x.framing == y.framing
+                && x.transition == y.transition
         })
 }
 

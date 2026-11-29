@@ -120,7 +120,7 @@ impl EditorApp {
             let avail = ui.available_size();
             let (rect, resp) = ui.allocate_exact_size(
                 vec2(avail.x, (avail.y - transport_h).max(80.0)),
-                Sense::drag(),
+                Sense::click_and_drag(),
             );
             let mut shown = None;
             let painter = ui.painter_at(rect);
@@ -163,10 +163,110 @@ impl EditorApp {
             }
 
             if let Some(img) = shown {
-                self.drag_framing(&resp, img);
+                let hits = self.paint_titles(&painter, img);
+                self.title_interaction(&resp, img, &hits);
+                if self.title_drag.is_none() {
+                    self.drag_framing(&resp, img);
+                }
             }
             self.transport(ui);
         });
+    }
+
+    /// Draws the titles showing at the playhead over the picture `img`.
+    /// Returns each one's on-screen rectangle (topmost last).
+    fn paint_titles(&self, painter: &egui::Painter, img: Rect) -> Vec<(u64, Rect)> {
+        let (w, h, _) = output_format(&self.project);
+        let k = img.width() / w as f32;
+        let mut hits = Vec::new();
+        for t in &self.project.titles {
+            let Some(tex) = self.title_textures.get(&t.id) else {
+                continue;
+            };
+            let visible = t.visible_at(self.playhead);
+            let selected = self.selected_title == Some(t.id) && !self.playing;
+            if !visible && !selected {
+                continue;
+            }
+            let (alpha, scale, dy) = if visible {
+                t.look_at(self.playhead)
+            } else {
+                (0.0, 1.0, 0.0)
+            };
+            let center = pos2(
+                img.left() + t.pos.0 * w as f32 * k,
+                img.top() + (t.pos.1 + dy) * h as f32 * k,
+            );
+            let r = Rect::from_center_size(center, tex.size * k * scale);
+            painter.image(
+                tex.texture.id(),
+                r,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::WHITE.gamma_multiply(alpha),
+            );
+            let full = Rect::from_center_size(
+                pos2(center.x, img.top() + t.pos.1 * h as f32 * k),
+                tex.size * k,
+            );
+            if selected {
+                painter.rect_stroke(
+                    full.expand(2.0),
+                    2.0,
+                    egui::Stroke::new(
+                        1.0,
+                        Color32::from_white_alpha(if visible { 160 } else { 70 }),
+                    ),
+                    egui::StrokeKind::Outside,
+                );
+            }
+            if visible || selected {
+                hits.push((t.id, full));
+            }
+        }
+        hits
+    }
+
+    /// Clicking a title selects it; dragging it moves it around the frame.
+    fn title_interaction(&mut self, resp: &egui::Response, img: Rect, hits: &[(u64, Rect)]) {
+        let hit = |p: Option<egui::Pos2>| {
+            p.and_then(|p| {
+                hits.iter()
+                    .rev()
+                    .find(|(_, r)| r.contains(p))
+                    .map(|(id, _)| *id)
+            })
+        };
+        let press = resp.interact_pointer_pos();
+        if resp.clicked() {
+            self.selected_title = hit(press);
+            if self.selected_title.is_some() {
+                self.inspector_tab = crate::app::InspectorTab::Text;
+            }
+        }
+        if resp.drag_started()
+            && let Some(id) = hit(press)
+        {
+            self.title_drag = Some(id);
+            self.selected_title = Some(id);
+            self.inspector_tab = crate::app::InspectorTab::Text;
+        }
+        if resp.hovered() && hit(resp.hover_pos()).is_some() && self.title_drag.is_none() {
+            resp.ctx.set_cursor_icon(egui::CursorIcon::Move);
+        }
+        if let Some(id) = self.title_drag {
+            if resp.dragged()
+                && let Some(i) = self.project.title_index(id)
+            {
+                let d = resp.drag_delta();
+                let t = &mut self.project.titles[i];
+                t.pos.0 = (t.pos.0 + d.x / img.width()).clamp(0.0, 1.0);
+                t.pos.1 = (t.pos.1 + d.y / img.height()).clamp(0.0, 1.0);
+                resp.ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
+            if !resp.dragged() {
+                self.title_drag = None;
+            }
+        }
     }
 
     /// Dragging the preview moves the visible part of a cropped clip.

@@ -3,6 +3,7 @@ mod music_panel;
 mod preview;
 mod subtitles_panel;
 pub mod timeline;
+mod titles_panel;
 
 use eframe::egui::Color32;
 

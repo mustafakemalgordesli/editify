@@ -122,8 +122,45 @@ pub fn timeline_audio_args(project: &Project, t: f64) -> Option<Vec<String>> {
     Some(a)
 }
 
-pub fn build_filter_graph(project: &Project) -> String {
+/// Where the extra inputs sit after the clips: captions, then one input per
+/// title, then music.
+struct Inputs {
+    captions: Option<usize>,
+    titles: usize,
+    music: Option<usize>,
+}
+
+fn inputs(project: &Project, n_titles: usize) -> Inputs {
+    let n = project.clips.len();
+    let captions = project.has_captions().then_some(n);
+    let titles = n + captions.is_some() as usize;
+    let music = project.music.as_ref().map(|_| titles + n_titles);
+    Inputs {
+        captions,
+        titles,
+        music,
+    }
+}
+
+/// Titles that show up in the export.
+pub fn export_titles(project: &Project) -> Vec<&crate::titles::Title> {
+    let total = project.duration();
+    project
+        .titles
+        .iter()
+        .filter(|t| !t.text.trim().is_empty() && t.end > t.start && t.start < total)
+        .collect()
+}
+
+/// A title with its rendered image, as fed to the export.
+pub type TitleInput = (crate::titles::Title, crate::titles::Prepared);
+
+/// The whole export graph, with `titles` (from [`prepare_titles`]) on top.
+pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
     let (w, h, fps) = output_format(project);
+    let n = project.clips.len();
+    let layout = inputs(project, titles.len());
+    let transitions = project.has_transitions();
     let mut g = String::new();
     let mut concat = String::new();
     for (i, c) in project.clips.iter().enumerate() {
@@ -141,34 +178,94 @@ pub fn build_filter_graph(project: &Project) -> String {
         }
         let chain = video_chain(c, w, h, project.format, project.fill, &format!("c{i}"));
         g.push_str(&format!(
-            ",{chain},setsar=1,fps={},format=yuv420p,{BT709_TAGS},trim=duration={len}[v{i}];",
+            ",{chain},setsar=1,fps={},format=yuv420p,{BT709_TAGS},trim=duration={len}",
             num(fps)
         ));
+        // A transition holds the neighbouring clips' edge frames for its
+        // half-length, so the overlap doesn't change the timeline's length.
+        let before = if i > 0 {
+            project.transition_half(i - 1)
+        } else {
+            0.0
+        };
+        let after = project.transition_half(i);
+        if before > 0.0 || after > 0.0 {
+            g.push_str(&format!(
+                ",tpad=start_mode=clone:start_duration={}:stop_mode=clone:stop_duration={}",
+                num(before),
+                num(after)
+            ));
+        }
+        g.push_str(&format!("[v{i}];"));
 
         g.push_str(&clip_audio_chain(c, i));
         concat.push_str(&format!("[v{i}][a{i}]"));
     }
-    let n = project.clips.len();
     // With music, the joined voice track is mixed with it before output.
     let voice = if project.music.is_some() {
         "va"
     } else {
         "outa"
     };
-    if project.has_captions() {
-        // Captions arrive as an extra RGBA input (index = number of clips),
-        // streamed by `write_caption_frames`, and are laid over the video.
+    let overlays = layout.captions.is_some() || !titles.is_empty();
+    let mut video = if overlays { "vj" } else { "outv" }.to_string();
+    if transitions {
+        // Video: clips joined pairwise, with xfade where a transition is set.
+        let mut cur = "v0".to_string();
+        let mut acc = project.clips[0].timeline_len() + project.transition_half(0);
+        for i in 1..n {
+            let out = if i + 1 == n {
+                video.clone()
+            } else {
+                format!("x{i}")
+            };
+            let h = project.transition_half(i - 1);
+            let seg = project.clips[i].timeline_len() + h + project.transition_half(i);
+            if h > 0.0 {
+                let kind = project.clips[i - 1].transition.kind;
+                g.push_str(&format!(
+                    "[{cur}][v{i}]xfade=transition={}:duration={}:offset={}[{out}];",
+                    kind.xfade(),
+                    num(2.0 * h),
+                    num(acc - 2.0 * h)
+                ));
+                acc += seg - 2.0 * h;
+            } else {
+                g.push_str(&format!("[{cur}][v{i}]concat=n=2:v=1:a=0[{out}];"));
+                acc += seg;
+            }
+            cur = out;
+        }
+        let audio: String = (0..n).map(|i| format!("[a{i}]")).collect();
+        g.push_str(&format!("{audio}concat=n={n}:v=0:a=1[{voice}]"));
+    } else {
+        g.push_str(&format!("{concat}concat=n={n}:v=1:a=1[{video}][{voice}]"));
+    }
+    if let Some(ci) = layout.captions {
+        // Captions arrive as an extra RGBA input, streamed by
+        // `write_caption_frames`, and are laid over the video.
         let (_, top) = band_geometry(&project.caption_style, w, h);
         g.push_str(&format!(
-            "{concat}concat=n={n}:v=1:a=1[cv][{voice}];\
-             [cv][{n}:v]overlay=0:{top}:eof_action=pass:format=auto,format=yuv420p[outv]"
+            ";[{video}][{ci}:v]overlay=0:{top}:eof_action=pass:format=auto[vc]"
         ));
-    } else {
-        g.push_str(&format!("{concat}concat=n={n}:v=1:a=1[outv][{voice}]"));
+        video = "vc".into();
     }
-    if let Some(m) = &project.music {
-        // Music is the last input: after the clips and the caption layer.
-        let mi = n + project.has_captions() as usize;
+    for (k, (t, img)) in titles.iter().enumerate() {
+        let out = format!("vt{k}");
+        g.push(';');
+        g.push_str(&t.overlay_filter(
+            layout.titles + k,
+            &video,
+            &out,
+            (w, h, fps),
+            (img.width, img.height),
+        ));
+        video = out;
+    }
+    if overlays {
+        g.push_str(&format!(";[{video}]format=yuv420p[outv]"));
+    }
+    if let (Some(m), Some(mi)) = (&project.music, layout.music) {
         let total = project.duration();
         g.push_str(&format!(
             ";[{mi}:a]{}[mus];{}",
@@ -177,6 +274,16 @@ pub fn build_filter_graph(project: &Project) -> String {
         ));
     }
     g
+}
+
+/// Renders the export's titles to image files. A title that can't be
+/// written is left out rather than failing the export.
+pub fn prepare_titles(project: &Project) -> Vec<TitleInput> {
+    let (w, h, _) = output_format(project);
+    export_titles(project)
+        .into_iter()
+        .filter_map(|t| Some((t.clone(), crate::titles::prepare(t, w, h).ok()?)))
+        .collect()
 }
 
 /// The caption layer's input arguments (raw RGBA band frames on stdin).
@@ -249,10 +356,26 @@ pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<Strin
     if project.has_captions() {
         a.extend(caption_input_args(project));
     }
+    let titles = prepare_titles(project);
+    for (_, t) in &titles {
+        a.extend([
+            "-f".into(),
+            "rawvideo".into(),
+            "-pix_fmt".into(),
+            "rgba".into(),
+            "-video_size".into(),
+            format!("{}x{}", t.width, t.height),
+            "-i".into(),
+            t.path.to_string_lossy().into_owned(),
+        ]);
+    }
     if let Some(m) = &project.music {
         a.extend(m.input_args(0.0));
     }
-    a.extend(["-filter_complex".into(), build_filter_graph(project)]);
+    a.extend([
+        "-filter_complex".into(),
+        build_filter_graph(project, &titles),
+    ]);
     a.extend(["-map", "[outv]", "-map", "[outa]"].map(String::from));
     let (w, h, fps) = output_format(project);
     a.extend(enc.args(w, h, fps));
@@ -417,7 +540,7 @@ mod tests {
         p.clips[1].muted = true;
         p.clips[1].rotation = Rotation::R90;
 
-        let g = build_filter_graph(&p);
+        let g = build_filter_graph(&p, &[]);
         assert!(g.contains("[0:v]setpts=(PTS-STARTPTS)/2,scale=1280:720"));
         assert!(g.contains("[0:a]asetpts=PTS-STARTPTS,atempo=2,"));
         assert!(g.contains("trim=duration=4[v0]"));
@@ -577,7 +700,7 @@ mod tests {
         let analysis = analyze(&src, Some((range.0, range.1 - range.0))).unwrap();
         p.clips[0].enhance_state = EnhanceState::Ready { range, analysis };
         assert!(p.clips[0].enhance_ready().is_some());
-        assert!(build_filter_graph(&p).contains("loudnorm="));
+        assert!(build_filter_graph(&p, &[]).contains("loudnorm="));
 
         let out = dir.join("enhanced_out.mp4");
         let ok = command("ffmpeg")
@@ -632,8 +755,8 @@ mod tests {
         let mut p = Project::default();
         p.add("a.mp4".into(), info(1280, 720, true));
         with_caption(&mut p);
-        let g = build_filter_graph(&p);
-        assert!(g.contains("[cv][1:v]overlay=0:"), "{g}");
+        let g = build_filter_graph(&p, &[]);
+        assert!(g.contains("[vj][1:v]overlay=0:"), "{g}");
         assert!(g.ends_with("[outv]"));
         let a = build_args(&p, Path::new("o.mp4"), VideoEncoder::X264);
         let i = a.iter().position(|x| x == "pipe:0").unwrap();
@@ -760,11 +883,11 @@ mod tests {
         p.format = OutputFormat::Vertical;
         assert_eq!(output_format(&p).0, 1080);
         assert_eq!(output_format(&p).1, 1920);
-        let g = build_filter_graph(&p);
+        let g = build_filter_graph(&p, &[]);
         assert!(g.contains("[0:v]setpts=(PTS-STARTPTS)/1,scale=1080:1920:force_original_aspect_ratio=increase,crop="));
         assert!(g.contains("[1:v]setpts=(PTS-STARTPTS)/1,scale=1080:1920:force_original_aspect_ratio=increase,crop="));
         p.fill = Fill::Blur;
-        let g = build_filter_graph(&p);
+        let g = build_filter_graph(&p, &[]);
         assert!(
             g.contains("split[c0f][c0b];") && g.contains("split[c1f][c1b];"),
             "{g}"
@@ -839,16 +962,16 @@ mod tests {
             duration: 100.0,
             ..Music::default()
         });
-        let g = build_filter_graph(&p);
+        let g = build_filter_graph(&p, &[]);
         assert!(g.contains("concat=n=1:v=1:a=1[outv][va]"), "{g}");
         assert!(g.contains("[1:a]aresample=48000"), "{g}");
         assert!(g.contains("[mus][va_sc]sidechaincompress"));
         assert!(g.ends_with("[outa]"));
         // With captions, the caption layer is input 1 and the music input 2.
         with_caption(&mut p);
-        let g = build_filter_graph(&p);
+        let g = build_filter_graph(&p, &[]);
         assert!(
-            g.contains("[2:a]aresample=48000") && g.contains("[cv][1:v]overlay"),
+            g.contains("[2:a]aresample=48000") && g.contains("[vj][1:v]overlay"),
             "{g}"
         );
         let a = build_args(&p, Path::new("o.mp4"), VideoEncoder::X264);
@@ -981,5 +1104,189 @@ mod tests {
             (quiet_plain - talk_plain).abs() < 2.0,
             "no ducking when it is off"
         );
+    }
+
+    #[test]
+    fn inputs_stay_in_order_with_captions_titles_and_music() {
+        use crate::media::music::Music;
+        use crate::media::transition::{Transition, TransitionKind};
+        use crate::titles::{Prepared, Title};
+        let mut p = Project::default();
+        p.add("a.mp4".into(), info(1280, 720, true));
+        p.add("b.mp4".into(), info(1280, 720, true));
+        p.clips[0].transition = Transition {
+            kind: TransitionKind::Wipe,
+            duration: 1.0,
+        };
+        with_caption(&mut p);
+        p.music = Some(Music {
+            path: "song.mp3".into(),
+            duration: 100.0,
+            ..Music::default()
+        });
+        let img = |n: &str| Prepared {
+            path: n.into(),
+            width: 200,
+            height: 80,
+        };
+        let titles = vec![
+            (Title::default(), img("t1.rgba")),
+            (Title::default(), img("t2.rgba")),
+        ];
+        let g = build_filter_graph(&p, &titles);
+        // Clips 0-1, captions 2, titles 3-4, music 5.
+        assert!(
+            g.contains(
+                "tpad=start_mode=clone:start_duration=0:stop_mode=clone:stop_duration=0.5[v0]"
+            ),
+            "{g}"
+        );
+        assert!(
+            g.contains("[v0][v1]xfade=transition=wipeleft:duration=1:offset=9.5[vj]"),
+            "{g}"
+        );
+        assert!(g.contains("[a0][a1]concat=n=2:v=0:a=1[va]"), "{g}");
+        assert!(g.contains("[vj][2:v]overlay=0:"), "{g}");
+        assert!(
+            g.contains("[3:v]loop") && g.contains("[vc][t3]overlay"),
+            "{g}"
+        );
+        assert!(
+            g.contains("[4:v]loop") && g.contains("[vt0][t4]overlay"),
+            "{g}"
+        );
+        assert!(g.contains("[vt1]format=yuv420p[outv]"), "{g}");
+        assert!(g.contains("[5:a]aresample"), "{g}");
+        assert!(g.ends_with("[outa]"));
+    }
+
+    #[test]
+    fn plain_cuts_between_transitions_are_concatenated() {
+        use crate::media::transition::{Transition, TransitionKind};
+        let mut p = Project::default();
+        for name in ["a.mp4", "b.mp4", "c.mp4"] {
+            p.add(name.into(), info(640, 360, false));
+        }
+        p.clips[1].transition = Transition {
+            kind: TransitionKind::Fade,
+            duration: 2.0,
+        };
+        let g = build_filter_graph(&p, &[]);
+        assert!(g.contains("[v0][v1]concat=n=2:v=1:a=0[x1]"), "{g}");
+        // Clip 1 is 10 s plus 1 s held at its end; the fade starts 1 s before the cut.
+        assert!(
+            g.contains("[x1][v2]xfade=transition=fade:duration=2:offset=19[outv]"),
+            "{g}"
+        );
+        assert!((p.duration() - 30.0).abs() < 1e-9);
+    }
+
+    /// Titles, a transition and music in one export:
+    /// `cargo test -- --ignored titles_and_transitions_export`.
+    #[test]
+    #[ignore]
+    fn titles_and_transitions_export() {
+        use crate::media::music::Music;
+        use crate::media::probe::probe;
+        use crate::media::transition::{Transition, TransitionKind};
+        use crate::titles::{Animation, Title};
+        let dir = std::env::temp_dir().join("editify_titles");
+        std::fs::create_dir_all(&dir).unwrap();
+        let make = |name: &str, color: &str| {
+            let p = dir.join(name);
+            assert!(
+                command("ffmpeg")
+                    .args(["-y", "-loglevel", "error", "-f", "lavfi", "-i"])
+                    .arg(format!("color=c={color}:s=640x360:r=30:d=2"))
+                    .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=2"])
+                    .args(["-shortest", "-pix_fmt", "yuv420p"])
+                    .arg(&p)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            p
+        };
+        let (a, b) = (make("a.mp4", "gray"), make("b.mp4", "0x205020"));
+        let song = dir.join("song.m4a");
+        assert!(
+            command("ffmpeg")
+                .args([
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=f=220:d=8"
+                ])
+                .arg(&song)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut p = Project::default();
+        p.add(a.clone(), probe(&a).unwrap());
+        p.add(b.clone(), probe(&b).unwrap());
+        p.clips[0].transition = Transition {
+            kind: TransitionKind::Slide,
+            duration: 0.8,
+        };
+        p.music = Some(Music {
+            path: song,
+            duration: 8.0,
+            ..Music::default()
+        });
+        let boxed = Title {
+            text: "TEST".into(),
+            start: 0.5,
+            end: 3.5,
+            pos: (0.5, 0.5),
+            boxed: true,
+            box_color: [255, 0, 0, 255],
+            animation: Animation::None,
+            ..Title::default()
+        };
+        p.add_title(boxed.clone());
+        p.add_title(Title {
+            text: "Merhaba".into(),
+            start: 1.0,
+            end: 2.0,
+            animation: Animation::Pop,
+            ..Title::default()
+        });
+        let out = dir.join("out.mp4");
+        let status = command("ffmpeg")
+            .args(build_args(&p, &out, encoder::detect().unwrap()))
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let info = probe(&out).unwrap();
+        assert!(
+            (info.duration - 4.0).abs() < 0.1,
+            "duration {}",
+            info.duration
+        );
+        assert!(info.has_audio);
+
+        // A point inside the red box, left of the text.
+        let band = boxed.render(640, 360);
+        let (x, y) = (320 - band.width / 2 + 4, 180);
+        let pixel = |t: f64| {
+            let o = command("ffmpeg")
+                .args(["-loglevel", "error", "-ss", &t.to_string(), "-i"])
+                .arg(&out)
+                .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+                .output()
+                .unwrap();
+            let i = ((y * 640 + x) * 3) as usize;
+            [o.stdout[i], o.stdout[i + 1], o.stdout[i + 2]]
+        };
+        let on = pixel(2.0);
+        let off = pixel(0.2);
+        eprintln!("box pixel at 2.0 s: {on:?}, at 0.2 s: {off:?}");
+        assert!(on[0] > 200 && on[1] < 60 && on[2] < 60, "{on:?}");
+        assert!(off[0] < 160, "{off:?}");
     }
 }

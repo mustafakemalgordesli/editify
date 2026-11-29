@@ -19,11 +19,16 @@ impl EditorApp {
                         InspectorTab::Subtitles,
                         "Altyazı",
                     );
+                    ui.selectable_value(&mut self.inspector_tab, InspectorTab::Text, "Yazı");
                     ui.selectable_value(&mut self.inspector_tab, InspectorTab::Music, "Müzik");
                 });
                 ui.separator();
                 if self.inspector_tab == InspectorTab::Subtitles {
                     egui::ScrollArea::vertical().show(ui, |ui| self.subtitles_panel(ui));
+                    return;
+                }
+                if self.inspector_tab == InspectorTab::Text {
+                    egui::ScrollArea::vertical().show(ui, |ui| self.titles_panel(ui));
                     return;
                 }
                 if self.inspector_tab == InspectorTab::Music {
@@ -205,6 +210,61 @@ impl EditorApp {
                     });
                 }
             }
+        }
+        ui.separator();
+
+        // ---- transition into the next clip ----
+        ui.label(RichText::new("Sonraki klibe geçiş").strong());
+        if idx + 1 < n {
+            use crate::media::transition::{MAX_DURATION, MIN_DURATION, TransitionKind};
+            let effective = self.project.transition_half(idx) * 2.0;
+            let c = &mut self.project.clips[idx];
+            let before = c.transition;
+            egui::ComboBox::from_id_salt("transition")
+                .selected_text(c.transition.kind.label())
+                .width(200.0)
+                .show_ui(ui, |ui| {
+                    for k in TransitionKind::ALL {
+                        ui.selectable_value(&mut c.transition.kind, k, k.label());
+                    }
+                });
+            if !c.transition.is_none() {
+                ui.add(
+                    egui::Slider::new(&mut c.transition.duration, MIN_DURATION..=MAX_DURATION)
+                        .suffix(" sn")
+                        .max_decimals(1),
+                );
+                if effective + 1e-6 < c.transition.duration {
+                    ui.label(
+                        RichText::new(format!(
+                            "Klipler kısa olduğu için {} sn uygulanır.",
+                            crate::util::num((effective * 10.0).round() / 10.0)
+                        ))
+                        .small()
+                        .color(ui.visuals().weak_text_color()),
+                    );
+                }
+            }
+            if c.transition != before {
+                changed = true;
+            }
+            if ui
+                .small_button("Tüm kesimlere uygula")
+                .on_hover_text("Bu geçişi tüm klip aralarına uygular")
+                .clicked()
+            {
+                let tr = self.project.clips[idx].transition;
+                for c in &mut self.project.clips {
+                    c.transition = tr;
+                }
+                changed = true;
+            }
+        } else {
+            ui.label(
+                RichText::new("Son klipten sonra geçiş yok.")
+                    .small()
+                    .color(ui.visuals().weak_text_color()),
+            );
         }
         ui.separator();
 

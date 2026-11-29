@@ -23,6 +23,8 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Arka plan müziği: konuşma olunca otomatik kısılır (aşağıya bakın)
 - Çıktı formatı: Orijinal, 9:16 (Reels/Shorts/TikTok), 1:1, 16:9; kırpma ya da bulanık arka plan (aşağıya bakın)
 - Otomatik kesme: uzun sessizlikleri ve "ııı, eee, um" gibi dolgu seslerini tek tıkla keser (aşağıya bakın)
+- Yazı ekleme: videonun istediğin yerine başlık ya da açıklama, renk, kutu ve animasyonla (aşağıya bakın)
+- Klipler arası geçişler: çapraz geçiş, siyahtan/beyazdan geçiş, silme, kaydırma, daire (aşağıya bakın)
 - Geri al / yinele (100 adım). Bir sürükleme ya da kaydırıcı hareketi tek adım sayılır.
 - Projeyi `.editify` dosyası olarak kaydetme ve açma. Kaydedilmemiş değişiklik varsa pencere başlığında `•` görünür; yeni proje açarken, başka proje açarken ya da çıkarken (pencereyi kapatma, ⌘Q / Ctrl+Q, Alt+F4) sorulur.
 - Otomatik kaydetme ve çökme sonrası kurtarma (aşağıya bakın)
@@ -66,6 +68,24 @@ Altyazılar klibe bağlıdır: klibi kırpar, hızlandırır ya da yerini deği�
 - **Kenardan kırpma:** bir klibin sol ya da sağ kenarını tutup sürükle. Önizleme kenardaki kareyi gösterir. Altyazısı olan kliplerde kenar kelime sınırlarına yapışır (serbest kırpmak için Alt'a bas). Her sürükleme tek adımda geri alınır.
 - **Dalga formu:** her klibin üstünde sesinin dalga formu görünür; konuşma ve sessizlikleri kesmeden önce görebilirsin.
 - **Altyazı işaretleri:** klibin üst kenarındaki sarı çizgiler altyazı satırlarının başladığı yerleri gösterir.
+
+## Yazılar
+**Yazı** sekmesi → **+ Yazı ekle**: playhead'den başlayan 3 saniyelik bir yazı ekler.
+- Metin birden çok satır olabilir (Enter ile yeni satır). Türkçe karakterler desteklenir.
+- Başlangıç/bitiş süresi, boyut, yazı rengi (hazır renkler ya da renk seçici), kenarlık ya da **arka plan kutusu**.
+- Konum: Üst / Orta / Alt düğmeleri ya da yazıyı **önizlemede sürükleyerek** istediğin yere taşı.
+- Animasyon: Yok, Belirme, Büyüyerek, Kayarak. Yazı aynı şekilde kaybolur.
+- Timeline'ın üstündeki mor şeritte her yazının ne zaman göründüğü görülür; şeridi sürükleyerek yazıyı zamanda kaydırabilirsin.
+- Seçili yazı, Yazı sekmesi açıkken Delete ile silinir. Yazılar geri al/yinele ve proje dosyasına dahildir.
+
+Yazılar timeline'a bağlıdır (kliplere değil): klipleri değiştirsen de yazı aynı saniyede kalır.
+
+## Geçişler
+Timeline'da iki klibin arasındaki noktanın üstüne gelip **+** işaretine tıkla: çapraz geçiş eklenir. Klip sekmesindeki **Sonraki klibe geçiş** bölümünden türü ve süresini (0.2–2 sn) değiştir; **Tüm kesimlere uygula** aynı geçişi her klip arasına koyar.
+
+Türler: çapraz geçiş, siyahtan geçiş, beyazdan geçiş, silme, kaydırma, daire.
+
+Geçiş kesim noktasının iki yanına eşit yayılır ve **videonun toplam süresini değiştirmez**: ilk yarıda giden klip oynamaya devam eder, gelen klip ilk karesinde bekler; ikinci yarıda tersi. Böylece altyazı, yazı ve müzik zamanlaması kaymaz. Ses geçişte kesintisiz devam eder. Klipler kısaysa geçiş otomatik olarak kısaltılır. Önizleme ve dışa aktarma aynı formülleri kullanır.
 
 ## Arka plan müziği
 Sağ paneldeki **Müzik** sekmesinden bir şarkı ekle (ya da mp3/m4a/wav/flac/ogg dosyasını pencereye sürükle). Müzik videonun tamamının altında çalar ve timeline'da yeşil bir şerit olarak görünür.
@@ -163,6 +183,8 @@ src/
   media/framing.rs çıktı formatı, kırpma / bulanık arka plan filtreleri
   media/music.rs   arka plan müziği: seviye, fade, konuşmada kısma (ducking)
   media/waveform.rs timeline dalga formları için ses tepe değerleri
+  media/transition.rs klipler arası geçişler (xfade ile aynı karıştırma formülleri)
+  titles.rs        yazılar: model, çizim, animasyon, dışa aktarma filtresi
   ui/              üst bar + önizleme, timeline, inspector
 ```
 
@@ -170,5 +192,6 @@ src/
 ```bash
 cargo test                 # birim testleri
 cargo test -- --ignored    # uçtan uca: dışa aktarma, ses iyileştirme, altyazılı export,
+                           # geçişlerde önizleme = dışa aktarma, yazılı export,
                            # Türkçe/İngilizce yazıya dökme (macOS, model indirilmiş olmalı)
 ```

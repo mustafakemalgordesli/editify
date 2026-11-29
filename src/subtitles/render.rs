@@ -190,6 +190,44 @@ pub fn render(
         }
     }
 
+    let rgba = compose(
+        &fill,
+        &hi,
+        bw,
+        bh,
+        px,
+        Colors {
+            text: style.text,
+            highlight: style.highlight,
+            outline: style.outline,
+            shadow: true,
+        },
+    );
+    Band {
+        width: w,
+        height: band_h,
+        rgba,
+    }
+}
+
+/// Colours for [`compose`].
+pub(crate) struct Colors {
+    pub text: Rgba,
+    pub highlight: Rgba,
+    pub outline: Rgba,
+    pub shadow: bool,
+}
+
+/// Turns glyph coverage (`fill` in the text colour, `hi` in the highlight
+/// colour) into straight RGBA with an outline and a soft drop shadow.
+pub(crate) fn compose(
+    fill: &[f32],
+    hi: &[f32],
+    bw: usize,
+    bh: usize,
+    px: f32,
+    colors: Colors,
+) -> Vec<u8> {
     // Outline: dilate the combined text coverage with a disc.
     let r = (px * 0.13).max(2.0);
     let ri = r.ceil() as i32;
@@ -200,26 +238,23 @@ pub fn render(
             (d <= r + 0.5).then(|| (dx, dy, (r + 0.5 - d).clamp(0.0, 1.0)))
         })
         .collect();
-    let text_cov: Vec<f32> = fill
-        .iter()
-        .zip(&hi)
-        .map(|(a, b)| (a + b).min(1.0))
-        .collect();
-    // Only scan rows/cols near text.
+    let text_cov: Vec<f32> = fill.iter().zip(hi).map(|(a, b)| (a + b).min(1.0)).collect();
     let mut stroke = vec![0f32; bw * bh];
-    for y in 0..bh {
-        for x in 0..bw {
-            let c = text_cov[y * bw + x];
-            if c <= 0.0 {
-                continue;
-            }
-            for &(dx, dy, wgt) in &offsets {
-                let (xx, yy) = (x as i32 + dx, y as i32 + dy);
-                if xx >= 0 && yy >= 0 && (xx as usize) < bw && (yy as usize) < bh {
-                    let i = yy as usize * bw + xx as usize;
-                    let v = c * wgt;
-                    if v > stroke[i] {
-                        stroke[i] = v;
+    if colors.outline[3] > 0 || colors.shadow {
+        for y in 0..bh {
+            for x in 0..bw {
+                let c = text_cov[y * bw + x];
+                if c <= 0.0 {
+                    continue;
+                }
+                for &(dx, dy, wgt) in &offsets {
+                    let (xx, yy) = (x as i32 + dx, y as i32 + dy);
+                    if xx >= 0 && yy >= 0 && (xx as usize) < bw && (yy as usize) < bh {
+                        let i = yy as usize * bw + xx as usize;
+                        let v = c * wgt;
+                        if v > stroke[i] {
+                            stroke[i] = v;
+                        }
                     }
                 }
             }
@@ -230,7 +265,7 @@ pub fn render(
     let shift = (r * 0.8).round() as usize;
     let shadow_at = |i: usize| -> f32 {
         let (x, y) = (i % bw, i / bw);
-        if y >= shift {
+        if colors.shadow && y >= shift {
             stroke[(y - shift) * bw + x] * 0.45
         } else {
             0.0
@@ -238,36 +273,90 @@ pub fn render(
     };
 
     let mut rgba = vec![0u8; bw * bh * 4];
-    let over = |dst: &mut [f32; 4], col: Rgba, a: f32| {
-        let a = a * col[3] as f32 / 255.0;
-        if a <= 0.0 {
-            return;
-        }
-        let out_a = a + dst[3] * (1.0 - a);
-        for k in 0..3 {
-            dst[k] = (col[k] as f32 * a + dst[k] * dst[3] * (1.0 - a)) / out_a.max(1e-6);
-        }
-        dst[3] = out_a;
-    };
     for i in 0..bw * bh {
         let shadow = shadow_at(i);
-        if stroke[i] <= 0.0 && shadow <= 0.0 {
+        if stroke[i] <= 0.0 && shadow <= 0.0 && text_cov[i] <= 0.0 {
             continue;
         }
         let mut px4 = [0f32; 4];
         over(&mut px4, [0, 0, 0, 255], shadow);
-        over(&mut px4, style.outline, stroke[i]);
-        over(&mut px4, style.text, fill[i]);
-        over(&mut px4, style.highlight, hi[i]);
+        over(&mut px4, colors.outline, stroke[i]);
+        over(&mut px4, colors.text, fill[i]);
+        over(&mut px4, colors.highlight, hi[i]);
         rgba[i * 4] = px4[0].round() as u8;
         rgba[i * 4 + 1] = px4[1].round() as u8;
         rgba[i * 4 + 2] = px4[2].round() as u8;
         rgba[i * 4 + 3] = (px4[3] * 255.0).round() as u8;
     }
-    Band {
-        width: w,
-        height: band_h,
-        rgba,
+    rgba
+}
+
+/// Straight-alpha "over" of colour `col` at coverage `a` onto `dst` (RGB 0..255, A 0..1).
+pub(crate) fn over(dst: &mut [f32; 4], col: Rgba, a: f32) {
+    let a = a * col[3] as f32 / 255.0;
+    if a <= 0.0 {
+        return;
+    }
+    let out_a = a + dst[3] * (1.0 - a);
+    for k in 0..3 {
+        dst[k] = (col[k] as f32 * a + dst[k] * dst[3] * (1.0 - a)) / out_a.max(1e-6);
+    }
+    dst[3] = out_a;
+}
+
+/// Width of `text` at `px` pixels, with kerning.
+pub(crate) fn text_width(px: f32, text: &str) -> f32 {
+    let font = font();
+    let sf = font.as_scaled(PxScale::from(px));
+    let mut wsum = 0.0;
+    let mut prev = None;
+    for c in text.chars() {
+        let id = font.glyph_id(c);
+        if let Some(p) = prev {
+            wsum += sf.kern(p, id);
+        }
+        wsum += sf.h_advance(id);
+        prev = Some(id);
+    }
+    wsum
+}
+
+/// The font's ascent at `px` pixels.
+pub(crate) fn ascent(px: f32) -> f32 {
+    font().as_scaled(PxScale::from(px)).ascent()
+}
+
+/// Adds the glyph coverage of `text` (left edge `x`, on `baseline`) to `target`.
+pub(crate) fn draw_text(
+    px: f32,
+    text: &str,
+    mut x: f32,
+    baseline: f32,
+    target: &mut [f32],
+    bw: usize,
+    bh: usize,
+) {
+    let font = font();
+    let sf = font.as_scaled(PxScale::from(px));
+    let mut prev = None;
+    for c in text.chars() {
+        let id = font.glyph_id(c);
+        if let Some(pr) = prev {
+            x += sf.kern(pr, id);
+        }
+        let glyph = id.with_scale_and_position(px, point(x, baseline));
+        if let Some(outline) = font.outline_glyph(glyph) {
+            let b = outline.px_bounds();
+            outline.draw(|gx, gy, cov| {
+                let (xx, yy) = (b.min.x as i32 + gx as i32, b.min.y as i32 + gy as i32);
+                if xx >= 0 && yy >= 0 && (xx as usize) < bw && (yy as usize) < bh {
+                    let i = yy as usize * bw + xx as usize;
+                    target[i] = (target[i] + cov).min(1.0);
+                }
+            });
+        }
+        x += sf.h_advance(id);
+        prev = Some(id);
     }
 }
 
