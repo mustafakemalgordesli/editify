@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use crossbeam_channel::{Receiver, TryRecvError, bounded};
 use eframe::egui::{self, ColorImage};
 
+use super::color::to_sdr_filter;
 use super::framing::{Fill, OutputFormat, video_chain};
 use super::{ChildHandle, kill, read_full};
 use crate::project::Clip;
@@ -73,6 +74,10 @@ impl VideoStream {
         let remaining = (clip.out_s - src).max(0.05);
 
         let mut vf = format!("setpts=(PTS-STARTPTS)/{}", num(clip.speed));
+        if let Some(sdr) = to_sdr_filter(clip.info.hdr) {
+            vf.push(',');
+            vf.push_str(&sdr);
+        }
         if let Some(r) = clip.rotation.filter() {
             vf.push(',');
             vf.push_str(r);

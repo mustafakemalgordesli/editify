@@ -26,6 +26,7 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Geri al / yinele (100 adım). Bir sürükleme ya da kaydırıcı hareketi tek adım sayılır.
 - Projeyi `.editify` dosyası olarak kaydetme ve açma. Kaydedilmemiş değişiklik varsa pencere başlığında `•` görünür; yeni proje açarken, başka proje açarken ya da çıkarken (pencereyi kapatma, ⌘Q / Ctrl+Q, Alt+F4) sorulur.
 - Otomatik kaydetme ve çökme sonrası kurtarma (aşağıya bakın)
+- iPhone ve diğer telefonların HDR (HLG/PQ) videoları otomatik olarak SDR'ye dönüştürülür; renkler soluk çıkmaz
 - MP4 olarak dışa aktarma (H.264 + AAC). İlerleme çubuğu ve iptal düğmesi var.
   Çıkış çözünürlüğü ve FPS ilk klipten alınır; diğer klipler siyah kenarlıklarla bu boyuta oturtulur.
 
@@ -135,7 +136,7 @@ cargo run --release
 `v*` etiketi push edildiğinde GitHub Actions iki platformu da derleyip test eder ve dosyaları Release'e ekler.
 
 ## Lisanslar
-Editify ile birlikte gelen üçüncü taraf bileşenler: FFmpeg (LGPL, GPL bileşen içermez), whisper.cpp (MIT), Whisper modeli (MIT), Montserrat fontu (OFL). Ayrıntılar `LICENSES/THIRD-PARTY.md` dosyasında; paketlerde `licenses/` klasöründe.
+Editify MIT lisanslıdır (`LICENSE`). Editify ile birlikte gelen üçüncü taraf bileşenler: FFmpeg (LGPL, GPL bileşen içermez), whisper.cpp (MIT), Whisper modeli (MIT), Montserrat fontu (OFL). Ayrıntılar `LICENSES/THIRD-PARTY.md` dosyasında; paketlerde `licenses/` klasöründe.
 
 ## Yapı
 ```
@@ -158,6 +159,7 @@ src/
   autocut.rs       otomatik kesme: ses adacıkları, dolgu sesi tespiti, kesim planı
   subtitles/       Whisper modeli ve yazıya dökme, satır bölme, stil, çizici
   media/encoder.rs platforma göre H.264 kodlayıcı seçimi
+  media/color.rs   HDR (HLG/PQ) → SDR dönüşümü (3D LUT)
   media/framing.rs çıktı formatı, kırpma / bulanık arka plan filtreleri
   media/music.rs   arka plan müziği: seviye, fade, konuşmada kısma (ducking)
   media/waveform.rs timeline dalga formları için ses tepe değerleri

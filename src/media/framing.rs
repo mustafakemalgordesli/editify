@@ -140,6 +140,7 @@ mod tests {
                 height: 1080,
                 fps: 30.0,
                 has_audio: true,
+                hdr: None,
             },
         );
         p.clips.remove(0)

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
 
+use super::color::{BT709_TAGS, to_sdr_filter};
 use super::encoder::{self, VideoEncoder};
 use super::framing::video_chain;
 use super::music::mix;
@@ -68,13 +69,18 @@ pub fn build_filter_graph(project: &Project) -> String {
         let len = num(c.timeline_len());
 
         g.push_str(&format!("[{i}:v]setpts=(PTS-STARTPTS)/{}", num(c.speed)));
+        // HDR phone footage is converted to SDR first, before anything else.
+        if let Some(sdr) = to_sdr_filter(c.info.hdr) {
+            g.push(',');
+            g.push_str(&sdr);
+        }
         if let Some(r) = c.rotation.filter() {
             g.push(',');
             g.push_str(r);
         }
         let chain = video_chain(c, w, h, project.format, project.fill, &format!("c{i}"));
         g.push_str(&format!(
-            ",{chain},setsar=1,fps={},format=yuv420p,trim=duration={len}[v{i}];",
+            ",{chain},setsar=1,fps={},format=yuv420p,{BT709_TAGS},trim=duration={len}[v{i}];",
             num(fps)
         ));
 
@@ -202,6 +208,18 @@ pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<Strin
     a.extend(["-map", "[outv]", "-map", "[outa]"].map(String::from));
     let (w, h, fps) = output_format(project);
     a.extend(enc.args(w, h, fps));
+    // Tag the output as SDR BT.709 so players don't guess the colours.
+    a.extend(
+        [
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "bt709",
+            "-colorspace",
+            "bt709",
+        ]
+        .map(String::from),
+    );
     a.extend(["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"].map(String::from));
     a.push(out.to_string_lossy().into_owned());
     a
@@ -328,6 +346,7 @@ mod tests {
             height: h,
             fps: 30.0,
             has_audio: audio,
+            hdr: None,
         }
     }
 
@@ -585,6 +604,7 @@ mod tests {
                 height: 240,
                 fps: 10.0,
                 has_audio: false,
+                hdr: None,
             },
         );
         with_caption(&mut p);

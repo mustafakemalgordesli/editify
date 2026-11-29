@@ -3,6 +3,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
+use super::color::Transfer;
 use crate::util::command;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -13,6 +14,8 @@ pub struct MediaInfo {
     pub height: u32,
     pub fps: f64,
     pub has_audio: bool,
+    /// HDR transfer (HLG/PQ) when the video is HDR; converted to SDR on use.
+    pub hdr: Option<Transfer>,
 }
 
 #[derive(Deserialize)]
@@ -35,6 +38,7 @@ struct Stream {
     avg_frame_rate: Option<String>,
     r_frame_rate: Option<String>,
     duration: Option<String>,
+    color_transfer: Option<String>,
     #[serde(default)]
     side_data_list: Vec<serde_json::Value>,
     #[serde(default)]
@@ -128,6 +132,10 @@ fn parse(json: &[u8]) -> Result<MediaInfo> {
         height,
         fps,
         has_audio,
+        hdr: video
+            .color_transfer
+            .as_deref()
+            .and_then(Transfer::from_ffprobe),
     })
 }
 

@@ -196,6 +196,7 @@ mod tests {
             height: 360,
             fps: 30.0,
             has_audio: true,
+            hdr: None,
         }
     }
 
