@@ -10,6 +10,8 @@ use crate::subtitles::{Caption, CaptionJob};
 
 /// Shortest clip segment a split or trim may leave behind, in source seconds.
 pub const MIN_LEN: f64 = 0.1;
+/// How long a photo is when it is added to the timeline.
+pub const DEFAULT_STILL: f64 = 3.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Rotation {
@@ -108,6 +110,8 @@ pub struct Clip {
     pub key: Option<crate::media::chroma::ChromaKey>,
     /// Colour look, adjustments and vignette.
     pub grade: crate::media::grade::Grade,
+    /// Slow zoom or pan over the clip.
+    pub motion: crate::media::framing::Motion,
 }
 
 impl Clip {
@@ -210,7 +214,12 @@ pub struct Project {
 impl Project {
     pub fn add(&mut self, path: PathBuf, info: MediaInfo) {
         self.next_id += 1;
-        let out_s = info.duration;
+        // A photo starts as a few seconds; it can be made longer like any clip.
+        let out_s = if info.still {
+            DEFAULT_STILL.min(info.duration)
+        } else {
+            info.duration
+        };
         self.clips.push(Clip {
             id: self.next_id,
             path,
@@ -228,6 +237,7 @@ impl Project {
             transition: Transition::default(),
             key: None,
             grade: Default::default(),
+            motion: Default::default(),
         });
         self.touch();
     }
@@ -527,6 +537,7 @@ mod tests {
             fps: 30.0,
             has_audio: true,
             hdr: None,
+            still: false,
         }
     }
 

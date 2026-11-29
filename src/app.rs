@@ -283,10 +283,11 @@ impl EditorApp {
         let all: Vec<&str> = VIDEO_EXTS
             .iter()
             .chain(crate::media::music::AUDIO_EXTS)
+            .chain(crate::media::chroma::IMAGE_EXTS)
             .copied()
             .collect();
         if let Some(files) = rfd::FileDialog::new()
-            .add_filter(l("Video ve ses", "Video and audio"), &all)
+            .add_filter(l("Video, ses ve fotoğraf", "Video, audio and photos"), &all)
             .add_filter(l("Tüm dosyalar", "All files"), &["*"])
             .pick_files()
         {
@@ -314,8 +315,8 @@ impl EditorApp {
         }
         if files.is_empty() {
             self.error(l(
-                "Desteklenen video ya da ses dosyası yok",
-                "No supported video or audio files",
+                "Desteklenen video, ses ya da fotoğraf dosyası yok",
+                "No supported video, audio or photo files",
             ));
             return;
         }
@@ -695,6 +696,8 @@ impl EditorApp {
                 title.box_color,
                 w,
                 h,
+                &title.image,
+                title.opacity.to_bits(),
             )
                 .hash(&mut hasher);
             let key = hasher.finish();

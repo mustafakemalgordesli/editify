@@ -16,6 +16,7 @@ const THUMB: egui::Vec2 = egui::Vec2::new(64.0, 36.0);
 enum RowAction {
     Timeline(Vec<PathBuf>),
     Music(PathBuf),
+    Overlay(PathBuf),
     ToProject(Vec<PathBuf>),
     ToLibrary(Vec<PathBuf>),
     RemoveFromProject(Vec<PathBuf>),
@@ -161,10 +162,11 @@ impl EditorApp {
                 let all: Vec<&str> = crate::app::VIDEO_EXTS
                     .iter()
                     .chain(crate::media::music::AUDIO_EXTS)
+                    .chain(crate::media::chroma::IMAGE_EXTS)
                     .copied()
                     .collect();
                 if let Some(files) = rfd::FileDialog::new()
-                    .add_filter(l("Video ve ses", "Video and audio"), &all)
+                    .add_filter(l("Video, ses ve fotoğraf", "Video, audio and photos"), &all)
                     .pick_files()
                 {
                     self.file_confirm = Some(FileConfirm::MoveToLibrary(files));
@@ -284,6 +286,9 @@ impl EditorApp {
             l("Dosya bulunamadı", "File not found").to_string()
         } else {
             match self.media_cache.info(path) {
+                Some(Info::Video(i)) if i.still => {
+                    format!("{} · {}×{}", l("Fotoğraf", "Photo"), i.width, i.height)
+                }
                 Some(Info::Video(i)) => {
                     format!("{} · {}×{}", fmt_time(i.duration), i.width, i.height)
                 }
@@ -359,6 +364,14 @@ impl EditorApp {
                 action = Some(RowAction::Timeline(targets.clone()));
                 ui.close();
             }
+            if kind == Some(Kind::Image)
+                && ui
+                    .button(l("Logo / filigran olarak ekle", "Add as logo / watermark"))
+                    .clicked()
+            {
+                action = Some(RowAction::Overlay(path.to_path_buf()));
+                ui.close();
+            }
             if kind == Some(Kind::Audio)
                 && ui
                     .button(l("Müzik olarak kullan", "Use as music"))
@@ -420,6 +433,7 @@ impl EditorApp {
     fn run_row_action(&mut self, a: RowAction) {
         match a {
             RowAction::Timeline(files) => self.add_to_timeline(&files, None),
+            RowAction::Overlay(p) => self.add_image_overlay(p),
             RowAction::Music(p) => {
                 self.set_music(p);
                 self.inspector_tab = crate::app::InspectorTab::Music;

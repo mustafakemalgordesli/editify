@@ -7,7 +7,7 @@ use super::color::Transfer;
 use crate::i18n::l;
 use crate::util::command;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MediaInfo {
     pub duration: f64,
     /// Display size, after any rotation metadata is applied (ffmpeg autorotates on decode).
@@ -17,6 +17,19 @@ pub struct MediaInfo {
     pub has_audio: bool,
     /// HDR transfer (HLG/PQ) when the video is HDR; converted to SDR on use.
     pub hdr: Option<Transfer>,
+    /// A still picture (photo, logo) rather than a video.
+    pub still: bool,
+}
+
+/// How long a photo can be on the timeline. Photos have no length of
+/// their own; this lets them be trimmed and extended like video clips.
+pub const STILL_LENGTH: f64 = 3600.0;
+
+/// Whether a file is a still image, by its extension.
+pub fn is_image(path: &Path) -> bool {
+    path.extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .is_some_and(|e| super::chroma::IMAGE_EXTS.contains(&e.as_str()))
 }
 
 #[derive(Deserialize)]
@@ -83,10 +96,10 @@ pub fn probe(path: &Path) -> Result<MediaInfo> {
     if !out.status.success() {
         bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
     }
-    parse(&out.stdout)
+    parse(&out.stdout, is_image(path))
 }
 
-fn parse(json: &[u8]) -> Result<MediaInfo> {
+fn parse(json: &[u8], still: bool) -> Result<MediaInfo> {
     let p: Probe = serde_json::from_slice(json).context(l(
         "ffprobe çıktısı okunamadı",
         "Couldn't read ffprobe's output",
@@ -122,6 +135,17 @@ fn parse(json: &[u8]) -> Result<MediaInfo> {
         .or_else(|| video.r_frame_rate.as_deref().and_then(parse_rate))
         .filter(|f| *f > 0.0 && *f <= 240.0)
         .unwrap_or(30.0);
+    if still {
+        return Ok(MediaInfo {
+            duration: STILL_LENGTH,
+            width,
+            height,
+            fps: 30.0,
+            has_audio: false,
+            hdr: None,
+            still: true,
+        });
+    }
     let duration = p
         .format
         .and_then(|f| f.duration)
@@ -143,12 +167,29 @@ fn parse(json: &[u8]) -> Result<MediaInfo> {
             .color_transfer
             .as_deref()
             .and_then(Transfer::from_ffprobe),
+        still: false,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn photos_become_long_silent_stills() {
+        let json = br#"{"streams":[{"codec_type":"video","width":4032,"height":3024}],
+                        "format":{"duration":"0.04"}}"#;
+        let info = parse(json, true).unwrap();
+        assert!(info.still && !info.has_audio);
+        assert_eq!(
+            (info.width, info.height, info.duration),
+            (4032, 3024, STILL_LENGTH)
+        );
+        assert!(is_image(Path::new("a/IMG_1.JPG")) && !is_image(Path::new("a.mp4")));
+        let mut p = crate::project::Project::default();
+        p.add("photo.jpg".into(), info);
+        assert_eq!(p.clips[0].out_s, crate::project::DEFAULT_STILL);
+    }
 
     #[test]
     fn parses_ffprobe_json_with_rotation() {
@@ -160,7 +201,7 @@ mod tests {
           ],
           "format": {"duration":"12.5"}
         }"#;
-        let info = parse(json).unwrap();
+        let info = parse(json, false).unwrap();
         assert_eq!((info.width, info.height), (1080, 1920));
         assert!((info.fps - 29.97).abs() < 0.01);
         assert!(info.has_audio);
@@ -170,6 +211,6 @@ mod tests {
     #[test]
     fn rejects_audio_only() {
         let json = br#"{"streams":[{"codec_type":"audio"}],"format":{"duration":"3"}}"#;
-        assert!(parse(json).is_err());
+        assert!(parse(json, false).is_err());
     }
 }

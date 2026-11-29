@@ -78,6 +78,11 @@ pub struct Title {
     pub boxed: bool,
     pub box_color: Rgba,
     pub animation: Animation,
+    /// An image overlay (logo, watermark) instead of text. `size` is then
+    /// the image's width as a fraction of the frame width.
+    pub image: Option<PathBuf>,
+    /// 0..1, applied to text and images alike.
+    pub opacity: f32,
 }
 
 impl Default for Title {
@@ -94,6 +99,8 @@ impl Default for Title {
             boxed: false,
             box_color: [0, 0, 0, 170],
             animation: Animation::Pop,
+            image: None,
+            opacity: 1.0,
         }
     }
 }
@@ -108,7 +115,39 @@ impl Title {
     }
 
     pub fn visible_at(&self, t: f64) -> bool {
-        t >= self.start && t < self.end && !self.text.trim().is_empty()
+        t >= self.start && t < self.end && self.has_content()
+    }
+
+    /// Text to show, or an image.
+    pub fn has_content(&self) -> bool {
+        match &self.image {
+            Some(p) => p.is_file(),
+            None => !self.text.trim().is_empty(),
+        }
+    }
+
+    /// A new image overlay: a logo-sized picture in the top-right corner.
+    pub fn image(path: PathBuf, start: f64, end: f64) -> Self {
+        Self {
+            image: Some(path),
+            start,
+            end,
+            pos: (0.86, 0.12),
+            size: 0.18,
+            animation: Animation::Fade,
+            ..Self::default()
+        }
+    }
+
+    /// The name shown in lists: the first line of text, or the image's file name.
+    pub fn display_name(&self) -> String {
+        match &self.image {
+            Some(p) => p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            None => self.text.lines().next().unwrap_or("").trim().to_string(),
+        }
     }
 
     /// Length of the in and out animations.
@@ -147,6 +186,20 @@ impl Title {
 
     /// Draws the title for a `w`x`h` video into a tightly fitting image.
     pub fn render(&self, w: u32, h: u32) -> Band {
+        let mut band = match &self.image {
+            Some(p) => render_image(p, (self.size as f64 * w as f64).round().max(2.0) as u32),
+            None => self.render_text(w, h),
+        };
+        let o = self.opacity.clamp(0.0, 1.0);
+        if o < 1.0 {
+            for a in band.rgba.iter_mut().skip(3).step_by(4) {
+                *a = (*a as f32 * o).round() as u8;
+            }
+        }
+        band
+    }
+
+    fn render_text(&self, w: u32, h: u32) -> Band {
         let px = self.font_px(w, h);
         let lines: Vec<&str> = self.text.lines().collect();
         let lines = if lines.is_empty() { vec![""] } else { lines };
@@ -257,6 +310,45 @@ impl Title {
             num(e)
         ));
         g
+    }
+}
+
+/// An image file decoded to RGBA at `width` pixels wide (aspect kept);
+/// a 2x2 transparent image if it can't be read.
+fn render_image(path: &std::path::Path, width: u32) -> Band {
+    let empty = Band {
+        width: 2,
+        height: 2,
+        rgba: vec![0; 16],
+    };
+    let Ok(info) = crate::media::probe::probe(path) else {
+        return empty;
+    };
+    let width = width.max(2);
+    let height =
+        ((info.height as f64 * width as f64 / info.width.max(1) as f64).round() as u32).max(2);
+    let out = crate::util::command("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args([
+            "-frames:v",
+            "1",
+            "-vf",
+            &format!("scale={width}:{height}:flags=lanczos,format=rgba"),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+            "-",
+        ])
+        .output();
+    match out {
+        Ok(o) if o.stdout.len() == (width * height * 4) as usize => Band {
+            width,
+            height,
+            rgba: o.stdout,
+        },
+        _ => empty,
     }
 }
 
@@ -388,5 +480,105 @@ mod tests {
         assert!(f.contains("scale=w='max(2,round(400*(0.6+0.4*"));
         assert!(f.contains("[b][t3]overlay=x='960-w/2':y='270-h/2':enable='between(t,2,5)'"));
         assert!(f.ends_with("[o]"));
+    }
+
+    /// A transparent PNG logo at half opacity in the corner of an export:
+    /// transparent parts show the video, the logo is blended at 50 %, and it
+    /// sits where the preview puts it: `cargo test -- --ignored logo_overlay`.
+    #[test]
+    #[ignore]
+    fn logo_overlay_keeps_transparency_and_opacity() {
+        use crate::media::encoder;
+        use crate::media::export::build_args;
+        use crate::media::probe::probe;
+        use crate::project::Project;
+        use crate::util::command;
+        let dir = std::env::temp_dir().join("editify_logo");
+        std::fs::create_dir_all(&dir).unwrap();
+        // 200x100 logo: left half opaque white, right half fully transparent.
+        let logo = dir.join("logo.png");
+        assert!(
+            command("ffmpeg")
+                .args([
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=white@1.0:s=100x100,format=rgba",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=black@0.0:s=100x100,format=rgba",
+                    "-filter_complex",
+                    "[0][1]hstack,format=rgba",
+                    "-frames:v",
+                    "1"
+                ])
+                .arg(&logo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let video = dir.join("dark.mp4");
+        assert!(
+            command("ffmpeg")
+                .args([
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=0x202020:s=1000x500:r=30:d=2",
+                    "-pix_fmt",
+                    "yuv420p"
+                ])
+                .arg(&video)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut p = Project::default();
+        p.add(video.clone(), probe(&video).unwrap());
+        // 20 % of 1000 px wide = 200x100, centred at (500, 250).
+        p.add_title(Title {
+            pos: (0.5, 0.5),
+            size: 0.2,
+            opacity: 0.5,
+            animation: Animation::None,
+            ..Title::image(logo.clone(), 0.0, 2.0)
+        });
+        let band = p.titles[0].render(1000, 500);
+        assert_eq!((band.width, band.height), (200, 100));
+        let out = dir.join("logo.mp4");
+        assert!(
+            command("ffmpeg")
+                .args(build_args(&p, &out, encoder::detect().unwrap()))
+                .stdout(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        );
+        let f = command("ffmpeg")
+            .args(["-loglevel", "error", "-ss", "1", "-i"])
+            .arg(&out)
+            .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        let at = |x: usize, y: usize| f[y * 1000 + x] as i32;
+        let (white_half, clear_half, outside) = (at(450, 250), at(550, 250), at(100, 100));
+        eprintln!("logo: opaque half {white_half}, transparent half {clear_half}, video {outside}");
+        // 50 % white over ~#202020 (luma ~32): about (32 + 235) / 2.
+        assert!(
+            (white_half - 133).abs() < 20,
+            "half-opaque logo: {white_half}"
+        );
+        assert!(
+            (clear_half - outside).abs() < 6,
+            "transparent part shows the video"
+        );
     }
 }

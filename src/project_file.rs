@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::l;
 use crate::media::chroma::{ChromaKey, KeyBackground};
 use crate::media::export_settings::ExportSettings;
-use crate::media::framing::{Fill, OutputFormat};
+use crate::media::framing::{Fill, Motion, OutputFormat};
 use crate::media::grade::Grade;
 use crate::media::music::Music;
 use crate::media::probe::{MediaInfo, probe};
@@ -44,6 +44,8 @@ struct FileClip {
     key: Option<ChromaKey>,
     #[serde(default, skip_serializing_if = "Grade::is_neutral")]
     grade: Grade,
+    #[serde(default)]
+    motion: Motion,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -89,6 +91,7 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
                 transition: c.transition,
                 key: c.key.clone(),
                 grade: c.grade,
+                motion: c.motion,
             })
             .collect(),
         caption_style: project.caption_style.clone(),
@@ -228,6 +231,7 @@ fn from_json(
                 0.0
             };
             c.grade = g;
+            c.motion = fc.motion;
             c.transition.duration = c
                 .transition
                 .duration
@@ -246,8 +250,21 @@ fn from_json(
         }
         t.start = t.start.max(0.0);
         t.end = t.end.max(t.start + crate::titles::MIN_LEN);
-        t.size = t.size.clamp(0.02, 0.3);
+        let max_size = if t.image.is_some() { 1.0 } else { 0.3 };
+        t.size = t.size.clamp(0.02, max_size);
+        t.opacity = if t.opacity.is_finite() {
+            t.opacity.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
         t.pos = (t.pos.0.clamp(0.0, 1.0), t.pos.1.clamp(0.0, 1.0));
+        // An image overlay's file is looked up like the clips.
+        if let Some(img) = &t.image {
+            match resolve(img, project_dir) {
+                Some(found) => t.image = Some(found),
+                None => missing.push(img.display().to_string()),
+            }
+        }
         project.add_title(t);
     }
     if let Some(mut m) = file.music {
@@ -289,6 +306,7 @@ mod tests {
             fps: 30.0,
             has_audio: true,
             hdr: None,
+            still: false,
         }
     }
 
@@ -346,6 +364,12 @@ mod tests {
             background: KeyBackground::Image(bg.clone()),
             ..ChromaKey::default()
         });
+        let logo = dir.join("logo.png");
+        std::fs::write(&logo, b"x").unwrap();
+        p.add_title(Title {
+            opacity: 0.5,
+            ..Title::image(logo.clone(), 0.0, 4.0)
+        });
         p.add_title(Title {
             text: "Başlık\nikinci satır".into(),
             start: 1.0,
@@ -389,7 +413,12 @@ mod tests {
         let k = c.key.as_ref().unwrap();
         assert_eq!(k.strength, 0.3);
         assert_eq!(k.background, KeyBackground::Image(bg));
-        let t = &loaded.project.titles[0];
+        let logo_t = &loaded.project.titles[0];
+        assert_eq!(
+            (logo_t.image.as_deref(), logo_t.opacity),
+            (Some(logo.as_path()), 0.5)
+        );
+        let t = &loaded.project.titles[1];
         assert_eq!(
             (t.text.as_str(), t.start, t.end),
             ("Başlık\nikinci satır", 1.0, 2.5)

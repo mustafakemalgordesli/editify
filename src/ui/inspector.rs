@@ -92,7 +92,7 @@ impl EditorApp {
                     ui.selectable_value(
                         &mut self.inspector_tab,
                         InspectorTab::Text,
-                        l("Yazı", "Text"),
+                        l("Yazı/Logo", "Text/Logo"),
                     );
                     ui.selectable_value(
                         &mut self.inspector_tab,
@@ -146,129 +146,176 @@ impl EditorApp {
         {
             let c = &mut self.project.clips[idx];
             ui.label(RichText::new(c.name()).strong().size(14.0));
-            ui.label(
-                RichText::new(format!(
-                    "{}×{} · {:.2} fps · {}{}",
-                    c.info.width,
-                    c.info.height,
-                    c.info.fps,
-                    fmt_time(c.info.duration),
-                    if c.info.has_audio {
-                        ""
-                    } else {
-                        l(" · sessiz kaynak", " · silent source")
-                    }
-                ))
-                .small()
-                .color(ui.visuals().weak_text_color()),
-            );
-            ui.separator();
-
-            ui.label(RichText::new(l("Kırp", "Trim")).strong());
-            egui::Grid::new("trim")
-                .num_columns(3)
-                .spacing([8.0, 6.0])
-                .show(ui, |ui| {
-                    ui.label(l("Giriş", "In"));
-                    let max_in = (c.out_s - MIN_LEN).max(0.0);
-                    changed |= ui
-                        .add(
-                            egui::DragValue::new(&mut c.in_s)
-                                .range(0.0..=max_in)
-                                .speed(0.05)
-                                .max_decimals(2)
-                                .suffix(l(" sn", " s")),
-                        )
-                        .changed();
-                    if ui
-                        .add_enabled(
-                            under_playhead.is_some(),
-                            egui::Button::new("⇤ Playhead").small(),
-                        )
-                        .on_hover_text(l(
-                            "Girişi playhead'e ayarla (I)",
-                            "Set the in point to the playhead (I)",
-                        ))
-                        .clicked()
-                    {
-                        action = Some("in");
-                    }
-                    ui.end_row();
-
-                    ui.label(l("Çıkış", "Out"));
-                    let min_out = c.in_s + MIN_LEN;
-                    changed |= ui
-                        .add(
-                            egui::DragValue::new(&mut c.out_s)
-                                .range(min_out..=c.info.duration)
-                                .speed(0.05)
-                                .max_decimals(2)
-                                .suffix(l(" sn", " s")),
-                        )
-                        .changed();
-                    if ui
-                        .add_enabled(
-                            under_playhead.is_some(),
-                            egui::Button::new("⇥ Playhead").small(),
-                        )
-                        .on_hover_text(l(
-                            "Çıkışı playhead'e ayarla (O)",
-                            "Set the out point to the playhead (O)",
-                        ))
-                        .clicked()
-                    {
-                        action = Some("out");
-                    }
-                    ui.end_row();
-                });
-            if ui
-                .small_button(l("Kırpmayı sıfırla", "Reset trim"))
-                .clicked()
-            {
-                c.in_s = 0.0;
-                c.out_s = c.info.duration;
-                changed = true;
+            let still = c.info.still;
+            if still {
+                ui.label(
+                    RichText::new(format!(
+                        "{}×{} · {}",
+                        c.info.width,
+                        c.info.height,
+                        l("fotoğraf", "photo")
+                    ))
+                    .small()
+                    .color(ui.visuals().weak_text_color()),
+                );
+            } else {
+                ui.label(
+                    RichText::new(format!(
+                        "{}×{} · {:.2} fps · {}{}",
+                        c.info.width,
+                        c.info.height,
+                        c.info.fps,
+                        fmt_time(c.info.duration),
+                        if c.info.has_audio {
+                            ""
+                        } else {
+                            l(" · sessiz kaynak", " · silent source")
+                        }
+                    ))
+                    .small()
+                    .color(ui.visuals().weak_text_color()),
+                );
             }
-            ui.label(
-                RichText::new(t!(
-                    "Timeline'daki süre: {}",
-                    "Length on the timeline: {}",
-                    fmt_time(c.timeline_len())
-                ))
-                .small()
-                .color(ui.visuals().weak_text_color()),
-            );
             ui.separator();
 
-            ui.label(RichText::new(l("Hız", "Speed")).strong());
-            changed |= ui
-                .add(
-                    egui::Slider::new(&mut c.speed, 0.25..=4.0)
-                        .logarithmic(true)
-                        .suffix("x")
-                        .max_decimals(2),
-                )
-                .changed();
-            ui.horizontal(|ui| {
-                for s in [0.5, 1.0, 1.5, 2.0] {
+            if still {
+                // A photo has no trim, just a length on the timeline.
+                ui.label(RichText::new(l("Süre", "Duration")).strong());
+                let mut len = c.out_s - c.in_s;
+                ui.horizontal(|ui| {
                     if ui
-                        .selectable_label((c.speed - s).abs() < 1e-6, format!("{s}x"))
-                        .clicked()
+                        .add(
+                            egui::DragValue::new(&mut len)
+                                .range(0.5..=600.0)
+                                .speed(0.05)
+                                .max_decimals(1)
+                                .suffix(l(" sn", " s")),
+                        )
+                        .changed()
                     {
-                        c.speed = s;
+                        c.out_s = c.in_s + len;
                         changed = true;
                     }
+                    for s in [2.0, 3.0, 5.0, 10.0] {
+                        if ui
+                            .selectable_label((len - s).abs() < 1e-6, format!("{s}"))
+                            .clicked()
+                        {
+                            c.out_s = c.in_s + s;
+                            changed = true;
+                        }
+                    }
+                });
+                ui.separator();
+            } else {
+                ui.label(RichText::new(l("Kırp", "Trim")).strong());
+                egui::Grid::new("trim")
+                    .num_columns(3)
+                    .spacing([8.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.label(l("Giriş", "In"));
+                        let max_in = (c.out_s - MIN_LEN).max(0.0);
+                        changed |= ui
+                            .add(
+                                egui::DragValue::new(&mut c.in_s)
+                                    .range(0.0..=max_in)
+                                    .speed(0.05)
+                                    .max_decimals(2)
+                                    .suffix(l(" sn", " s")),
+                            )
+                            .changed();
+                        if ui
+                            .add_enabled(
+                                under_playhead.is_some(),
+                                egui::Button::new("⇤ Playhead").small(),
+                            )
+                            .on_hover_text(l(
+                                "Girişi playhead'e ayarla (I)",
+                                "Set the in point to the playhead (I)",
+                            ))
+                            .clicked()
+                        {
+                            action = Some("in");
+                        }
+                        ui.end_row();
+
+                        ui.label(l("Çıkış", "Out"));
+                        let min_out = c.in_s + MIN_LEN;
+                        changed |= ui
+                            .add(
+                                egui::DragValue::new(&mut c.out_s)
+                                    .range(min_out..=c.info.duration)
+                                    .speed(0.05)
+                                    .max_decimals(2)
+                                    .suffix(l(" sn", " s")),
+                            )
+                            .changed();
+                        if ui
+                            .add_enabled(
+                                under_playhead.is_some(),
+                                egui::Button::new("⇥ Playhead").small(),
+                            )
+                            .on_hover_text(l(
+                                "Çıkışı playhead'e ayarla (O)",
+                                "Set the out point to the playhead (O)",
+                            ))
+                            .clicked()
+                        {
+                            action = Some("out");
+                        }
+                        ui.end_row();
+                    });
+                if ui
+                    .small_button(l("Kırpmayı sıfırla", "Reset trim"))
+                    .clicked()
+                {
+                    c.in_s = 0.0;
+                    c.out_s = c.info.duration;
+                    changed = true;
                 }
-            });
-            ui.separator();
+                ui.label(
+                    RichText::new(t!(
+                        "Timeline'daki süre: {}",
+                        "Length on the timeline: {}",
+                        fmt_time(c.timeline_len())
+                    ))
+                    .small()
+                    .color(ui.visuals().weak_text_color()),
+                );
+                ui.separator();
+
+                ui.label(RichText::new(l("Hız", "Speed")).strong());
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut c.speed, 0.25..=4.0)
+                            .logarithmic(true)
+                            .suffix("x")
+                            .max_decimals(2),
+                    )
+                    .changed();
+                ui.horizontal(|ui| {
+                    for s in [0.5, 1.0, 1.5, 2.0] {
+                        if ui
+                            .selectable_label((c.speed - s).abs() < 1e-6, format!("{s}x"))
+                            .clicked()
+                        {
+                            c.speed = s;
+                            changed = true;
+                        }
+                    }
+                });
+                ui.separator();
+            }
 
             ui.label(RichText::new(l("Ses ve görüntü", "Audio and picture")).strong());
-            changed |= ui
-                .add_enabled(
-                    c.info.has_audio,
-                    egui::Checkbox::new(&mut c.muted, l("Sesi kapat", "Mute")),
-                )
-                .changed();
+            if !still {
+                changed |= ui
+                    .add_enabled(
+                        c.info.has_audio,
+                        egui::Checkbox::new(&mut c.muted, l("Sesi kapat", "Mute")),
+                    )
+                    .changed();
+            }
             if ui
                 .button(t!(
                     "↻ 90° döndür  (şu an {}°)",
@@ -280,45 +327,62 @@ impl EditorApp {
                 c.rotation = c.rotation.next();
                 changed = true;
             }
+            ui.horizontal(|ui| {
+                ui.label(l("Hareket", "Motion")).on_hover_text(l(
+                    "Klip boyunca yavaş yakınlaşma ya da kaydırma (fotoğraflar için ideal)",
+                    "A slow zoom or pan over the clip (great for photos)",
+                ));
+                let before = c.motion;
+                egui::ComboBox::from_id_salt("motion")
+                    .selected_text(c.motion.label())
+                    .show_ui(ui, |ui| {
+                        for m in crate::media::framing::Motion::ALL {
+                            ui.selectable_value(&mut c.motion, m, m.label());
+                        }
+                    });
+                changed |= c.motion != before;
+            });
             ui.separator();
 
-            ui.label(RichText::new(l("Ses iyileştirme", "Audio enhancement")).strong());
-            changed |= ui
-                .add_enabled(
-                    c.plays_audio(),
-                    egui::Checkbox::new(
-                        &mut c.enhance,
-                        l("Otomatik iyileştir", "Enhance automatically"),
-                    ),
-                )
-                .on_hover_text(l(
-                    "Gürültü azaltma → EQ → kompresör → de-esser → \
+            if !still {
+                ui.label(RichText::new(l("Ses iyileştirme", "Audio enhancement")).strong());
+                changed |= ui
+                    .add_enabled(
+                        c.plays_audio(),
+                        egui::Checkbox::new(
+                            &mut c.enhance,
+                            l("Otomatik iyileştir", "Enhance automatically"),
+                        ),
+                    )
+                    .on_hover_text(l(
+                        "Gürültü azaltma → EQ → kompresör → de-esser → \
                      loudness (-14 LUFS) → limiter",
-                    "Noise reduction → EQ → compressor → de-esser → \
+                        "Noise reduction → EQ → compressor → de-esser → \
                      loudness (-14 LUFS) → limiter",
-                ))
-                .changed();
-            if c.enhance && c.plays_audio() {
-                let weak = ui.visuals().weak_text_color();
-                if let Some(a) = c.enhance_ready() {
-                    ui.label(RichText::new(a.summary()).small().color(weak));
-                } else if let EnhanceState::Failed { range, error } = &c.enhance_state
-                    && *range == c.range()
-                {
-                    ui.label(RichText::new(error).small().color(super::ACCENT));
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(
-                            RichText::new(l("Ses analiz ediliyor…", "Analysing audio…"))
-                                .small()
-                                .color(weak),
-                        );
-                    });
+                    ))
+                    .changed();
+                if c.enhance && c.plays_audio() {
+                    let weak = ui.visuals().weak_text_color();
+                    if let Some(a) = c.enhance_ready() {
+                        ui.label(RichText::new(a.summary()).small().color(weak));
+                    } else if let EnhanceState::Failed { range, error } = &c.enhance_state
+                        && *range == c.range()
+                    {
+                        ui.label(RichText::new(error).small().color(super::ACCENT));
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(
+                                RichText::new(l("Ses analiz ediliyor…", "Analysing audio…"))
+                                    .small()
+                                    .color(weak),
+                            );
+                        });
+                    }
                 }
+                ui.separator();
             }
         }
-        ui.separator();
 
         // ---- colour look and adjustments ----
         ui.label(RichText::new(l("Renk", "Colour")).strong());

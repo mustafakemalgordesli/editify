@@ -49,6 +49,11 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Geçiş türünü "Daire" ya da "Kaydırma" yap; duraklatıp playhead'i geçişin içinde gezdir: önizleme karışık kareyi gösterir.
 - [ ] Dışa aktarılan videoda yazılar ve geçişler önizlemedeki gibi; toplam süre değişmemiş.
 
+## 5a. Fotoğraf ve logo
+- [ ] Birkaç fotoğrafı medyaya ekle, timeline'a sürükle: her biri 3 sn; "Yakınlaş" seçince önizlemede yavaşça yakınlaşır.
+- [ ] Fotoğraflar arasına geçiş koy, dışa aktar: slayt gösterisi önizlemedeki gibi.
+- [ ] Yazı/Logo → "+ Logo / resim" ile saydam bir PNG ekle: köşede görünür, saydam yerlerde video görünür; Opaklık kaydırıcısı çalışır.
+
 ## 5b1. Renk
 - [ ] Klip sekmesi → Renk → "Sinematik": önizleme hemen değişir; Yoğunluk kaydırıcısı etkiyi azaltır.
 - [ ] Parlaklık / Kontrast / Doygunluk / Sıcaklık / Vinyet kaydırıcıları önizlemede akıcı çalışır.

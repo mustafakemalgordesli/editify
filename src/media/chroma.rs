@@ -160,8 +160,8 @@ impl ChromaKey {
 pub fn detect(clip: &Clip, src: f64) -> Result<Rgba> {
     let (w, h) = (160usize, 90usize);
     let out = command("ffmpeg")
-        .args(["-v", "error", "-ss", &num(src), "-i"])
-        .arg(&clip.path)
+        .args(["-v", "error"])
+        .args(super::clip_input(clip, src, 0.2))
         .args([
             "-frames:v",
             "1",

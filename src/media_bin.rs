@@ -22,6 +22,7 @@ const WORKERS: usize = 3;
 pub enum Kind {
     Video,
     Audio,
+    Image,
 }
 
 /// What kind of media a file is, by its extension (`None` = not supported).
@@ -31,6 +32,8 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
         Some(Kind::Video)
     } else if crate::media::music::AUDIO_EXTS.contains(&ext.as_str()) {
         Some(Kind::Audio)
+    } else if crate::media::chroma::IMAGE_EXTS.contains(&ext.as_str()) {
+        Some(Kind::Image)
     } else {
         None
     }
@@ -108,9 +111,14 @@ impl Default for MediaCache {
 
 /// A 160x90 RGBA frame from about a third into the video.
 fn thumbnail(path: &Path, info: &MediaInfo) -> Option<Vec<u8>> {
-    let at = (info.duration / 3.0).min(2.0);
-    let out = command("ffmpeg")
-        .args(["-v", "error", "-ss", &num(at), "-i"])
+    let mut cmd = command("ffmpeg");
+    cmd.args(["-v", "error"]);
+    if !info.still {
+        let at = (info.duration / 3.0).min(2.0);
+        cmd.args(["-ss", &num(at)]);
+    }
+    let out = cmd
+        .arg("-i")
         .arg(path)
         .args([
             "-frames:v",
@@ -249,6 +257,7 @@ mod tests {
             "a.mov",
             "notes.txt",
             "sub/song.mp3",
+            "sub/pic.png",
             ".hidden/x.mp4",
             ".y.mp4",
         ] {
@@ -263,10 +272,11 @@ mod tests {
                     .replace('\\', "/")
             })
             .collect();
-        assert_eq!(found, ["a.mov", "b.MP4", "sub/song.mp3"]);
+        assert_eq!(found, ["a.mov", "b.MP4", "sub/pic.png", "sub/song.mp3"]);
         assert_eq!(scan_folder(&dir, 2).len(), 2);
         assert_eq!(kind_of(Path::new("x.WAV")), Some(Kind::Audio));
-        assert_eq!(kind_of(Path::new("x.png")), None);
+        assert_eq!(kind_of(Path::new("x.png")), Some(Kind::Image));
+        assert_eq!(kind_of(Path::new("x.txt")), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -166,6 +166,7 @@ mod tests {
                 fps: 30.0,
                 has_audio: true,
                 hdr: None,
+                still: false,
             },
         );
         let file = dir.join("recovery.editify");

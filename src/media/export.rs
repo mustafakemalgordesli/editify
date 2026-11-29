@@ -102,14 +102,7 @@ pub fn timeline_audio_args(project: &Project, t: f64) -> Option<Vec<String>> {
     let mut g = String::new();
     let mut concat = String::new();
     for (i, c) in clips.iter().enumerate() {
-        a.extend([
-            "-ss".into(),
-            num(c.in_s),
-            "-t".into(),
-            num(c.source_len()),
-            "-i".into(),
-        ]);
-        a.push(c.path.to_string_lossy().into_owned());
+        a.extend(super::clip_input(c, c.in_s, c.source_len()));
         g.push_str(&clip_audio_chain(c, i));
         concat.push_str(&format!("[a{i}]"));
     }
@@ -155,7 +148,7 @@ pub fn export_titles(project: &Project) -> Vec<&crate::titles::Title> {
     project
         .titles
         .iter()
-        .filter(|t| !t.text.trim().is_empty() && t.end > t.start && t.start < total)
+        .filter(|t| t.has_content() && t.end > t.start && t.start < total)
         .collect()
 }
 
@@ -364,14 +357,7 @@ pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<Strin
     .to_vec();
     a.extend(["-progress".into(), "pipe:1".into()]);
     for c in &project.clips {
-        a.extend([
-            "-ss".into(),
-            num(c.in_s),
-            "-t".into(),
-            num(c.source_len()),
-            "-i".into(),
-            c.path.to_string_lossy().into_owned(),
-        ]);
+        a.extend(super::clip_input(c, c.in_s, c.source_len()));
     }
     if project.has_captions() {
         a.extend(caption_input_args(project));
@@ -547,6 +533,7 @@ mod tests {
             fps: 30.0,
             has_audio: audio,
             hdr: None,
+            still: false,
         }
     }
 
@@ -805,6 +792,7 @@ mod tests {
                 fps: 10.0,
                 has_audio: false,
                 hdr: None,
+                still: false,
             },
         );
         with_caption(&mut p);

@@ -89,11 +89,9 @@ impl VideoStream {
         vf.push_str(&format!(",{chain},fps={}", num(fps)));
 
         let mut cmd = ffmpeg();
-        cmd.args(["-ss", &num(src), "-t", &num(remaining), "-i"])
-            .arg(&clip.path)
-            .args([
-                "-an", "-sn", "-vf", &vf, "-f", "rawvideo", "-pix_fmt", "rgba",
-            ]);
+        cmd.args(super::clip_input(clip, src, remaining)).args([
+            "-an", "-sn", "-vf", &vf, "-f", "rawvideo", "-pix_fmt", "rgba",
+        ]);
         if single {
             cmd.args(["-frames:v", "1"]);
         }

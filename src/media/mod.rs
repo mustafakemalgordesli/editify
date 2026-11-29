@@ -42,3 +42,33 @@ pub fn read_full(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
     }
     Ok(n)
 }
+
+/// ffmpeg input arguments that read `len` seconds of `clip` from source
+/// time `src`. A photo is looped into a video stream of that length.
+pub fn clip_input(clip: &crate::project::Clip, src: f64, len: f64) -> Vec<String> {
+    use crate::util::num;
+    let path = clip.path.to_string_lossy().into_owned();
+    if clip.info.still {
+        [
+            "-loop".into(),
+            "1".into(),
+            "-framerate".into(),
+            num(clip.info.fps),
+            "-t".into(),
+            num(len.max(0.04)),
+            "-i".into(),
+            path,
+        ]
+        .to_vec()
+    } else {
+        [
+            "-ss".into(),
+            num(src),
+            "-t".into(),
+            num(len),
+            "-i".into(),
+            path,
+        ]
+        .to_vec()
+    }
+}

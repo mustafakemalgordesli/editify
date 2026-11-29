@@ -103,6 +103,9 @@ pub fn video_chain(
     offset: f64,
 ) -> String {
     let mut chain = shape_chain(clip, w, h, format, fill, tag, fps, offset);
+    if let Some(m) = motion_chain(clip, w, h, offset) {
+        chain = format!("{m},{chain}");
+    }
     // The colour look goes first (a keyed clip gets it after keying, inside
     // `shape_chain`); the vignette darkens the finished frame's corners.
     if clip.key.is_none()
@@ -183,6 +186,87 @@ fn crop_chain(clip: &Clip, w: u32, h: u32) -> String {
     )
 }
 
+/// Slow movement over a clip ("Ken Burns"), mostly for photos.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Motion {
+    #[default]
+    None,
+    ZoomIn,
+    ZoomOut,
+    PanLeft,
+    PanRight,
+}
+
+impl Motion {
+    pub const ALL: [Motion; 5] = [
+        Self::None,
+        Self::ZoomIn,
+        Self::ZoomOut,
+        Self::PanLeft,
+        Self::PanRight,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => l("Yok", "None"),
+            Self::ZoomIn => l("Yakınlaş", "Zoom in"),
+            Self::ZoomOut => l("Uzaklaş", "Zoom out"),
+            Self::PanLeft => l("Sola kaydır", "Pan left"),
+            Self::PanRight => l("Sağa kaydır", "Pan right"),
+        }
+    }
+}
+
+/// How much a moving clip is enlarged at most.
+const MOTION_ZOOM: f64 = 0.15;
+
+/// Filters for a clip's motion, and for photos a downscale to a sensible
+/// working size first (a 12 MP photo would otherwise be scaled every frame).
+/// `offset` is where in the clip (seconds) the stream starts.
+fn motion_chain(clip: &Clip, w: u32, h: u32, offset: f64) -> Option<String> {
+    let (cw, ch) = clip.display_size();
+    let mut parts = Vec::new();
+    let (mut pw, mut ph) = (cw, ch);
+    if clip.info.still {
+        // Keep 25 % more than the output needs, so zooming stays sharp.
+        let s = (w as f64 / cw as f64).max(h as f64 / ch as f64) * (1.0 + MOTION_ZOOM) * 1.1;
+        if s < 1.0 {
+            (pw, ph) = (even(cw as f64 * s), even(ch as f64 * s));
+            parts.push(format!("scale={pw}:{ph}"));
+        }
+    }
+    let len = clip.timeline_len().max(0.04);
+    let p = format!("clip((t+{})/{},0,1)", num(offset), num(len));
+    let z = num(MOTION_ZOOM);
+    let grow = |k: &str| {
+        format!(
+            "scale=w='trunc({pw}*(1+{z}*{k})/2)*2':h='trunc({ph}*(1+{z}*{k})/2)*2':eval=frame,\
+             crop={pw}:{ph}:(iw-ow)/2:(ih-oh)/2"
+        )
+    };
+    match clip.motion {
+        Motion::None => {}
+        Motion::ZoomIn => parts.push(grow(&p)),
+        Motion::ZoomOut => parts.push(grow(&format!("(1-{p})"))),
+        Motion::PanLeft | Motion::PanRight => {
+            let (sw, sh) = (
+                even(pw as f64 * (1.0 + MOTION_ZOOM)),
+                even(ph as f64 * (1.0 + MOTION_ZOOM)),
+            );
+            // Panning left: the picture moves left, so the window moves right.
+            let x = if clip.motion == Motion::PanLeft {
+                format!("(iw-ow)*{p}")
+            } else {
+                format!("(iw-ow)*(1-{p})")
+            };
+            parts.push(format!(
+                "scale={sw}:{sh},crop={pw}:{ph}:x='{x}':y=(ih-oh)/2"
+            ));
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join(","))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,6 +284,7 @@ mod tests {
                 fps: 30.0,
                 has_audio: true,
                 hdr: None,
+                still: false,
             },
         );
         p.clips.remove(0)
@@ -286,5 +371,165 @@ mod tests {
         assert!(is_cropped(OutputFormat::Vertical, Fill::Crop));
         assert!(!is_cropped(OutputFormat::Original, Fill::Crop));
         assert!(!is_cropped(OutputFormat::Square, Fill::Blur));
+    }
+}
+
+#[cfg(test)]
+mod photo_e2e {
+    use super::*;
+    use crate::media::decoder::{Look, Poll, VideoStream};
+    use crate::media::encoder;
+    use crate::media::export::{build_args, output_format};
+    use crate::media::probe::probe;
+    use crate::media::transition::{Transition, TransitionKind};
+    use crate::project::Project;
+    use crate::util::command;
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+
+    fn frame(video: &Path, t: f64, w: usize, h: usize) -> Vec<u8> {
+        let out = command("ffmpeg")
+            .args(["-loglevel", "error", "-ss", &t.to_string(), "-i"])
+            .arg(video)
+            .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        assert_eq!(out.len(), w * h * 3);
+        out
+    }
+
+    fn mean_diff(a: &[u8], b: &[u8]) -> f64 {
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| (*x as f64 - *y as f64).abs())
+            .sum::<f64>()
+            / a.len() as f64
+    }
+
+    /// A photo with a slow zoom, a crossfade, then a video clip: right length,
+    /// the photo moves, and the preview shows what the export shows:
+    /// `cargo test -- --ignored photo_clips`.
+    #[test]
+    #[ignore]
+    fn photo_clips_export_and_preview() {
+        let dir = std::env::temp_dir().join("editify_photos");
+        std::fs::create_dir_all(&dir).unwrap();
+        let photo = dir.join("photo.jpg");
+        assert!(
+            command("ffmpeg")
+                .args([
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=2400x1600",
+                    "-frames:v",
+                    "1"
+                ])
+                .arg(&photo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let video = dir.join("v.mp4");
+        assert!(
+            command("ffmpeg")
+                .args([
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc=s=1280x720:r=30:d=2",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=d=2",
+                    "-shortest",
+                    "-pix_fmt",
+                    "yuv420p"
+                ])
+                .arg(&video)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut p = Project::default();
+        p.format = OutputFormat::Landscape; // 1920x1080
+        p.add(photo.clone(), probe(&photo).unwrap());
+        p.add(video.clone(), probe(&video).unwrap());
+        assert!(p.clips[0].info.still);
+        p.clips[0].motion = Motion::ZoomIn;
+        p.clips[0].transition = Transition {
+            kind: TransitionKind::Fade,
+            duration: 0.6,
+        };
+        assert!((p.duration() - 5.0).abs() < 1e-9);
+
+        let out = dir.join("slideshow.mp4");
+        let st = command("ffmpeg")
+            .args(build_args(&p, &out, encoder::detect().unwrap()))
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let info = probe(&out).unwrap();
+        assert!(
+            (info.duration - 5.0).abs() < 0.1,
+            "length {}",
+            info.duration
+        );
+        assert!(
+            info.has_audio,
+            "the photo gets silence, the video its sound"
+        );
+        let (w, h) = (1920, 1080);
+        let (a, b) = (frame(&out, 0.2, w, h), frame(&out, 2.4, w, h));
+        let moved = mean_diff(&a, &b);
+        eprintln!("photo zoom changes the picture by {moved:.1} per channel");
+        assert!(moved > 3.0, "the photo should move");
+
+        // Preview of the same moment, scaled to the export size for comparison.
+        let (ow, oh, _) = output_format(&p);
+        let look = Look {
+            width: ow,
+            height: oh,
+            format: p.format,
+            fill: p.fill,
+        };
+        let ctx = eframe::egui::Context::default();
+        let s = VideoStream::start(&p.clips[0], 0.0, 1.0, p.revision, true, look, ctx).unwrap();
+        let t = Instant::now();
+        let img = loop {
+            if let Poll::Frame(f) = s.poll() {
+                break f.image;
+            }
+            assert!(t.elapsed() < Duration::from_secs(10), "no preview frame");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let [pw, ph] = img.size;
+        let exp = frame(&out, 1.0, w, h);
+        // Compare a grid of points (preview is smaller).
+        let mut diff = 0.0;
+        let mut n = 0.0;
+        for gy in 1..10 {
+            for gx in 1..16 {
+                let (px, py) = (gx * pw / 16, gy * ph / 10);
+                let (ex, ey) = (gx * w / 16, gy * h / 10);
+                let pi = (py * pw + px) * 4;
+                let ei = (ey * w + ex) * 3;
+                for k in 0..3 {
+                    diff += (img.as_raw()[pi + k] as f64 - exp[ei + k] as f64).abs();
+                    n += 1.0;
+                }
+            }
+        }
+        let diff = diff / n;
+        eprintln!("preview vs export at 1.0 s: mean difference {diff:.1}");
+        assert!(diff < 20.0, "preview and export differ by {diff:.1}");
     }
 }

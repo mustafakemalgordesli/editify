@@ -291,11 +291,12 @@ impl EditorApp {
                     StrokeKind::Inside,
                 );
             }
-            let name = t.text.lines().next().unwrap_or("").trim().to_string();
+            let name = t.display_name();
+            let icon = if t.image.is_some() { "🖼" } else { "T" };
             track_painter.with_clip_rect(r.shrink(2.0)).text(
                 pos2(r.left().max(rect.left() + PAD) + 5.0, r.center().y),
                 Align2::LEFT_CENTER,
-                format!("T  {name}"),
+                format!("{icon}  {name}"),
                 FontId::proportional(10.5),
                 Color32::from_white_alpha(230),
             );
@@ -432,6 +433,12 @@ impl EditorApp {
             }
             if !c.captions.is_empty() {
                 tags.push(l("altyazı", "subtitles").into());
+            }
+            if c.info.still {
+                tags.push(l("foto", "photo").into());
+            }
+            if c.motion != crate::media::framing::Motion::None {
+                tags.push(c.motion.label().to_lowercase());
             }
             if c.rotation.degrees() != 0 {
                 tags.push(format!("{}°", c.rotation.degrees()));

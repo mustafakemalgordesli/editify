@@ -49,6 +49,7 @@ pub fn same_edits(a: &Snapshot, b: &Snapshot) -> bool {
                 && x.transition == y.transition
                 && x.key == y.key
                 && x.grade == y.grade
+                && x.motion == y.motion
         })
 }
 
@@ -124,6 +125,7 @@ mod tests {
             fps: 30.0,
             has_audio: true,
             hdr: None,
+            still: false,
         };
         p.add("a.mp4".into(), info.clone());
         p.add("b.mp4".into(), info);

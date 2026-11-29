@@ -27,6 +27,8 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Arka plan müziği: konuşma olunca otomatik kısılır (aşağıya bakın)
 - Çıktı formatı: Orijinal, 9:16 (Reels/Shorts/TikTok), 1:1, 16:9; kırpma ya da bulanık arka plan (aşağıya bakın)
 - Otomatik kesme: uzun sessizlikleri ve "ııı, eee, um" gibi dolgu seslerini tek tıkla keser (aşağıya bakın)
+- Fotoğraflar: timeline'da klip olarak (süre ayarlanır, yavaş yakınlaşma / kaydırma ile); fotoğraf slayt gösterisi yapılabilir (aşağıya bakın)
+- Logo ve filigran: saydam PNG dahil resimleri videonun üzerine boyut, opaklık ve zamanla yerleştirme (aşağıya bakın)
 - Yazı ekleme: videonun istediğin yerine başlık ya da açıklama, renk, kutu ve animasyonla (aşağıya bakın)
 - Renk filtreleri ve ayarları: hazır görünümler, parlaklık, kontrast, doygunluk, sıcaklık, vinyet (aşağıya bakın)
 - Yeşil / mavi perde kaldırma: arkaplanı renk, resim ya da videoyla değiştirir (aşağıya bakın)
@@ -113,6 +115,19 @@ Yeşil ya da mavi perde önünde çekilmiş bir klibi seç → Klip sekmesi → 
 - **Yeni arka plan:** düz renk, resim (png, jpg, webp, bmp) ya da video. Arka plan çıktı karesini doldurur; video kısaysa başa sararak tekrar eder.
 
 Önizleme ve dışa aktarma aynı ffmpeg filtrelerini (`chromakey` + `despill`) kullanır; önizlemede gördüğün sonuç dışa aktarılan sonuçtur. Arka plan dosyaları proje dosyasına kaydedilir; proje taşınırsa yanında aranır.
+
+## Fotoğraflar
+Fotoğrafları (png, jpg, jpeg, webp, bmp) video gibi medyaya ekleyip timeline'a sürükle. Bir fotoğraf 3 saniyelik bir klip olur.
+- **Süre:** Klip sekmesinde (2 / 3 / 5 / 10 sn düğmeleri ya da elle) ya da timeline'da klibin kenarını sürükleyerek.
+- **Hareket:** Yakınlaş, Uzaklaş, Sola kaydır, Sağa kaydır. Fotoğrafın donuk görünmemesi için yavaş bir hareket ekler. Video kliplerde de kullanılabilir.
+- Geçişler, renk görünümleri, yeşil perde, yazılar ve altyazı katmanı fotoğraf kliplerinde de çalışır. Fotoğrafın sesi yoktur; müzik eklenebilir.
+- Çok büyük fotoğraflar önce uygun boyuta küçültülür; 12 MP bir fotoğraf önizlemeyi yavaşlatmaz.
+
+## Logo ve filigran
+**Yazı/Logo** sekmesi → **+ Logo / resim** (ya da medyada bir resme sağ tık → **Logo / filigran olarak ekle**). Resim varsayılan olarak sağ üst köşede, videonun tamamı boyunca görünür.
+- **Genişlik** (çerçeve genişliğinin %'si), **Opaklık** (filigran için düşür), **Köşe** düğmeleri (↖ ↗ ↙ ↘) ya da önizlemede sürükleyerek konum.
+- Başlangıç/bitiş zamanı ve animasyon (belirme, büyüyerek, kayarak) yazılardaki gibi. Saydam PNG'lerin saydamlığı korunur.
+- Opaklık ayarı yazılar için de geçerlidir.
 
 ## Geçişler
 Timeline'da iki klibin arasındaki noktanın üstüne gelip **+** işaretine tıkla: çapraz geçiş eklenir. Klip sekmesindeki **Sonraki klibe geçiş** bölümünden türü ve süresini (0.2–2 sn) değiştir; **Tüm kesimlere uygula** aynı geçişi her klip arasına koyar.
