@@ -179,7 +179,7 @@ pub enum InspectorTab {
 
 impl EditorApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        cc.egui_ctx.set_visuals(egui::Visuals::dark());
+        crate::autosave::Settings::load().theme.apply(&cc.egui_ctx);
 
         let audio_out = rodio::DeviceSinkBuilder::open_default_sink()
             .ok()

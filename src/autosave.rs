@@ -82,6 +82,8 @@ pub struct Settings {
     pub autosave_project: bool,
     /// Interface language.
     pub language: crate::i18n::UiLanguage,
+    /// Light, dark or follow the system.
+    pub theme: crate::ui::theme::ThemeChoice,
     /// Recently opened or saved projects, newest first.
     pub recent: Vec<PathBuf>,
 }
@@ -92,6 +94,7 @@ impl Default for Settings {
             autosave_project: true,
             language: crate::i18n::UiLanguage::Auto,
             recent: Vec::new(),
+            theme: crate::ui::theme::ThemeChoice::System,
         }
     }
 }

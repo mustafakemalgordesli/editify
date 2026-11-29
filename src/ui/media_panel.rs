@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, RichText, Sense, pos2, vec2};
 
-use super::PANEL_BG;
 use crate::app::{EditorApp, FileConfirm, MediaDrag, MediaTab};
 use crate::i18n::l;
 use crate::media_bin::{Info, Kind, kind_of};
@@ -38,7 +37,11 @@ impl EditorApp {
         egui::Panel::left("media_panel")
             .resizable(false)
             .exact_size(250.0)
-            .frame(egui::Frame::new().fill(PANEL_BG).inner_margin(10.0))
+            .frame(
+                egui::Frame::new()
+                    .fill(super::theme::panel_bg(ui.visuals()))
+                    .inner_margin(10.0),
+            )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let n_lib = self.library.entries.len();
@@ -223,10 +226,14 @@ impl EditorApp {
             painter.rect_filled(
                 rect,
                 CornerRadius::same(4),
-                Color32::from_rgb(0x2E, 0x3F, 0x5C),
+                super::theme::row_selected(ui.visuals()),
             );
         } else if resp.hovered() {
-            painter.rect_filled(rect, CornerRadius::same(4), Color32::from_gray(40));
+            painter.rect_filled(
+                rect,
+                CornerRadius::same(4),
+                super::theme::row_hover(ui.visuals()),
+            );
         }
         let thumb =
             egui::Rect::from_min_size(rect.left_top() + vec2(4.0, (ROW_H - THUMB.y) / 2.0), THUMB);
@@ -242,7 +249,11 @@ impl EditorApp {
                 );
             }
             None => {
-                painter.rect_filled(thumb, CornerRadius::same(3), Color32::from_gray(28));
+                painter.rect_filled(
+                    thumb,
+                    CornerRadius::same(3),
+                    super::theme::placeholder(ui.visuals()),
+                );
                 let icon = if missing {
                     "⚠"
                 } else if kind == Some(Kind::Audio) {
@@ -255,7 +266,7 @@ impl EditorApp {
                     Align2::CENTER_CENTER,
                     icon,
                     FontId::proportional(15.0),
-                    Color32::from_gray(150),
+                    ui.visuals().weak_text_color(),
                 );
             }
         }
@@ -267,7 +278,7 @@ impl EditorApp {
             Align2::LEFT_TOP,
             file_name(path),
             FontId::proportional(12.5),
-            Color32::WHITE,
+            ui.visuals().strong_text_color(),
         );
         let details = if missing {
             l("Dosya bulunamadı", "File not found").to_string()
@@ -295,7 +306,7 @@ impl EditorApp {
             if missing {
                 super::ACCENT
             } else {
-                Color32::from_gray(160)
+                ui.visuals().weak_text_color()
             },
         );
 

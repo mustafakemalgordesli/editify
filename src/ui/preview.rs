@@ -54,6 +54,19 @@ impl EditorApp {
                         self.settings.save();
                     }
                     ui.separator();
+                    ui.menu_button(l("Tema", "Theme"), |ui| {
+                        for theme in crate::ui::theme::ThemeChoice::ALL {
+                            if ui
+                                .radio(self.settings.theme == theme, theme.label())
+                                .clicked()
+                            {
+                                self.settings.theme = theme;
+                                self.settings.save();
+                                theme.apply(ui.ctx());
+                                ui.close();
+                            }
+                        }
+                    });
                     ui.menu_button(l("Dil / Language", "Language / Dil"), |ui| {
                         for lang in crate::i18n::UiLanguage::ALL {
                             if ui

@@ -13,6 +13,7 @@ GitHub Releases sayfasından platformuna uygun dosyayı indir:
 Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında konuşma tanıma modeli uygulamanın içinden bir kez indirilir (~550 MB); sonrasında internetsiz çalışır.
 
 ## Özellikler
+- Açık ve koyu tema: varsayılan olarak sistemin açık/koyu moduna uyar; **Proje → Tema** menüsünden Sistem / Açık / Koyu seçilir ve hatırlanır. Önizleme alanı her iki temada da siyah kalır.
 - Arayüz dili: Türkçe ya da İngilizce. Varsayılan olarak sistem diline uyar (Türkçe sistemde Türkçe, diğerlerinde İngilizce); **Proje → Dil / Language** menüsünden değiştirilir ve hatırlanır. Komut satırı da aynı dili kullanır.
 - Proje medyası ve genel kütüphane: dosyaları önce medya alanına toplu ekle, sonra timeline'a al (aşağıya bakın)
 - Proje yöneticisi: son projeleri aç, listeden kaldır ya da sil
@@ -203,6 +204,7 @@ src/
   autosave.rs      kurtarma dosyası ve kalıcı ayarlar
   library.rs       genel kütüphane: dosyaları taşıyarak saklama, listeleme, silme
   media_bin.rs     proje medyası ve kütüphane için arka planda bilgi + önizleme resmi
+  ui/theme.rs      açık / koyu tema ve temaya bağlı renkler
   i18n.rs          arayüz dili: her metin Türkçe/İngilizce çift olarak yazılır (l(), t!())
   util.rs          gömülü ffmpeg'i bulma, platform yardımcıları, zaman biçimlendirme
   media/probe.rs   ffprobe ile süre, boyut, fps, ses bilgisi

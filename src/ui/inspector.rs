@@ -1,6 +1,5 @@
 use eframe::egui::{self, RichText};
 
-use super::PANEL_BG;
 use crate::app::{EditorApp, InspectorTab};
 use crate::i18n::l;
 use crate::project::{EnhanceState, MIN_LEN};
@@ -73,7 +72,11 @@ impl EditorApp {
         egui::Panel::right("inspector")
             .resizable(false)
             .exact_size(270.0)
-            .frame(egui::Frame::new().fill(PANEL_BG).inner_margin(12.0))
+            .frame(
+                egui::Frame::new()
+                    .fill(super::theme::panel_bg(ui.visuals()))
+                    .inner_margin(12.0),
+            )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.selectable_value(

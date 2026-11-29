@@ -1,6 +1,6 @@
 //! Inspector tab for text overlays.
 
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, RichText};
 
 use super::subtitles_panel::{color_row, color32};
 use crate::app::EditorApp;
@@ -173,11 +173,7 @@ impl EditorApp {
             for (name, col) in COLORS {
                 let selected = t.color == col;
                 let button = egui::Button::new(RichText::new("  ").background_color(color32(col)))
-                    .stroke(if selected {
-                        egui::Stroke::new(2.0, Color32::WHITE)
-                    } else {
-                        egui::Stroke::new(1.0, Color32::from_gray(70))
-                    });
+                    .stroke(super::theme::swatch_stroke(ui.visuals(), selected));
                 if ui
                     .add(button)
                     .on_hover_text(crate::i18n::color_name(name))

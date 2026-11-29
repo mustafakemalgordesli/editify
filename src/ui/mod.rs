@@ -4,13 +4,13 @@ mod music_panel;
 mod preview;
 mod projects;
 mod subtitles_panel;
+pub mod theme;
 pub mod timeline;
 mod titles_panel;
 
 use eframe::egui::Color32;
 
 pub const ACCENT: Color32 = Color32::from_rgb(0xE8, 0x5D, 0x4A);
-pub const PANEL_BG: Color32 = Color32::from_rgb(0x1B, 0x1C, 0x20);
 
 /// Muted per-clip colours, picked by clip id so they stay stable across reorders.
 pub fn clip_color(id: u64) -> Color32 {

@@ -59,6 +59,10 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Güç / Kenar kaydırıcıları ve "renk yansımasını temizle" sonucu önizlemede anında değiştirir.
 - [ ] Arka plan olarak bir resim ve bir video seç; dışa aktarılan videoda önizlemedeki gibi görünür.
 
+## 5c0. Tema
+- [ ] Proje → Tema → Açık: paneller, timeline, medya listesi ve inspector açık renk olur; tüm yazılar okunur; önizleme siyah kalır.
+- [ ] Tema → Sistem: işletim sisteminin açık/koyu modunu değiştirince uygulama da değişir.
+
 ## 5c. Dil
 - [ ] İngilizce Windows'ta uygulama İngilizce açılır; Türkçe Windows'ta Türkçe.
 - [ ] Proje → Dil / Language → English: tüm menüler, düğmeler, ipuçları ve mesajlar anında İngilizce olur; uygulamayı kapatıp açınca da İngilizce kalır.

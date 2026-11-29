@@ -116,11 +116,7 @@ impl EditorApp {
                     let selected = style.highlight == col;
                     let button =
                         egui::Button::new(RichText::new("  ").background_color(color32(col)))
-                            .stroke(if selected {
-                                egui::Stroke::new(2.0, Color32::WHITE)
-                            } else {
-                                egui::Stroke::NONE
-                            });
+                            .stroke(super::theme::swatch_stroke(ui.visuals(), selected));
                     if ui
                         .add(button)
                         .on_hover_text(crate::i18n::color_name(name))
