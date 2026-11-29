@@ -229,7 +229,12 @@ mod tests {
             ms(&cold),
             ms(&warm)
         );
-        assert!(ms(&warm) < 5.0);
-        assert!(ms(&cold) > ms(&warm) * 5.0);
+        // Absolute times depend on the machine (CI on Windows: ~610 ms vs ~6 ms;
+        // an M4: ~32 ms vs 0 ms), so check that prefetch removes nearly all of it.
+        assert!(ms(&warm) < 50.0, "prefetched decoder had no frame ready");
+        assert!(
+            ms(&cold) > ms(&warm) * 5.0,
+            "prefetch should remove most of the wait"
+        );
     }
 }
