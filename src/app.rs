@@ -23,8 +23,10 @@ pub const VIDEO_EXTS: &[&str] = &[
 
 /// If the shown frame falls this far behind the playhead, the decoder is restarted.
 const MAX_LAG: f64 = 0.6;
-/// Start decoding the next clip this long before the cut.
-const PREFETCH: f64 = 1.0;
+/// Start decoding the next clip this long before the cut. A cold decoder
+/// start measured ~0.6 s on a slow Windows CI machine (and can exceed 1 s),
+/// so leave plenty of margin.
+pub(crate) const PREFETCH: f64 = 2.0;
 /// Minimum time between single-frame decodes while the mouse is held.
 const STILL_THROTTLE: std::time::Duration = std::time::Duration::from_millis(40);
 
@@ -483,7 +485,7 @@ impl EditorApp {
         }
     }
 
-    /// Starts decoding the next clip about a second before the cut, so its
+    /// Starts decoding the next clip [`PREFETCH`] seconds before the cut, so its
     /// first frames are already waiting when playback gets there.
     fn prefetch_next(&mut self, ctx: &egui::Context, idx: usize) {
         if idx + 1 >= self.project.clips.len() {

@@ -216,9 +216,9 @@ mod tests {
             // Old: start decoding when playback reaches the cut (mid-GOP seek).
             let s = VideoStream::start(clip, 0.0, 2.5, 0, false, look, ctx.clone()).unwrap();
             cold.push(first_frame(&s));
-            // New: started a second earlier, so frames are waiting.
+            // New: started as far ahead as the app does, so frames are waiting.
             let s = VideoStream::start(clip, 0.0, 2.5, 0, false, look, ctx.clone()).unwrap();
-            std::thread::sleep(Duration::from_secs(1));
+            std::thread::sleep(Duration::from_secs_f64(crate::app::PREFETCH));
             warm.push(first_frame(&s));
         }
         let ms = |v: &[Duration]| {
