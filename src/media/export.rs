@@ -62,6 +62,12 @@ pub fn output_format(project: &Project) -> (u32, u32, f64) {
     (even(w), even(h), fps)
 }
 
+/// The export's size and frame rate: the project's own, scaled by its
+/// export settings. (The preview always uses [`output_format`].)
+pub fn export_format(project: &Project) -> (u32, u32, f64) {
+    project.export.apply(output_format(project))
+}
+
 /// One clip's audio as `[a{i}]`: its filters (enhancement, speed), or
 /// silence for muted/silent clips, cut to exactly the clip's timeline length.
 fn clip_audio_chain(c: &crate::project::Clip, i: usize) -> String {
@@ -158,7 +164,7 @@ pub type TitleInput = (crate::titles::Title, crate::titles::Prepared);
 
 /// The whole export graph, with `titles` (from [`prepare_titles`]) on top.
 pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
-    let (w, h, fps) = output_format(project);
+    let (w, h, fps) = export_format(project);
     let n = project.clips.len();
     let layout = inputs(project, titles.len());
     let transitions = project.has_transitions();
@@ -281,7 +287,7 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
 /// Renders the export's titles to image files. A title that can't be
 /// written is left out rather than failing the export.
 pub fn prepare_titles(project: &Project) -> Vec<TitleInput> {
-    let (w, h, _) = output_format(project);
+    let (w, h, _) = export_format(project);
     export_titles(project)
         .into_iter()
         .filter_map(|t| Some((t.clone(), crate::titles::prepare(t, w, h).ok()?)))
@@ -290,7 +296,7 @@ pub fn prepare_titles(project: &Project) -> Vec<TitleInput> {
 
 /// The caption layer's input arguments (raw RGBA band frames on stdin).
 fn caption_input_args(project: &Project) -> Vec<String> {
-    let (w, h, fps) = output_format(project);
+    let (w, h, fps) = export_format(project);
     let (band_h, _) = band_geometry(&project.caption_style, w, h);
     [
         "-f".to_string(),
@@ -310,7 +316,7 @@ fn caption_input_args(project: &Project) -> Vec<String> {
 /// Streams the caption layer: one band image per output frame, re-rendered
 /// only when the visible caption or highlighted word changes.
 pub fn write_caption_frames(project: &Project, out: &mut impl Write) -> std::io::Result<()> {
-    let (w, h, fps) = output_format(project);
+    let (w, h, fps) = export_format(project);
     let (band_h, _) = band_geometry(&project.caption_style, w, h);
     let blank = vec![0u8; (w * band_h * 4) as usize];
     let frames = (project.duration() * fps).ceil() as u64 + 1;
@@ -331,6 +337,18 @@ pub fn write_caption_frames(project: &Project, out: &mut impl Write) -> std::io:
         out.write_all(&current)?;
     }
     out.flush()
+}
+
+/// What the caption writer thread needs: the clips, the caption style and
+/// everything the output size depends on (format, fill, export settings).
+fn caption_layer(project: &Project) -> Project {
+    let mut layer = Project::default();
+    layer.set_clips(project.clips.clone());
+    layer.caption_style = project.caption_style.clone();
+    layer.format = project.format;
+    layer.fill = project.fill;
+    layer.export = project.export;
+    layer
 }
 
 pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<String> {
@@ -379,8 +397,8 @@ pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<Strin
         build_filter_graph(project, &titles),
     ]);
     a.extend(["-map", "[outv]", "-map", "[outa]"].map(String::from));
-    let (w, h, fps) = output_format(project);
-    a.extend(enc.args(w, h, fps));
+    let (w, h, fps) = export_format(project);
+    a.extend(enc.args(w, h, fps, &project.export));
     // Tag the output as SDR BT.709 so players don't guess the colours.
     a.extend(
         [
@@ -438,9 +456,7 @@ impl ExportJob {
                 .stdin
                 .take()
                 .context(l("ffmpeg girdisi yok", "No input pipe to ffmpeg"))?;
-            let mut layer = Project::default();
-            layer.set_clips(project.clips.clone());
-            layer.caption_style = project.caption_style.clone();
+            let layer = caption_layer(project);
             // A write error just means ffmpeg stopped (finished, failed or cancelled).
             std::thread::spawn(move || {
                 let _ = write_caption_frames(&layer, &mut stdin);
@@ -1301,5 +1317,45 @@ mod tests {
         eprintln!("box pixel at 2.0 s: {on:?}, at 0.2 s: {off:?}");
         assert!(on[0] > 200 && on[1] < 60 && on[2] < 60, "{on:?}");
         assert!(off[0] < 160, "{off:?}");
+    }
+
+    /// The caption writer must produce frames of the size the export reads,
+    /// also in 9:16 and at a scaled export resolution.
+    #[test]
+    fn caption_layer_matches_the_export_size() {
+        use crate::media::export_settings::Resolution;
+        use crate::media::framing::OutputFormat;
+        let mut p = Project::default();
+        p.add("a.mp4".into(), info(1920, 1080, true));
+        p.clips[0].out_s = 1.0;
+        with_caption(&mut p);
+        p.format = OutputFormat::Vertical;
+        p.export.resolution = Resolution::P720;
+        let args = caption_input_args(&p);
+        let size = &args[args.iter().position(|a| a == "-video_size").unwrap() + 1];
+        let (w, h) = size.split_once('x').unwrap();
+        let (w, h): (usize, usize) = (w.parse().unwrap(), h.parse().unwrap());
+        assert_eq!(w, 720);
+        let mut buf = Vec::new();
+        write_caption_frames(&caption_layer(&p), &mut buf).unwrap();
+        let frames = (p.duration() * 30.0).ceil() as usize + 1;
+        assert_eq!(buf.len(), w * h * 4 * frames);
+    }
+
+    #[test]
+    fn export_settings_scale_the_whole_graph() {
+        use crate::media::export_settings::{FrameRate, Quality, Resolution};
+        let mut p = Project::default();
+        p.add("a.mp4".into(), info(1920, 1080, true));
+        p.export.resolution = Resolution::P720;
+        p.export.frame_rate = FrameRate::F24;
+        p.export.quality = Quality::High;
+        assert_eq!(export_format(&p), (1280, 720, 24.0));
+        // The preview keeps the project's own size.
+        assert_eq!(output_format(&p), (1920, 1080, 30.0));
+        let g = build_filter_graph(&p, &[]);
+        assert!(g.contains("scale=1280:720") && g.contains("fps=24"), "{g}");
+        let a = build_args(&p, Path::new("o.mp4"), VideoEncoder::VideoToolbox);
+        assert!(a.contains(&"4423k".to_string()), "{a:?}");
     }
 }

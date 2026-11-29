@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::i18n::l;
 use crate::media::chroma::{ChromaKey, KeyBackground};
+use crate::media::export_settings::ExportSettings;
 use crate::media::framing::{Fill, OutputFormat};
 use crate::media::grade::Grade;
 use crate::media::music::Music;
@@ -59,6 +60,8 @@ struct ProjectFile {
     music: Option<Music>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     titles: Vec<Title>,
+    #[serde(default)]
+    export: ExportSettings,
     /// In a recovery file: the project file this autosave belongs to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     autosave_of: Option<PathBuf>,
@@ -91,6 +94,7 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
         fill: project.fill,
         music: project.music.clone(),
         titles: project.titles.clone(),
+        export: project.export,
     };
     Ok(serde_json::to_string_pretty(&file)?)
 }
@@ -152,6 +156,7 @@ fn from_json(
     project.caption_style = file.caption_style;
     project.format = file.format;
     project.fill = file.fill;
+    project.export = file.export;
     let mut missing = Vec::new();
     for fc in file.clips {
         let name = fc.path.display().to_string();
@@ -314,6 +319,7 @@ mod tests {
             kind: transition::TransitionKind::Circle,
             duration: 1.2,
         };
+        p.export = crate::media::export_settings::Preset::WhatsApp.settings();
         let bg = dir.join("beach.png");
         std::fs::write(&bg, b"x").unwrap();
         p.clips[0].grade = Grade {
@@ -358,6 +364,10 @@ mod tests {
         assert_eq!(c.framing, (-0.5, 0.25));
         assert_eq!(c.transition.kind, transition::TransitionKind::Circle);
         assert_eq!(c.transition.duration, 1.2);
+        assert_eq!(
+            loaded.project.export,
+            crate::media::export_settings::Preset::WhatsApp.settings()
+        );
         assert_eq!(c.grade.preset, Preset::Cinematic);
         assert_eq!(
             (c.grade.amount, c.grade.warmth, c.grade.vignette),

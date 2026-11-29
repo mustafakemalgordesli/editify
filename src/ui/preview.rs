@@ -90,8 +90,7 @@ impl EditorApp {
                     .add_enabled(can_export, egui::Button::new(l("Dışa Aktar", "Export")))
                     .clicked()
                 {
-                    let ctx = ui.ctx().clone();
-                    self.start_export(&ctx);
+                    self.start_export();
                 }
                 ui.separator();
                 let before = (self.project.format, self.project.fill);

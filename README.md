@@ -33,7 +33,8 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Otomatik kaydetme ve çökme sonrası kurtarma (aşağıya bakın)
 - iPhone ve diğer telefonların HDR (HLG/PQ) videoları otomatik olarak SDR'ye dönüştürülür; renkler soluk çıkmaz
 - MP4 olarak dışa aktarma (H.264 + AAC). İlerleme çubuğu ve iptal düğmesi var.
-  Çıkış çözünürlüğü ve FPS ilk klipten alınır; diğer klipler siyah kenarlıklarla bu boyuta oturtulur.
+  **Dışa Aktar** önce ayarları açar: çözünürlük (Orijinal, 720p, 1080p, 4K), kalite (Küçük dosya, Dengeli, Yüksek), kare hızı (Orijinal, 24, 30, 60) ve hazır ayarlar (**WhatsApp**: 720p küçük dosya; **Instagram / TikTok**: 1080p yüksek; **YouTube**: 1080p yüksek, orijinal fps). Çıkacak boyut, süre ve en fazla dosya boyutu tahmini gösterilir. Ayarlar projeyle kaydedilir; önizlemeyi yavaşlatmaz.
+  "Orijinal" boyut seçilen formattan ya da ilk klipten gelir; diğer klipler bu boyuta oturtulur.
 
 ## Otomatik ses iyileştirme
 Inspector'daki **Otomatik iyileştir** kutusunu işaretleyince klibin sesi arka planda analiz edilir. Ayarlar ölçüme göre seçilir ve aynı zincir hem önizlemede hem dışa aktarmada uygulanır:

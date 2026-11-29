@@ -88,6 +88,8 @@ pub struct EditorApp {
     last_still: Instant,
 
     pub(crate) export: Option<ExportJob>,
+    /// The export settings window is open.
+    pub(crate) export_dialog: bool,
     pub(crate) message: Option<(String, bool)>,
     pub(crate) ffmpeg_ok: bool,
     pub(crate) drag_from: Option<usize>,
@@ -194,6 +196,7 @@ impl EditorApp {
             next_video: None,
             last_still: Instant::now(),
             export: None,
+            export_dialog: false,
             message,
             ffmpeg_ok,
             drag_from: None,
@@ -336,7 +339,7 @@ impl EditorApp {
         self.seek(t);
     }
 
-    pub(crate) fn start_export(&mut self, ctx: &egui::Context) {
+    pub(crate) fn start_export(&mut self) {
         if self.project.clips.is_empty() {
             self.error(l(
                 "Dışa aktarılacak klip yok",
@@ -351,6 +354,11 @@ impl EditorApp {
             ));
             return;
         }
+        self.export_dialog = true;
+    }
+
+    /// Asks where to save, then starts exporting with the project's settings.
+    fn run_export(&mut self, ctx: &egui::Context) {
         let Some(out) = rfd::FileDialog::new()
             .set_file_name("editify_export.mp4")
             .add_filter("MP4", &["mp4"])
@@ -841,6 +849,7 @@ impl EditorApp {
         }
         if ctx.egui_wants_keyboard_input()
             || self.export.is_some()
+            || self.export_dialog
             || self.confirm.is_some()
             || self.recovery_offer.is_some()
         {
@@ -930,6 +939,102 @@ impl EditorApp {
         }
     }
 
+    /// Resolution, quality, frame rate and presets, with the expected result.
+    fn export_settings_modal(&mut self, ctx: &egui::Context) {
+        use crate::media::export_settings::{FrameRate, Preset, Quality, Resolution, human_size};
+        if !self.export_dialog {
+            return;
+        }
+        let mut go = false;
+        let mut close = false;
+        let own = crate::media::export::output_format(&self.project);
+        let duration = self.project.duration();
+        let s = &mut self.project.export;
+        let resp = egui::Modal::new(egui::Id::unique("export_settings")).show(ctx, |ui| {
+            ui.set_width(400.0);
+            ui.heading(l("Dışa aktarma ayarları", "Export settings"));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                for p in Preset::ALL {
+                    if ui
+                        .selectable_label(s.preset() == Some(p), p.label())
+                        .on_hover_text(p.hint())
+                        .clicked()
+                    {
+                        *s = p.settings();
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            egui::Grid::new("export_settings_grid")
+                .num_columns(2)
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
+                    ui.label(l("Çözünürlük", "Resolution"));
+                    ui.horizontal(|ui| {
+                        for r in Resolution::ALL {
+                            ui.selectable_value(&mut s.resolution, r, r.label());
+                        }
+                    });
+                    ui.end_row();
+                    ui.label(l("Kalite", "Quality"));
+                    ui.horizontal(|ui| {
+                        for q in Quality::ALL {
+                            ui.selectable_value(&mut s.quality, q, q.label());
+                        }
+                    });
+                    ui.end_row();
+                    ui.label(l("Kare hızı", "Frame rate"));
+                    ui.horizontal(|ui| {
+                        for f in FrameRate::ALL {
+                            ui.selectable_value(&mut s.frame_rate, f, f.label());
+                        }
+                    });
+                    ui.end_row();
+                });
+            ui.add_space(10.0);
+            let (w, h, fps) = s.apply(own);
+            let size = human_size(s.estimated_bytes((w, h, fps), duration));
+            ui.label(
+                egui::RichText::new(t!(
+                    "{w}×{h} · {} fps · {} · en fazla ~{size}",
+                    "{w}×{h} · {} fps · {} · up to ~{size}",
+                    crate::util::num((fps * 100.0).round() / 100.0),
+                    crate::util::fmt_time(duration)
+                ))
+                .strong(),
+            );
+            if s.upscales(own) {
+                ui.label(
+                    egui::RichText::new(l(
+                        "Proje bu boyuttan küçük; görüntü büyütülür, daha net olmaz.",
+                        "The project is smaller than this; the picture is enlarged, not sharper.",
+                    ))
+                    .small()
+                    .color(ui.visuals().weak_text_color()),
+                );
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.button(l("Dışa aktar…", "Export…")).clicked() {
+                    go = true;
+                }
+                if ui.button(l("İptal", "Cancel")).clicked() {
+                    close = true;
+                }
+            });
+        });
+        if resp.should_close() {
+            close = true;
+        }
+        if go || close {
+            self.export_dialog = false;
+        }
+        if go {
+            self.run_export(ctx);
+        }
+    }
+
     fn export_modal(&mut self, ctx: &egui::Context) {
         let Some(job) = &self.export else { return };
         let status = job.status();
@@ -1014,6 +1119,7 @@ impl eframe::App for EditorApp {
         self.inspector(ui);
         self.timeline(ui);
         self.preview(ui);
+        self.export_settings_modal(&ctx);
         self.export_modal(&ctx);
         self.confirm_modal(&ctx);
         self.recovery_modal(&ctx);

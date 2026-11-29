@@ -195,6 +195,8 @@ pub struct Project {
     pub format: crate::media::framing::OutputFormat,
     pub fill: crate::media::framing::Fill,
     pub music: Option<crate::media::music::Music>,
+    /// Export resolution, quality and frame rate.
+    pub export: crate::media::export_settings::ExportSettings,
     /// Text overlays, in timeline time.
     pub titles: Vec<crate::titles::Title>,
     next_title_id: u64,

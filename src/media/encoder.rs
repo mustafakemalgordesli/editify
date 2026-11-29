@@ -5,6 +5,7 @@
 use std::process::Stdio;
 use std::sync::OnceLock;
 
+use super::export_settings::ExportSettings;
 use crate::util::command;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,12 +37,13 @@ impl VideoEncoder {
         }
     }
 
-    /// Encoder arguments for an output of `w`x`h` at `fps`.
-    pub fn args(self, w: u32, h: u32, fps: f64) -> Vec<String> {
+    /// Encoder arguments for an output of `w`x`h` at `fps` and the chosen quality.
+    pub fn args(self, w: u32, h: u32, fps: f64, settings: &ExportSettings) -> Vec<String> {
         let mut a = vec!["-c:v".to_string(), self.ffmpeg_name().to_string()];
-        let bitrate = format!("{}k", target_kbps(w, h, fps));
+        let bitrate = format!("{}k", settings.video_kbps(w, h, fps));
+        let crf = settings.quality.crf().to_string();
         match self {
-            Self::X264 => a.extend(["-preset", "medium", "-crf", "20"].map(String::from)),
+            Self::X264 => a.extend(["-preset", "medium", "-crf", &crf].map(String::from)),
             // allow_sw: fall back to the software encoder if the hardware one is busy.
             Self::VideoToolbox => a.extend(
                 ["-b:v", &bitrate, "-profile:v", "high", "-allow_sw", "1"].map(String::from),
@@ -54,13 +56,6 @@ impl VideoEncoder {
         a.extend(["-pix_fmt", "yuv420p"].map(String::from));
         a
     }
-}
-
-/// Bitrate that keeps H.264 visually clean: ~0.12 bits per pixel per frame,
-/// e.g. about 7.5 Mbit/s for 1080p30.
-pub fn target_kbps(w: u32, h: u32, fps: f64) -> u32 {
-    let bps = w as f64 * h as f64 * fps.clamp(1.0, 120.0) * 0.12;
-    ((bps / 1000.0) as u32).clamp(1_500, 40_000)
 }
 
 fn listed_encoders() -> String {
@@ -86,7 +81,7 @@ fn works(enc: VideoEncoder) -> bool {
             "-i",
         ])
         .arg("color=c=black:s=320x240:d=0.2")
-        .args(enc.args(320, 240, 25.0))
+        .args(enc.args(320, 240, 25.0, &ExportSettings::default()))
         .args(["-f", "null", "-"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -126,18 +121,19 @@ mod tests {
     }
 
     #[test]
-    fn bitrate_scales_with_resolution() {
-        assert_eq!(target_kbps(1920, 1080, 30.0), 7464);
-        assert_eq!(target_kbps(320, 240, 25.0), 1_500);
-        assert_eq!(target_kbps(7680, 4320, 120.0), 40_000);
-    }
-
-    #[test]
     fn x264_uses_crf_others_bitrate() {
-        let x = VideoEncoder::X264.args(1280, 720, 30.0);
+        use crate::media::export_settings::Quality;
+        let s = ExportSettings::default();
+        let x = VideoEncoder::X264.args(1280, 720, 30.0, &s);
         assert!(x.contains(&"-crf".to_string()) && !x.contains(&"-b:v".to_string()));
-        let vt = VideoEncoder::VideoToolbox.args(1280, 720, 30.0);
+        let vt = VideoEncoder::VideoToolbox.args(1280, 720, 30.0, &s);
         assert_eq!(&vt[..2], ["-c:v", "h264_videotoolbox"]);
-        assert!(vt.contains(&"-b:v".to_string()));
+        assert!(vt.contains(&"3317k".to_string()), "{vt:?}");
+        let small = ExportSettings {
+            quality: Quality::Small,
+            ..s
+        };
+        let vt = VideoEncoder::VideoToolbox.args(1280, 720, 30.0, &small);
+        assert!(vt.contains(&"1658k".to_string()), "{vt:?}");
     }
 }

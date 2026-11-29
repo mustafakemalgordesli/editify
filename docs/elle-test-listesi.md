@@ -57,6 +57,7 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Proje → Dil / Language → English: tüm menüler, düğmeler, ipuçları ve mesajlar anında İngilizce olur; uygulamayı kapatıp açınca da İngilizce kalır.
 
 ## 6. Dışa aktarma
+- [ ] "Dışa Aktar" ayar penceresini açar; "WhatsApp" seçince boyut tahmini küçülür; çıkan dosya 720p.
 - [ ] "Dışa Aktar" → ilerleme çubuğu → "Tamamlandı" → "Klasörde göster / Finder'da göster" dosyayı açar.
 - [ ] Çıkan MP4 telefonda ve bilgisayarda oynar; altyazı, müzik ve renkler önizlemedeki gibi.
 

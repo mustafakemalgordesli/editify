@@ -5,6 +5,7 @@ pub mod decoder;
 pub mod encoder;
 pub mod enhance;
 pub mod export;
+pub mod export_settings;
 pub mod framing;
 pub mod grade;
 pub mod music;
