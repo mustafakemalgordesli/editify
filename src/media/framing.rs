@@ -102,6 +102,32 @@ pub fn video_chain(
     fps: f64,
     offset: f64,
 ) -> String {
+    let mut chain = shape_chain(clip, w, h, format, fill, tag, fps, offset);
+    // The colour look goes first (a keyed clip gets it after keying, inside
+    // `shape_chain`); the vignette darkens the finished frame's corners.
+    if clip.key.is_none()
+        && let Some(grade) = clip.grade.yuv_filter()
+    {
+        chain = format!("{grade},{chain}");
+    }
+    if let Some(v) = clip.grade.vignette_filter() {
+        chain.push(',');
+        chain.push_str(&v);
+    }
+    chain
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shape_chain(
+    clip: &Clip,
+    w: u32,
+    h: u32,
+    format: OutputFormat,
+    fill: Fill,
+    tag: &str,
+    fps: f64,
+    offset: f64,
+) -> String {
     if let Some(key) = &clip.key {
         // Keyed clip: fit it (transparent where letterboxed) over the new background.
         let fit = if is_cropped(format, fill) {
@@ -112,9 +138,14 @@ pub fn video_chain(
                  pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black@0"
             )
         };
+        let mut keyed = key.key_filters();
+        // The look applies to the person, not to the new background.
+        if let Some(lut) = clip.grade.lut_filter() {
+            keyed.push(',');
+            keyed.push_str(&lut);
+        }
         return format!(
-            "{},{fit}[{tag}kf];{};[{tag}kb][{tag}kf]overlay=format=auto:shortest=1",
-            key.key_filters(),
+            "{keyed},{fit}[{tag}kf];{};[{tag}kb][{tag}kf]overlay=format=auto:shortest=1",
             key.background_source(w, h, fps, offset, &format!("{tag}kb"))
         );
     }

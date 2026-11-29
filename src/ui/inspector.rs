@@ -126,7 +126,7 @@ impl EditorApp {
                     );
                     return;
                 };
-                self.clip_inspector(ui, idx);
+                egui::ScrollArea::vertical().show(ui, |ui| self.clip_inspector(ui, idx));
             });
     }
 
@@ -313,6 +313,67 @@ impl EditorApp {
                         );
                     });
                 }
+            }
+        }
+        ui.separator();
+
+        // ---- colour look and adjustments ----
+        ui.label(RichText::new(l("Renk", "Colour")).strong());
+        {
+            use crate::media::grade::{Grade, Preset};
+            let c = &mut self.project.clips[idx];
+            let before = c.grade;
+            let g = &mut c.grade;
+            ui.horizontal_wrapped(|ui| {
+                for p in Preset::ALL {
+                    ui.selectable_value(&mut g.preset, p, p.label());
+                }
+            });
+            // Sliders show -100..100 (vignette and amount 0..100).
+            let slider = |ui: &mut egui::Ui, label: &str, v: &mut f32, min: f32| {
+                ui.label(label);
+                let mut pct = *v * 100.0;
+                if ui
+                    .add(egui::Slider::new(&mut pct, min..=100.0).max_decimals(0))
+                    .changed()
+                {
+                    *v = pct / 100.0;
+                }
+                ui.end_row();
+            };
+            egui::Grid::new("grade")
+                .num_columns(2)
+                .spacing([8.0, 4.0])
+                .show(ui, |ui| {
+                    if g.preset != Preset::None {
+                        slider(ui, l("Yoğunluk", "Amount"), &mut g.amount, 0.0);
+                    }
+                    slider(ui, l("Parlaklık", "Brightness"), &mut g.brightness, -100.0);
+                    slider(ui, l("Kontrast", "Contrast"), &mut g.contrast, -100.0);
+                    slider(ui, l("Doygunluk", "Saturation"), &mut g.saturation, -100.0);
+                    slider(ui, l("Sıcaklık", "Warmth"), &mut g.warmth, -100.0);
+                    slider(ui, l("Vinyet", "Vignette"), &mut g.vignette, 0.0);
+                });
+            let grade = *g;
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(
+                        !grade.is_neutral(),
+                        egui::Button::new(l("Sıfırla", "Reset")).small(),
+                    )
+                    .clicked()
+                {
+                    c.grade = Grade::default();
+                }
+                if ui
+                    .small_button(l("Tüm kliplere uygula", "Apply to all clips"))
+                    .clicked()
+                {
+                    action = Some("grade_all");
+                }
+            });
+            if c.grade != before {
+                changed = true;
             }
         }
         ui.separator();
@@ -680,6 +741,14 @@ impl EditorApp {
             Some("key_on") | Some("key_detect") => self.detect_key(idx, action == Some("key_on")),
             Some("key_image") | Some("key_video") => {
                 self.pick_key_background(idx, action == Some("key_video"))
+            }
+            Some("grade_all") => {
+                let g = self.project.clips[idx].grade;
+                for c in &mut self.project.clips {
+                    c.grade = g;
+                }
+                self.project.touch();
+                self.seek(self.playhead);
             }
             Some("autocut_all") => {
                 let ids: Vec<u64> = self.project.clips.iter().map(|c| c.id).collect();

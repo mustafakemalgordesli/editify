@@ -25,6 +25,7 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Çıktı formatı: Orijinal, 9:16 (Reels/Shorts/TikTok), 1:1, 16:9; kırpma ya da bulanık arka plan (aşağıya bakın)
 - Otomatik kesme: uzun sessizlikleri ve "ııı, eee, um" gibi dolgu seslerini tek tıkla keser (aşağıya bakın)
 - Yazı ekleme: videonun istediğin yerine başlık ya da açıklama, renk, kutu ve animasyonla (aşağıya bakın)
+- Renk filtreleri ve ayarları: hazır görünümler, parlaklık, kontrast, doygunluk, sıcaklık, vinyet (aşağıya bakın)
 - Yeşil / mavi perde kaldırma: arkaplanı renk, resim ya da videoyla değiştirir (aşağıya bakın)
 - Klipler arası geçişler: çapraz geçiş, siyahtan/beyazdan geçiş, silme, kaydırma, daire (aşağıya bakın)
 - Geri al / yinele (100 adım). Bir sürükleme ya da kaydırıcı hareketi tek adım sayılır.
@@ -81,6 +82,14 @@ Altyazılar klibe bağlıdır: klibi kırpar, hızlandırır ya da yerini deği�
 - Seçili yazı, Yazı sekmesi açıkken Delete ile silinir. Yazılar geri al/yinele ve proje dosyasına dahildir.
 
 Yazılar timeline'a bağlıdır (kliplere değil): klipleri değiştirsen de yazı aynı saniyede kalır.
+
+## Renk
+Klip sekmesi → **Renk**:
+- **Hazır görünümler:** Sıcak, Soğuk, Canlı, Siyah beyaz, Nostaljik, Sinematik. **Yoğunluk** ile ne kadar uygulanacağını ayarla.
+- **Ayarlar:** Parlaklık, Kontrast, Doygunluk, Sıcaklık (-100…100) ve Vinyet (köşeleri karartma).
+- **Sıfırla** ve **Tüm kliplere uygula**.
+
+Görünüm ve ayarlar tek bir renk tablosunda (3D LUT) birleştirilip tek filtreyle uygulanır; önizleme ve dışa aktarma aynı tabloyu kullanır. Yeşil perdeli klipte renk ayarı kişiye uygulanır, yeni arka plana değil.
 
 ## Yeşil / mavi perde (arka plan kaldırma)
 Yeşil ya da mavi perde önünde çekilmiş bir klibi seç → Klip sekmesi → **Arka planı kaldır** → **Yeşil / mavi perdeyi kaldır**. Perde rengi o anki kareden otomatik ölçülür (gerçek perdeler hiçbir zaman tam yeşil değildir; ölçülen renk çok daha temiz sonuç verir).
@@ -196,6 +205,7 @@ src/
   media/framing.rs çıktı formatı, kırpma / bulanık arka plan filtreleri
   media/music.rs   arka plan müziği: seviye, fade, konuşmada kısma (ducking)
   media/waveform.rs timeline dalga formları için ses tepe değerleri
+  media/grade.rs   renk görünümleri ve ayarları (3D LUT), vinyet
   media/chroma.rs  yeşil/mavi perde: anahtar filtreleri, yeni arka plan, perde rengi ölçümü
   media/transition.rs klipler arası geçişler (xfade ile aynı karıştırma formülleri)
   titles.rs        yazılar: model, çizim, animasyon, dışa aktarma filtresi

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::l;
 use crate::media::chroma::{ChromaKey, KeyBackground};
 use crate::media::framing::{Fill, OutputFormat};
+use crate::media::grade::Grade;
 use crate::media::music::Music;
 use crate::media::probe::{MediaInfo, probe};
 use crate::media::transition::{self, Transition};
@@ -40,6 +41,8 @@ struct FileClip {
     transition: Transition,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key: Option<ChromaKey>,
+    #[serde(default, skip_serializing_if = "Grade::is_neutral")]
+    grade: Grade,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -80,6 +83,7 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
                 framing: c.framing,
                 transition: c.transition,
                 key: c.key.clone(),
+                grade: c.grade,
             })
             .collect(),
         caption_style: project.caption_style.clone(),
@@ -192,6 +196,30 @@ fn from_json(
             c.framing = (fc.framing.0.clamp(-1.0, 1.0), fc.framing.1.clamp(-1.0, 1.0));
             c.transition = fc.transition;
             c.key = key;
+            let mut g = fc.grade;
+            for v in [
+                &mut g.brightness,
+                &mut g.contrast,
+                &mut g.saturation,
+                &mut g.warmth,
+            ] {
+                *v = if v.is_finite() {
+                    v.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                };
+            }
+            g.amount = if g.amount.is_finite() {
+                g.amount.clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            g.vignette = if g.vignette.is_finite() {
+                g.vignette.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            c.grade = g;
             c.transition.duration = c
                 .transition
                 .duration
@@ -237,6 +265,7 @@ pub fn open(path: &Path) -> Result<Loaded> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::media::grade::Preset;
 
     fn info(d: f64) -> MediaInfo {
         MediaInfo {
@@ -287,6 +316,13 @@ mod tests {
         };
         let bg = dir.join("beach.png");
         std::fs::write(&bg, b"x").unwrap();
+        p.clips[0].grade = Grade {
+            preset: Preset::Cinematic,
+            amount: 0.7,
+            warmth: -0.4,
+            vignette: 0.5,
+            ..Grade::default()
+        };
         p.clips[0].key = Some(ChromaKey {
             strength: 0.3,
             background: KeyBackground::Image(bg.clone()),
@@ -322,6 +358,11 @@ mod tests {
         assert_eq!(c.framing, (-0.5, 0.25));
         assert_eq!(c.transition.kind, transition::TransitionKind::Circle);
         assert_eq!(c.transition.duration, 1.2);
+        assert_eq!(c.grade.preset, Preset::Cinematic);
+        assert_eq!(
+            (c.grade.amount, c.grade.warmth, c.grade.vignette),
+            (0.7, -0.4, 0.5)
+        );
         let k = c.key.as_ref().unwrap();
         assert_eq!(k.strength, 0.3);
         assert_eq!(k.background, KeyBackground::Image(bg));

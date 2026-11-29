@@ -42,6 +42,11 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Geçiş türünü "Daire" ya da "Kaydırma" yap; duraklatıp playhead'i geçişin içinde gezdir: önizleme karışık kareyi gösterir.
 - [ ] Dışa aktarılan videoda yazılar ve geçişler önizlemedeki gibi; toplam süre değişmemiş.
 
+## 5b1. Renk
+- [ ] Klip sekmesi → Renk → "Sinematik": önizleme hemen değişir; Yoğunluk kaydırıcısı etkiyi azaltır.
+- [ ] Parlaklık / Kontrast / Doygunluk / Sıcaklık / Vinyet kaydırıcıları önizlemede akıcı çalışır.
+- [ ] Dışa aktarılan videonun renkleri önizlemeyle aynı.
+
 ## 5b2. Yeşil / mavi perde
 - [ ] Yeşil perdeli bir video ekle → "Yeşil / mavi perdeyi kaldır": perde kaybolur, koyu arka plan gelir.
 - [ ] Güç / Kenar kaydırıcıları ve "renk yansımasını temizle" sonucu önizlemede anında değiştirir.

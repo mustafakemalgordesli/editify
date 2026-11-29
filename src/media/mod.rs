@@ -6,6 +6,7 @@ pub mod encoder;
 pub mod enhance;
 pub mod export;
 pub mod framing;
+pub mod grade;
 pub mod music;
 pub mod probe;
 pub mod transition;

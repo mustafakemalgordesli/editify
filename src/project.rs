@@ -106,6 +106,8 @@ pub struct Clip {
     pub transition: Transition,
     /// Green/blue screen removal, with the new background.
     pub key: Option<crate::media::chroma::ChromaKey>,
+    /// Colour look, adjustments and vignette.
+    pub grade: crate::media::grade::Grade,
 }
 
 impl Clip {
@@ -220,6 +222,7 @@ impl Project {
             framing: (0.0, 0.0),
             transition: Transition::default(),
             key: None,
+            grade: Default::default(),
         });
         self.touch();
     }
