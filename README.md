@@ -71,6 +71,8 @@ Sağ paneldeki **Altyazı** sekmesi:
 4. **Stil:** kelime vurgusu (konuşulan kelime renkli ve büyük) ya da düz satır; vurgu, yazı ve kenarlık renkleri; boyut; konum (alt/orta/üst); BÜYÜK HARF (Türkçe i/İ kurallarıyla).
 5. Altyazılar dışa aktarılan videoya yakılır; önizlemede gördüğünle birebir aynıdır. **SRT kaydet** ile ayrı bir `.srt` dosyası da alabilirsin.
 
+Model indirmesi yarıda kesilirse (bağlantı koparsa ya da iptal edilirse) bir sonraki denemede kaldığı yerden devam eder; kopan bağlantı birkaç kez otomatik olarak yeniden denenir.
+
 Komut satırından `.srt` üretmek için: `editify subtitles video.mp4 -l tr -o video.srt` (`-l tr|en|auto`).
 
 Altyazılar klibe bağlıdır: klibi kırpar, hızlandırır ya da yerini değiştirirsen senkron kalır.
@@ -205,6 +207,9 @@ Nasıl çalışır: kesim noktaları sesin kendisinden (enerji seviyesinden) bul
 - Daha önce kaydedilmiş projeler kendi dosyalarına kaydedilir. Bunu **Proje → Otomatik kaydet** ile kapatabilirsin; ayar hatırlanır.
 - Henüz kaydedilmemiş projeler (ya da otomatik kaydetme kapalıysa her proje) uygulama veri klasöründeki bir kurtarma dosyasına yazılır. Editify çökerse, elektrik giderse ya da Dock'tan kapatılırsa, bir sonraki açılışta **"Kaydedilmemiş çalışma bulundu → Geri yükle / Sil"** sorulur. Geri yüklenen çalışma kaydedilene kadar "kaydedilmemiş" sayılır.
 - Kaydedip ya da "Kaydetme" deyip çıktığında kurtarma dosyası silinir.
+
+## Taşınan dosyalar
+Bir proje açıldığında bazı dosyaları bulunamazsa (taşınmış ya da silinmiş) **Bulunamayan dosyalar** penceresi açılır: her dosya için **Bul…** ile yerini gösterin ya da **Klasörde ara…** ile bir klasörde (alt klasörler dahil) aynı adlı dosyaları otomatik bulun, sonra **Uygula**. Proje bulunan dosyalarla yeniden açılır; yeni yolları dosyaya yazmak için projeyi kaydedin. Proje dosyasının yanındaki aynı adlı dosyalar zaten otomatik bulunur.
 
 ## Proje dosyası
 `.editify` dosyası yalnızca düzenleme kararlarını tutan küçük bir JSON'dur: medya yolları, giriş/çıkış, hız, sessiz, döndürme, ses iyileştirme. Medya bilgisi açılışta yeniden okunur, ses analizi de otomatik olarak yeniden yapılır. Bir video kaydedilen yolda bulunamazsa proje dosyasının yanındaki aynı adlı dosya denenir; o da yoksa açılışta hangi kliplerin eksik olduğu gösterilir.

@@ -92,6 +92,10 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] "Dışa Aktar" → ilerleme çubuğu → "Tamamlandı" → "Klasörde göster / Finder'da göster" dosyayı açar.
 - [ ] Çıkan MP4 telefonda ve bilgisayarda oynar; altyazı, müzik ve renkler önizlemedeki gibi.
 
+## 6b. Sağlamlık
+- [ ] Altyazı modeli inerken interneti kes, sonra tekrar "Bu klibe oluştur": indirme baştan değil kaldığı yerden sürer.
+- [ ] Bir projenin kullandığı videoyu başka klasöre taşı, projeyi aç: "Bulunamayan dosyalar" penceresi çıkar; "Klasörde ara…" ile bulup "Uygula": klip geri gelir.
+
 ## 7. Kaydetme ve kurtarma
 - [ ] Ctrl/⌘+S ile kaydet, kapat, tekrar aç: her şey yerinde.
 - [ ] Değişiklik yapıp pencereyi kapat → "Kaydedilmemiş değişiklikler" sorusu çıkar. Ctrl/⌘+Q ile de çıkar.

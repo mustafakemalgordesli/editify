@@ -11,6 +11,15 @@ use crate::i18n::l;
 use crate::project::{EnhanceState, Project};
 use crate::project_file::{self, EXTENSION};
 
+/// The "files not found" dialog after opening a project.
+pub struct Relink {
+    pub project: PathBuf,
+    /// Media paths as stored in the project file.
+    pub missing: Vec<PathBuf>,
+    /// Stored path → where the user found it.
+    pub found: std::collections::HashMap<PathBuf, PathBuf>,
+}
+
 /// Something that would replace or close the current project.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PendingAction {
@@ -28,10 +37,23 @@ impl EditorApp {
 
     /// Records finished edits as undo steps. Called once per frame; waits while
     /// a mouse button is held so a whole drag becomes a single step.
+    /// Records an undo step if the edits changed. Copying the project to
+    /// compare is skipped on frames where nothing could have changed: no
+    /// input and no edit revision (e.g. while just playing).
     pub(crate) fn commit_history(&mut self, ctx: &egui::Context) {
-        if !ctx.input(|i| i.pointer.any_down()) {
-            self.history.commit(&self.project.snapshot());
+        let (down, active) = ctx.input(|i| (i.pointer.any_down(), !i.events.is_empty()));
+        if down || (!active && self.project.revision == self.checked_rev) {
+            return;
         }
+        let snap = self.project.snapshot();
+        self.history.commit(&snap);
+        self.dirty = !same_edits(&self.saved, &snap);
+        self.checked_rev = self.project.revision;
+    }
+
+    /// Recomputes the unsaved-changes flag after `saved` changed.
+    pub(crate) fn refresh_dirty(&mut self) {
+        self.dirty = self.is_dirty();
     }
 
     pub(crate) fn undo(&mut self) {
@@ -138,12 +160,13 @@ impl EditorApp {
                     if loaded.missing.is_empty() {
                         self.info(t!("Proje açıldı ({n} klip)", "Project opened ({n} clips)"));
                     } else {
-                        self.error(t!(
-                            "{} klip bulunamadı: {}",
-                            "{} clip(s) not found: {}",
-                            loaded.missing.len(),
-                            loaded.missing.join(", ")
-                        ));
+                        // Offer to find the files that moved.
+                        let project = self.project_path.clone().expect("just opened");
+                        self.relink = Some(Relink {
+                            project,
+                            missing: loaded.missing,
+                            found: Default::default(),
+                        });
                     }
                 }
                 Err(e) => self.error(t!(
@@ -177,6 +200,7 @@ impl EditorApp {
         self.history.reset(&self.project.snapshot());
         self.saved = self.project.snapshot();
         self.project_path = path;
+        self.dirty = false;
     }
 
     /// Saves to the current file, or asks for one. Returns true on success.
@@ -211,6 +235,7 @@ impl EditorApp {
         match project_file::save(&self.project, &path) {
             Ok(()) => {
                 self.saved = self.project.snapshot();
+                self.dirty = false;
                 self.info(t!("Kaydedildi: {}", "Saved: {}", path.display()));
                 self.settings.remember(&path);
                 self.project_path = Some(path);
@@ -219,6 +244,137 @@ impl EditorApp {
             Err(e) => {
                 self.error(t!("Kaydedilemedi: {e:#}", "Couldn't save: {e:#}"));
                 false
+            }
+        }
+    }
+
+    // ---------- missing media ----------
+
+    /// The "files not found" dialog: locate each file, or search a folder.
+    pub(crate) fn relink_modal(&mut self, ctx: &egui::Context) {
+        let Some(r) = &mut self.relink else {
+            return;
+        };
+        let mut apply = false;
+        let mut skip = false;
+        let mut pick: Option<PathBuf> = None;
+        let mut search = false;
+        egui::Modal::new(egui::Id::unique("relink")).show(ctx, |ui| {
+            ui.set_width(480.0);
+            ui.heading(l("Bulunamayan dosyalar", "Files not found"));
+            ui.label(
+                egui::RichText::new(l(
+                    "Bu projenin kullandığı bazı dosyalar taşınmış ya da silinmiş. Yerlerini gösterin; proje onlarla yeniden açılır.",
+                    "Some files this project uses were moved or deleted. Show where they are and the project reopens with them.",
+                ))
+                .small(),
+            );
+            ui.add_space(6.0);
+            egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                for m in &r.missing {
+                    ui.horizontal(|ui| {
+                        let name = m
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        match r.found.get(m) {
+                            Some(f) => {
+                                ui.label(egui::RichText::new(format!("✓ {name}")).strong())
+                                    .on_hover_text(f.display().to_string());
+                            }
+                            None => {
+                                ui.label(egui::RichText::new(format!("✕ {name}")).color(crate::ui::ACCENT))
+                                    .on_hover_text(m.display().to_string());
+                            }
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button(l("Bul…", "Locate…")).clicked() {
+                                pick = Some(m.clone());
+                            }
+                        });
+                    });
+                }
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .button(l("Klasörde ara…", "Search a folder…"))
+                    .on_hover_text(l(
+                        "Seçtiğiniz klasörde (ve alt klasörlerinde) aynı adlı dosyaları bulur",
+                        "Finds files with the same names in the folder you choose (and below)",
+                    ))
+                    .clicked()
+                {
+                    search = true;
+                }
+                if ui
+                    .add_enabled(!r.found.is_empty(), egui::Button::new(l("Uygula", "Apply")))
+                    .clicked()
+                {
+                    apply = true;
+                }
+                if ui.button(l("Atla", "Skip")).clicked() {
+                    skip = true;
+                }
+            });
+        });
+        if let Some(m) = pick {
+            let ext: Vec<String> = m
+                .extension()
+                .map(|e| vec![e.to_string_lossy().into_owned()])
+                .unwrap_or_default();
+            let mut dialog = rfd::FileDialog::new();
+            if !ext.is_empty() {
+                dialog = dialog.add_filter(l("Aynı tür", "Same type"), &ext);
+            }
+            if let Some(f) = dialog
+                .add_filter(l("Tüm dosyalar", "All files"), &["*"])
+                .pick_file()
+                && let Some(r) = &mut self.relink
+            {
+                r.found.insert(m, f);
+            }
+        }
+        if search
+            && let Some(dir) = rfd::FileDialog::new().pick_folder()
+            && let Some(r) = &mut self.relink
+        {
+            let still: Vec<PathBuf> = r
+                .missing
+                .iter()
+                .filter(|m| !r.found.contains_key(*m))
+                .cloned()
+                .collect();
+            let hits = project_file::search_folder(&still, &dir);
+            let n = hits.len();
+            r.found.extend(hits);
+            self.info(t!("{n} dosya bulundu", "{n} file(s) found"));
+        }
+        if skip {
+            let n = self.relink.take().map_or(0, |r| r.missing.len());
+            self.error(t!("{n} dosya olmadan açıldı", "Opened without {n} file(s)"));
+        }
+        if apply && let Some(r) = self.relink.take() {
+            match project_file::open_with(&r.project, &r.found) {
+                Ok(loaded) => {
+                    self.load_project(loaded.project, Some(r.project.clone()));
+                    // The file on disk still has the old paths until saved.
+                    self.saved = Default::default();
+                    self.refresh_dirty();
+                    if loaded.missing.is_empty() {
+                        self.info(l(
+                            "Tüm dosyalar bağlandı; projeyi kaydetmeyi unutmayın",
+                            "All files relinked; don't forget to save the project",
+                        ));
+                    } else {
+                        self.relink = Some(Relink {
+                            project: r.project,
+                            missing: loaded.missing,
+                            found: r.found,
+                        });
+                    }
+                }
+                Err(e) => self.error(format!("{e:#}")),
             }
         }
     }
@@ -233,10 +389,7 @@ impl EditorApp {
             .and_then(|p| p.file_stem())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| l("Adsız", "Untitled").into());
-        let title = format!(
-            "{name}{} — Editify",
-            if self.is_dirty() { " •" } else { "" }
-        );
+        let title = format!("{name}{} — Editify", if self.dirty { " •" } else { "" });
         if title != self.window_title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.window_title = title;
@@ -260,7 +413,7 @@ impl EditorApp {
         if self.recovery_offer.is_some() {
             return; // never overwrite a recovery the user hasn't answered yet
         }
-        if !self.is_dirty() {
+        if !self.dirty {
             return;
         }
         if self.autosave_at.elapsed() < crate::autosave::INTERVAL
@@ -281,6 +434,7 @@ impl EditorApp {
                 let path = path.clone();
                 crate::project_file::save(&self.project, &path).map(|_| {
                     self.saved = self.project.snapshot();
+                    self.dirty = false;
                     crate::autosave::clear_recovery();
                 })
             }
@@ -343,6 +497,7 @@ impl EditorApp {
                     self.load_project(loaded.project, loaded.autosave_of);
                     // Restored work is unsaved until the user saves it.
                     self.saved = Default::default();
+                    self.refresh_dirty();
                     self.recovery_offer = None;
                     if missing.is_empty() {
                         self.info(t!(
@@ -354,7 +509,7 @@ impl EditorApp {
                             "Geri yüklendi; {} dosya bulunamadı: {}",
                             "Restored; {} file(s) not found: {}",
                             missing.len(),
-                            missing.join(", ")
+                            crate::util::path_list(&missing)
                         ));
                     }
                 }

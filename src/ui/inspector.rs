@@ -47,20 +47,13 @@ impl EditorApp {
         else {
             return;
         };
-        let bg = if video {
-            match crate::media::probe::probe(&path) {
-                Ok(info) => KeyBackground::Video {
-                    path,
-                    duration: info.duration,
-                },
-                Err(e) => {
-                    self.error(e.to_string());
-                    return;
-                }
-            }
-        } else {
-            KeyBackground::Image(path)
-        };
+        if video {
+            // Read in the background; applied when ready.
+            let id = self.project.clips[idx].id;
+            self.set_key_video(id, path);
+            return;
+        }
+        let bg = KeyBackground::Image(path);
         if let Some(k) = &mut self.project.clips[idx].key {
             k.background = bg;
             self.project.touch();

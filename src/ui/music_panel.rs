@@ -2,7 +2,7 @@ use eframe::egui::{self, RichText};
 
 use crate::app::EditorApp;
 use crate::i18n::l;
-use crate::media::music::{AUDIO_EXTS, Music, probe_audio};
+use crate::media::music::{AUDIO_EXTS, Music};
 use crate::util::fmt_time;
 
 impl EditorApp {
@@ -12,22 +12,6 @@ impl EditorApp {
             .pick_file()
         {
             self.set_music(path);
-        }
-    }
-
-    /// Uses `path` as the background music, keeping the current settings.
-    pub(crate) fn set_music(&mut self, path: std::path::PathBuf) {
-        match probe_audio(&path) {
-            Ok(duration) => {
-                let mut m = self.project.music.take().unwrap_or_default();
-                m.path = path;
-                m.duration = duration;
-                m.offset = 0.0;
-                self.info(t!("Müzik eklendi: {}", "Music added: {}", m.name()));
-                self.project.music = Some(m);
-                self.project.touch();
-            }
-            Err(e) => self.error(t!("Müzik eklenemedi: {e}", "Couldn't add the music: {e}")),
         }
     }
 

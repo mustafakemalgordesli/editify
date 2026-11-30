@@ -173,7 +173,8 @@ pub fn save_with(project: &Project, path: &Path, autosave_of: Option<&Path>) -> 
 /// A project loaded from disk, plus clips that could not be restored.
 pub struct Loaded {
     pub project: Project,
-    pub missing: Vec<String>,
+    /// Media that couldn't be found, as stored in the file.
+    pub missing: Vec<PathBuf>,
     /// Set when this was a recovery file: the project file it was autosaved from.
     pub autosave_of: Option<PathBuf>,
 }
@@ -191,6 +192,7 @@ fn resolve(stored: &Path, project_dir: &Path) -> Option<PathBuf> {
 fn from_json(
     json: &str,
     project_dir: &Path,
+    remap: &std::collections::HashMap<PathBuf, PathBuf>,
     probe: impl Fn(&Path) -> Result<MediaInfo>,
     probe_music: impl Fn(&Path) -> Result<f64>,
 ) -> Result<Loaded> {
@@ -209,10 +211,18 @@ fn from_json(
     project.format = file.format;
     project.fill = file.fill;
     project.export = file.export;
-    let mut missing = Vec::new();
+    // Files the user located by hand come first, then the usual lookup.
+    let find = |p: &Path| {
+        remap
+            .get(p)
+            .filter(|r| r.is_file())
+            .cloned()
+            .or_else(|| resolve(p, project_dir))
+    };
+    let mut missing: Vec<PathBuf> = Vec::new();
     for fc in file.clips {
-        let name = fc.path.display().to_string();
-        let Some(path) = resolve(&fc.path, project_dir) else {
+        let name = fc.path.clone();
+        let Some(path) = find(&fc.path) else {
             missing.push(name);
             continue;
         };
@@ -229,10 +239,10 @@ fn from_json(
         if let Some(k) = &mut key
             && let Some(p) = k.background.path_mut()
         {
-            match resolve(p, project_dir) {
+            match find(p) {
                 Some(found) => *p = found,
                 None => {
-                    missing.push(p.display().to_string());
+                    missing.push(p.clone());
                     k.background = KeyBackground::Color([20, 20, 24, 255]);
                 }
             }
@@ -300,13 +310,12 @@ fn from_json(
     project.media = file
         .media
         .into_iter()
-        .map(|p| resolve(&p, project_dir).unwrap_or(p))
+        .map(|p| find(&p).unwrap_or(p))
         .collect();
     // PiPs: the media is found like clips; missing ones are reported and dropped.
     for fp in file.pips {
-        let name = fp.clip.path.display().to_string();
-        let Some((path, info)) =
-            resolve(&fp.clip.path, project_dir).and_then(|p| probe(&p).ok().map(|i| (p, i)))
+        let name = fp.clip.path.clone();
+        let Some((path, info)) = find(&fp.clip.path).and_then(|p| probe(&p).ok().map(|i| (p, i)))
         else {
             missing.push(name);
             continue;
@@ -350,7 +359,7 @@ fn from_json(
     }
     // Takes are found like clips; a missing recording is reported and dropped.
     for mut v in file.voiceovers {
-        match resolve(&v.path, project_dir) {
+        match find(&v.path) {
             Some(p) if v.start.is_finite() && v.duration.is_finite() && v.duration > 0.0 => {
                 v.path = p;
                 v.start = v.start.max(0.0);
@@ -361,7 +370,7 @@ fn from_json(
                 };
                 project.add_voiceover(v);
             }
-            _ => missing.push(v.path.display().to_string()),
+            _ => missing.push(v.path.clone()),
         }
     }
     project.voiceover_duck = if file.voiceover_duck.is_finite() {
@@ -385,23 +394,23 @@ fn from_json(
         t.pos = (t.pos.0.clamp(0.0, 1.0), t.pos.1.clamp(0.0, 1.0));
         // An image overlay's file is looked up like the clips.
         if let Some(img) = &t.image {
-            match resolve(img, project_dir) {
+            match find(img) {
                 Some(found) => t.image = Some(found),
-                None => missing.push(img.display().to_string()),
+                None => missing.push(img.clone()),
             }
         }
         project.add_title(t);
     }
     if let Some(mut m) = file.music {
         // Same lookup as clips; the length is re-read in case the file changed.
-        match resolve(&m.path, project_dir).map(|p| (probe_music(&p), p)) {
+        match find(&m.path).map(|p| (probe_music(&p), p)) {
             Some((Ok(d), p)) => {
                 m.path = p;
                 m.duration = d;
                 m.offset = m.offset.clamp(0.0, d);
                 project.music = Some(m);
             }
-            _ => missing.push(m.path.display().to_string()),
+            _ => missing.push(m.path.clone()),
         }
     }
     Ok(Loaded {
@@ -412,10 +421,63 @@ fn from_json(
 }
 
 pub fn open(path: &Path) -> Result<Loaded> {
+    open_with(path, &Default::default())
+}
+
+/// Opens a project, using `remap` (stored path → new place) for media the
+/// user located by hand.
+pub fn open_with(
+    path: &Path,
+    remap: &std::collections::HashMap<PathBuf, PathBuf>,
+) -> Result<Loaded> {
     let json = std::fs::read_to_string(path)
         .with_context(|| t!("{} açılamadı", "Couldn't open {}", path.display()))?;
     let dir = path.parent().unwrap_or(Path::new("."));
-    from_json(&json, dir, probe, crate::media::music::probe_audio)
+    from_json(&json, dir, remap, probe, crate::media::music::probe_audio)
+}
+
+/// Looks for files with the same names as `missing` in `dir` and its
+/// subfolders. Returns stored path → found path.
+pub fn search_folder(
+    missing: &[PathBuf],
+    dir: &Path,
+) -> std::collections::HashMap<PathBuf, PathBuf> {
+    let mut wanted: std::collections::HashMap<std::ffi::OsString, Vec<&PathBuf>> =
+        Default::default();
+    for m in missing {
+        if let Some(n) = m.file_name() {
+            wanted.entry(n.to_os_string()).or_default().push(m);
+        }
+    }
+    let mut found = std::collections::HashMap::new();
+    let mut stack = vec![(dir.to_path_buf(), 0)];
+    let mut seen = 0usize;
+    while let Some((d, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            seen += 1;
+            if seen > 200_000 {
+                return found; // don't crawl a whole disk
+            }
+            let p = e.path();
+            if p.is_dir() {
+                if depth < 8
+                    && !p
+                        .file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+                {
+                    stack.push((p, depth + 1));
+                }
+            } else if let Some(stored) = p.file_name().and_then(|n| wanted.get(n)) {
+                for s in stored {
+                    found.entry((*s).clone()).or_insert_with(|| p.clone());
+                }
+            }
+        }
+    }
+    found
 }
 
 #[cfg(test)]
@@ -538,7 +600,14 @@ mod tests {
         });
 
         let json = to_json(&p, None).unwrap();
-        let loaded = from_json(&json, &dir, |_| Ok(info(10.0)), |_| Ok(60.0)).unwrap();
+        let loaded = from_json(
+            &json,
+            &dir,
+            &Default::default(),
+            |_| Ok(info(10.0)),
+            |_| Ok(60.0),
+        )
+        .unwrap();
         assert!(loaded.missing.is_empty());
         let c = &loaded.project.clips[0];
         assert_eq!(
@@ -609,7 +678,14 @@ mod tests {
             r#"{{"version":1,"clips":[{{"path":{},"in_s":0,"out_s":3,"speed":1,"muted":false,"rotation":0}}]}}"#,
             serde_json::to_string(&dir.join("e.mp4")).unwrap()
         );
-        let loaded = from_json(&json, &dir, |_| Ok(info(3.0)), |_| Ok(60.0)).unwrap();
+        let loaded = from_json(
+            &json,
+            &dir,
+            &Default::default(),
+            |_| Ok(info(3.0)),
+            |_| Ok(60.0),
+        )
+        .unwrap();
         assert!(loaded.project.clips[0].captions.is_empty());
         assert_eq!(loaded.project.caption_style, CaptionStyle::default());
     }
@@ -622,10 +698,17 @@ mod tests {
             {"path":"/old/place/b.mp4","in_s":0,"out_s":5,"speed":1,"muted":false,"rotation":0},
             {"path":"/old/place/gone.mp4","in_s":0,"out_s":5,"speed":1,"muted":false,"rotation":0}
         ]}"#;
-        let loaded = from_json(json, &dir, |_| Ok(info(5.0)), |_| Ok(60.0)).unwrap();
+        let loaded = from_json(
+            json,
+            &dir,
+            &Default::default(),
+            |_| Ok(info(5.0)),
+            |_| Ok(60.0),
+        )
+        .unwrap();
         assert_eq!(loaded.project.clips.len(), 1);
         assert_eq!(loaded.project.clips[0].path, dir.join("b.mp4"));
-        assert_eq!(loaded.missing, vec!["/old/place/gone.mp4".to_string()]);
+        assert_eq!(loaded.missing, vec![PathBuf::from("/old/place/gone.mp4")]);
     }
 
     #[test]
@@ -637,7 +720,14 @@ mod tests {
             // JSON-escaped, so Windows backslashes stay valid.
             serde_json::to_string(&dir.join("c.mp4")).unwrap()
         );
-        let loaded = from_json(&json, &dir, |_| Ok(info(8.0)), |_| Ok(60.0)).unwrap();
+        let loaded = from_json(
+            &json,
+            &dir,
+            &Default::default(),
+            |_| Ok(info(8.0)),
+            |_| Ok(60.0),
+        )
+        .unwrap();
         let c = &loaded.project.clips[0];
         assert_eq!((c.in_s, c.out_s, c.speed), (2.0, 8.0, 4.0));
         assert_eq!(c.rotation, Rotation::R0);
@@ -650,12 +740,22 @@ mod tests {
             from_json(
                 r#"{"version":99,"clips":[]}"#,
                 &dir,
+                &Default::default(),
                 |_| Ok(info(1.0)),
                 |_| Ok(60.0)
             )
             .is_err()
         );
-        assert!(from_json("not json", &dir, |_| Ok(info(1.0)), |_| Ok(60.0)).is_err());
+        assert!(
+            from_json(
+                "not json",
+                &dir,
+                &Default::default(),
+                |_| Ok(info(1.0)),
+                |_| Ok(60.0)
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -669,13 +769,47 @@ mod tests {
         save(&p, &file).unwrap();
         let json = std::fs::read_to_string(&file).unwrap();
         assert!(
-            from_json(&json, &dir, |_| Ok(info(4.0)), |_| Ok(60.0))
-                .unwrap()
-                .project
-                .clips
-                .len()
+            from_json(
+                &json,
+                &dir,
+                &Default::default(),
+                |_| Ok(info(4.0)),
+                |_| Ok(60.0)
+            )
+            .unwrap()
+            .project
+            .clips
+            .len()
                 == 1
         );
         assert!(!dir.join("proj.editify.tmp").exists());
+    }
+
+    #[test]
+    fn relinks_files_the_user_located() {
+        let dir = temp_dir("relink");
+        let elsewhere = dir.join("new place");
+        std::fs::create_dir_all(elsewhere.join("deep")).unwrap();
+        let found = elsewhere.join("deep").join("gone.mp4");
+        std::fs::write(&found, b"x").unwrap();
+        let json = r#"{"version":3,"clips":[{"path":"/old/place/gone.mp4","in_s":0,"out_s":2,"speed":1,"muted":false,"rotation":0}]}"#;
+        // Without help it is missing; searching a folder finds it by name.
+        let loaded = from_json(
+            json,
+            &dir,
+            &Default::default(),
+            |_| Ok(info(5.0)),
+            |_| Ok(60.0),
+        )
+        .unwrap();
+        assert_eq!(loaded.missing, vec![PathBuf::from("/old/place/gone.mp4")]);
+        let remap = search_folder(&loaded.missing, &elsewhere);
+        assert_eq!(
+            remap.get(&PathBuf::from("/old/place/gone.mp4")),
+            Some(&found)
+        );
+        let loaded = from_json(json, &dir, &remap, |_| Ok(info(5.0)), |_| Ok(60.0)).unwrap();
+        assert!(loaded.missing.is_empty());
+        assert_eq!(loaded.project.clips[0].path, found);
     }
 }

@@ -111,6 +111,11 @@ pub struct EditorApp {
     analysis_rx: Receiver<AnalysisResult>,
 
     pub(crate) history: History,
+    /// Unsaved changes, as of the last history check (for the window title
+    /// and autosave; decisions that matter recompute it).
+    pub(crate) dirty: bool,
+    /// Project revision at the last history check.
+    pub(crate) checked_rev: u64,
     /// State as last saved (or opened), to tell whether there are unsaved changes.
     pub(crate) saved: crate::history::Snapshot,
     pub(crate) project_path: Option<PathBuf>,
@@ -136,6 +141,8 @@ pub struct EditorApp {
 
     /// For starting background work from anywhere.
     pub(crate) ctx: egui::Context,
+    load_tx: Sender<Loaded>,
+    load_rx: Receiver<Loaded>,
     pub(crate) media_cache: crate::media_bin::MediaCache,
     pub(crate) library: crate::library::Library,
     pub(crate) media_panel: bool,
@@ -144,6 +151,7 @@ pub struct EditorApp {
     pub(crate) media_selection: Vec<PathBuf>,
     pub(crate) file_confirm: Option<FileConfirm>,
     pub(crate) projects_open: bool,
+    pub(crate) relink: Option<crate::file_actions::Relink>,
 
     /// The voiceover being recorded.
     pub(crate) recorder: Option<crate::media::recorder::Recorder>,
@@ -200,6 +208,22 @@ fn set_texture(
     }
 }
 
+/// Where files being read in the background will go.
+#[derive(Clone, Copy)]
+pub(crate) enum ProbeTarget {
+    Timeline(Option<usize>),
+    Pips(f64),
+}
+
+type ProbeResult = Result<crate::media::probe::MediaInfo, String>;
+
+/// Files read on a worker thread, waiting to be used.
+pub(crate) enum Loaded {
+    Files(Vec<PathBuf>, Vec<ProbeResult>, ProbeTarget),
+    Music(PathBuf, Result<f64, String>),
+    KeyVideo(u64, PathBuf, ProbeResult),
+}
+
 pub enum Waveform {
     Loading,
     Ready(Arc<Vec<f32>>),
@@ -246,6 +270,7 @@ impl EditorApp {
         let (analysis_tx, analysis_rx) = unbounded();
         let (wave_tx, wave_rx) = unbounded();
         let (vo_tx, vo_rx) = unbounded();
+        let (load_tx, load_rx) = unbounded();
         Self {
             project: Project::default(),
             selected: None,
@@ -274,6 +299,8 @@ impl EditorApp {
             analysis_tx,
             analysis_rx,
             history: History::default(),
+            dirty: false,
+            checked_rev: 0,
             saved: Default::default(),
             project_path: None,
             confirm: None,
@@ -292,6 +319,8 @@ impl EditorApp {
             wave_tx,
             wave_rx,
             ctx: cc.egui_ctx.clone(),
+            load_tx,
+            load_rx,
             media_cache: Default::default(),
             library: crate::library::Library::open(crate::library::default_root()),
             media_panel: true,
@@ -299,6 +328,7 @@ impl EditorApp {
             media_selection: Vec::new(),
             file_confirm: None,
             projects_open: false,
+            relink: None,
             recorder: None,
             selected_voiceover: None,
             selected_pip: None,
@@ -381,71 +411,176 @@ impl EditorApp {
     }
 
     /// Adds files to the timeline (at clip position `at`, or the end).
-    /// Audio files become the background music.
+    /// Audio files become the background music. Files whose details aren't
+    /// known yet are read in the background, then placed.
     pub(crate) fn add_to_timeline(&mut self, files: &[PathBuf], at: Option<usize>) {
-        let mut pos = at.unwrap_or(self.project.clips.len());
-        let mut added = 0;
+        let mut videos = Vec::new();
         for path in files {
             if crate::media_bin::kind_of(path) == Some(crate::media_bin::Kind::Audio) {
                 self.set_music(path.clone());
-                continue;
-            }
-            let info = match self.media_cache.video_info(path) {
-                Some(i) => Ok(i),
-                None => probe(path),
-            };
-            match info {
-                Ok(info) => {
-                    self.project.insert(pos, path.clone(), info);
-                    pos += 1;
-                    added += 1;
-                }
-                Err(e) => {
-                    let name = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    self.error(format!("{name}: {e}"));
-                }
+            } else {
+                videos.push(path.clone());
             }
         }
-        if added > 0 {
-            self.selected = Some(self.project.clips[pos - 1].id);
-            self.info(t!("{added} klip eklendi", "{added} clip(s) added"));
-            self.seek(self.playhead);
-            self.still_needed = true;
-        }
+        self.probe_then(videos, ProbeTarget::Timeline(at));
     }
 
     /// Adds video files as picture-in-picture from timeline time `start`
     /// (one after another).
     pub(crate) fn add_pips(&mut self, files: &[PathBuf], start: f64) {
-        let mut t = start.clamp(
-            0.0,
-            (self.project.duration() - crate::project::MIN_LEN).max(0.0),
-        );
-        let mut last = None;
-        for path in files {
-            let info = match self.media_cache.video_info(path) {
-                Some(i) => Ok(i),
-                None => probe(path),
-            };
-            match info {
-                Ok(info) => {
-                    let id = self.project.add_pip(path.clone(), info, t);
-                    if let Some(i) = self.project.pip_index(id) {
-                        t = self.project.pips[i].end();
+        self.probe_then(files.to_vec(), ProbeTarget::Pips(start));
+    }
+
+    /// Gets every file's details (from the media cache, or by reading the
+    /// files on a worker thread) and then adds them to `target`.
+    fn probe_then(&mut self, files: Vec<PathBuf>, target: ProbeTarget) {
+        if files.is_empty() {
+            return;
+        }
+        let cached: Vec<Option<crate::media::probe::MediaInfo>> = files
+            .iter()
+            .map(|f| self.media_cache.video_info(f))
+            .collect();
+        if cached.iter().all(Option::is_some) {
+            let infos = cached
+                .into_iter()
+                .map(|i| Ok(i.expect("checked")))
+                .collect();
+            self.place_probed(files, infos, target);
+            return;
+        }
+        let (tx, ctx) = (self.load_tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let infos = files
+                .iter()
+                .zip(cached)
+                .map(|(f, c)| {
+                    c.map(Ok)
+                        .unwrap_or_else(|| probe(f).map_err(|e| e.to_string()))
+                })
+                .collect();
+            let _ = tx.send(Loaded::Files(files, infos, target));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Adds read files to the timeline or as PiPs.
+    fn place_probed(
+        &mut self,
+        files: Vec<PathBuf>,
+        infos: Vec<Result<crate::media::probe::MediaInfo, String>>,
+        target: ProbeTarget,
+    ) {
+        let name = |p: &PathBuf| {
+            p.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        match target {
+            ProbeTarget::Timeline(at) => {
+                let mut pos = at
+                    .unwrap_or(self.project.clips.len())
+                    .min(self.project.clips.len());
+                let mut added = 0;
+                for (path, info) in files.into_iter().zip(infos) {
+                    match info {
+                        Ok(info) => {
+                            self.project.insert(pos, path, info);
+                            pos += 1;
+                            added += 1;
+                        }
+                        Err(e) => self.error(format!("{}: {e}", name(&path))),
                     }
-                    last = Some(id);
                 }
-                Err(e) => self.error(format!("{e}")),
+                if added > 0 {
+                    self.selected = Some(self.project.clips[pos - 1].id);
+                    self.selected_pip = None;
+                    self.info(t!("{added} klip eklendi", "{added} clip(s) added"));
+                    self.seek(self.playhead);
+                    self.still_needed = true;
+                }
+            }
+            ProbeTarget::Pips(start) => {
+                let mut t = start.clamp(
+                    0.0,
+                    (self.project.duration() - crate::project::MIN_LEN).max(0.0),
+                );
+                let mut last = None;
+                for (path, info) in files.into_iter().zip(infos) {
+                    match info {
+                        Ok(info) => {
+                            let id = self.project.add_pip(path, info, t);
+                            if let Some(i) = self.project.pip_index(id) {
+                                t = self.project.pips[i].end();
+                            }
+                            last = Some(id);
+                        }
+                        Err(e) => self.error(format!("{}: {e}", name(&path))),
+                    }
+                }
+                if let Some(id) = last {
+                    self.selected_pip = Some(id);
+                    self.inspector_tab = InspectorTab::Clip;
+                    self.info(l("Resim içinde resim eklendi", "Picture-in-picture added"));
+                    self.seek(self.playhead);
+                }
             }
         }
-        if let Some(id) = last {
-            self.selected_pip = Some(id);
-            self.inspector_tab = InspectorTab::Clip;
-            self.info(l("Resim içinde resim eklendi", "Picture-in-picture added"));
-            self.seek(self.playhead);
+    }
+
+    /// Reads a music file's length in the background, then uses it.
+    pub(crate) fn set_music(&mut self, path: PathBuf) {
+        let (tx, ctx) = (self.load_tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let r = crate::media::music::probe_audio(&path).map_err(|e| e.to_string());
+            let _ = tx.send(Loaded::Music(path, r));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Reads a green-screen background video in the background, then uses it.
+    pub(crate) fn set_key_video(&mut self, clip_id: u64, path: PathBuf) {
+        let (tx, ctx) = (self.load_tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let r = probe(&path).map_err(|e| e.to_string());
+            let _ = tx.send(Loaded::KeyVideo(clip_id, path, r));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Applies files read in the background.
+    fn update_loaded(&mut self) {
+        while let Ok(done) = self.load_rx.try_recv() {
+            match done {
+                Loaded::Files(files, infos, target) => self.place_probed(files, infos, target),
+                Loaded::Music(path, Ok(duration)) => {
+                    let mut m = self.project.music.take().unwrap_or_default();
+                    m.path = path;
+                    m.duration = duration;
+                    m.offset = 0.0;
+                    self.info(t!("Müzik eklendi: {}", "Music added: {}", m.name()));
+                    self.project.music = Some(m);
+                    self.project.touch();
+                }
+                Loaded::Music(_, Err(e)) => {
+                    self.error(t!("Müzik eklenemedi: {e}", "Couldn't add the music: {e}"))
+                }
+                Loaded::KeyVideo(id, path, Ok(info)) => {
+                    let key = self
+                        .project
+                        .index_of(id)
+                        .and_then(|i| self.project.clips[i].key.as_mut());
+                    if let Some(k) = key {
+                        k.background = crate::media::chroma::KeyBackground::Video {
+                            path,
+                            duration: info.duration,
+                        };
+                        self.project.touch();
+                        self.seek(self.playhead);
+                    }
+                }
+                Loaded::KeyVideo(_, _, Err(e)) => self.error(e),
+            }
         }
     }
 
@@ -1260,6 +1395,7 @@ impl EditorApp {
             || self.export_dialog
             || self.file_confirm.is_some()
             || self.projects_open
+            || self.relink.is_some()
             || self.confirm.is_some()
             || self.recovery_offer.is_some()
         {
@@ -1551,6 +1687,7 @@ impl eframe::App for EditorApp {
         self.update_autocut();
         self.update_waveforms();
         self.media_cache.update(&ctx);
+        self.update_loaded();
         self.tick(&ctx);
         self.update_caption_overlay(&ctx);
         self.update_titles(&ctx);
@@ -1562,6 +1699,7 @@ impl eframe::App for EditorApp {
         self.media_panel(ui);
         self.preview(ui);
         self.projects_modal(&ctx);
+        self.relink_modal(&ctx);
         self.file_confirm_modal(&ctx);
         self.export_settings_modal(&ctx);
         self.export_modal(&ctx);
