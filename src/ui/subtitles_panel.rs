@@ -149,6 +149,17 @@ impl EditorApp {
             }
         });
         ui.horizontal(|ui| {
+            ui.label(l("Yazı tipi", "Font"));
+            egui::ComboBox::from_id_salt("caption_font")
+                .selected_text(style.font.label())
+                .width(170.0)
+                .show_ui(ui, |ui| {
+                    for f in crate::fonts::FontChoice::ALL {
+                        ui.selectable_value(&mut style.font, f, f.label());
+                    }
+                });
+        });
+        ui.horizontal(|ui| {
             ui.label(l("Konum", "Position"));
             for p in Position::ALL {
                 ui.selectable_value(&mut style.position, p, p.label());

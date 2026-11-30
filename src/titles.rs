@@ -85,6 +85,22 @@ pub struct Title {
     pub opacity: f32,
     /// Keyframed position, size and opacity (times from `start`).
     pub anim: crate::keyframes::Anim,
+    pub font: crate::fonts::FontChoice,
+    pub align: Align,
+    pub uppercase: bool,
+    /// Soft drop shadow under the text (not with a box).
+    pub shadow: bool,
+    /// Colour for words written between asterisks: `this is *huge*`.
+    pub highlight: Rgba,
+}
+
+/// How lines line up inside a multi-line text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Align {
+    Left,
+    #[default]
+    Center,
+    Right,
 }
 
 impl Default for Title {
@@ -104,6 +120,11 @@ impl Default for Title {
             image: None,
             opacity: 1.0,
             anim: Default::default(),
+            font: Default::default(),
+            align: Align::Center,
+            uppercase: false,
+            shadow: true,
+            highlight: [255, 214, 10, 255],
         }
     }
 }
@@ -204,12 +225,26 @@ impl Title {
 
     fn render_text(&self, w: u32, h: u32) -> Band {
         let px = self.font_px(w, h);
-        let lines: Vec<&str> = self.text.lines().collect();
-        let lines = if lines.is_empty() { vec![""] } else { lines };
+        let font = self.font.font();
+        let text = if self.uppercase {
+            crate::subtitles::style::uppercase(&self.text, crate::subtitles::Language::Auto)
+        } else {
+            self.text.clone()
+        };
+        let lines: Vec<Vec<(String, bool)>> = text.lines().map(segments).collect();
+        let lines = if lines.is_empty() {
+            vec![Vec::new()]
+        } else {
+            lines
+        };
         let line_h = px * 1.15;
-        let widths: Vec<f32> = lines.iter().map(|l| text_width(px, l)).collect();
+        let width_of = |segs: &[(String, bool)]| {
+            let joined: String = segs.iter().map(|(s, _)| s.as_str()).collect();
+            text_width(&font, px, &joined)
+        };
+        let widths: Vec<f32> = lines.iter().map(|l| width_of(l)).collect();
         let text_w = widths.iter().cloned().fold(0.0, f32::max);
-        let text_h = line_h * (lines.len() as f32 - 1.0) + px * 1.2;
+        let text_h = line_h * (lines.len() as f32 - 1.0) + px * 1.25;
         // Room for the outline and shadow, or the box's padding.
         let pad = if self.boxed {
             px * 0.45
@@ -220,22 +255,30 @@ impl Title {
         let bh = ((text_h + 2.0 * pad).ceil() as usize).max(2);
 
         let mut fill = vec![0f32; bw * bh];
-        let asc = ascent(px);
-        for (i, (line, lw)) in lines.iter().zip(&widths).enumerate() {
-            let x = (bw as f32 - lw) / 2.0;
+        let mut hi = vec![0f32; bw * bh];
+        let asc = ascent(&font, px);
+        for (i, (segs, lw)) in lines.iter().zip(&widths).enumerate() {
+            let mut x = match self.align {
+                Align::Left => pad,
+                Align::Center => (bw as f32 - lw) / 2.0,
+                Align::Right => bw as f32 - pad - lw,
+            };
             let baseline = pad + i as f32 * line_h + asc;
-            crate::subtitles::render::draw_text(px, line, x, baseline, &mut fill, bw, bh);
+            for (s, marked) in segs {
+                let target = if *marked { &mut hi } else { &mut fill };
+                crate::subtitles::render::draw_text(&font, px, s, x, baseline, target, bw, bh);
+                x += text_width(&font, px, s);
+            }
         }
-        let hi = vec![0f32; bw * bh];
         let colors = Colors {
             text: self.color,
-            highlight: self.color,
+            highlight: self.highlight,
             outline: if self.boxed {
                 [0, 0, 0, 0]
             } else {
                 self.outline
             },
-            shadow: !self.boxed,
+            shadow: self.shadow && !self.boxed,
         };
         let mut rgba = compose(&fill, &hi, bw, bh, px, colors);
         if self.boxed {
@@ -340,6 +383,147 @@ impl Title {
         ));
         g
     }
+}
+
+/// Ready-made text styles: `(name, how long it shows, the text)`.
+pub fn templates() -> Vec<(&'static str, f64, Title)> {
+    use crate::fonts::FontChoice as F;
+    let base = Title::default();
+    vec![
+        (
+            l("Büyük başlık", "Big title"),
+            3.0,
+            Title {
+                text: l("BAŞLIĞINIZ", "YOUR TITLE").into(),
+                font: F::BebasNeue,
+                size: 0.17,
+                pos: (0.5, 0.45),
+                uppercase: true,
+                animation: Animation::Pop,
+                ..base.clone()
+            },
+        ),
+        (
+            l("Alt bant", "Lower third"),
+            5.0,
+            Title {
+                text: l("Ad Soyad\n*Unvan / şirket*", "Full Name\n*Role / company*").into(),
+                size: 0.05,
+                pos: (0.27, 0.84),
+                align: Align::Left,
+                boxed: true,
+                box_color: [12, 12, 16, 200],
+                highlight: [255, 138, 0, 255],
+                animation: Animation::Slide,
+                ..base.clone()
+            },
+        ),
+        (
+            l("Abone ol", "Subscribe"),
+            3.0,
+            Title {
+                text: l("ABONE OL", "SUBSCRIBE").into(),
+                font: F::Anton,
+                size: 0.065,
+                pos: (0.5, 0.86),
+                uppercase: true,
+                boxed: true,
+                box_color: [230, 33, 41, 255],
+                animation: Animation::Pop,
+                ..base.clone()
+            },
+        ),
+        (
+            l("Vurgulu", "Highlight"),
+            3.0,
+            Title {
+                text: l("BU *ÇOK* ÖNEMLİ", "THIS IS *HUGE*").into(),
+                size: 0.075,
+                pos: (0.5, 0.72),
+                uppercase: true,
+                highlight: [255, 214, 10, 255],
+                animation: Animation::Pop,
+                ..base.clone()
+            },
+        ),
+        (
+            l("Alıntı", "Quote"),
+            4.0,
+            Title {
+                text: l(
+                    "“Alıntınız burada”\n— *Kişi*",
+                    "“Your quote here”\n— *Someone*",
+                )
+                .into(),
+                font: F::Playfair,
+                size: 0.065,
+                pos: (0.5, 0.5),
+                boxed: true,
+                box_color: [0, 0, 0, 150],
+                highlight: [255, 214, 140, 255],
+                animation: Animation::Fade,
+                ..base.clone()
+            },
+        ),
+        (
+            l("Sinematik", "Cinematic"),
+            4.0,
+            Title {
+                text: l("BİR YER · 2026", "SOMEWHERE · 2026").into(),
+                font: F::Oswald,
+                size: 0.055,
+                pos: (0.5, 0.82),
+                uppercase: true,
+                outline: [0, 0, 0, 0],
+                animation: Animation::Fade,
+                ..base.clone()
+            },
+        ),
+        (
+            l("El yazısı", "Handwritten"),
+            3.0,
+            Title {
+                text: l("bunu unutma!", "don't miss this!").into(),
+                font: F::Caveat,
+                size: 0.1,
+                pos: (0.72, 0.24),
+                color: [255, 236, 120, 255],
+                outline: [40, 30, 0, 255],
+                animation: Animation::Fade,
+                ..base.clone()
+            },
+        ),
+        (
+            l("Neon", "Neon"),
+            3.0,
+            Title {
+                text: l("Merhaba!", "Hello!").into(),
+                font: F::Pacifico,
+                size: 0.12,
+                pos: (0.5, 0.45),
+                color: [255, 92, 205, 255],
+                outline: [60, 0, 60, 255],
+                animation: Animation::Pop,
+                ..base
+            },
+        ),
+    ]
+}
+
+/// Splits a line into runs, marking the ones between asterisks:
+/// `"this is *huge*"` → `[("this is ", false), ("huge", true)]`.
+fn segments(line: &str) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    let mut marked = false;
+    for (i, part) in line.split('*').enumerate() {
+        if i > 0 {
+            marked = !marked;
+        }
+        if !part.is_empty() {
+            out.push((part.to_string(), marked));
+        }
+    }
+    out
 }
 
 /// An image file decoded to RGBA at `width` pixels wide (aspect kept);
@@ -609,5 +793,88 @@ mod tests {
             (clear_half - outside).abs() < 6,
             "transparent part shows the video"
         );
+    }
+
+    #[test]
+    fn asterisks_mark_highlighted_words() {
+        assert_eq!(
+            segments("this is *huge* ok"),
+            [
+                ("this is ".to_string(), false),
+                ("huge".to_string(), true),
+                (" ok".to_string(), false)
+            ]
+        );
+        assert_eq!(segments("*all*"), [("all".to_string(), true)]);
+        // Highlighted words get the highlight colour; the rest the text colour.
+        let t = Title {
+            text: "a *bb* c".into(),
+            color: [255, 255, 255, 255],
+            highlight: [255, 0, 0, 255],
+            ..Title::default()
+        };
+        let b = t.render(1280, 720);
+        assert!(opaque(&b, [255, 0, 0, 255]) > 200 && opaque(&b, [255, 255, 255, 255]) > 200);
+    }
+
+    #[test]
+    fn alignment_and_fonts_change_the_drawing() {
+        let t = Title {
+            text: "WIDE LINE HERE\nx".into(),
+            ..Title::default()
+        };
+        // Where the short second line's ink starts, as a fraction of the width.
+        let left_of_line2 = |t: &Title| {
+            let b = t.render(1280, 720);
+            let (w, h) = (b.width as usize, b.height as usize);
+            let rgba = &b.rgba;
+            let x = (h * 6 / 10..h)
+                .flat_map(|y| (0..w).filter(move |&x| rgba[(y * w + x) * 4 + 3] > 200))
+                .min()
+                .unwrap();
+            x as f32 / w as f32
+        };
+        let left = left_of_line2(&Title {
+            align: Align::Left,
+            ..t.clone()
+        });
+        let center = left_of_line2(&t);
+        let right = left_of_line2(&Title {
+            align: Align::Right,
+            ..t.clone()
+        });
+        assert!(
+            left < 0.15 && (0.35..0.6).contains(&center) && right > 0.75,
+            "{left} {center} {right}"
+        );
+        // A condensed font makes the same text narrower than the default.
+        let narrow = Title {
+            font: crate::fonts::FontChoice::BebasNeue,
+            ..t.clone()
+        }
+        .render(1280, 720);
+        assert!(narrow.width < t.render(1280, 720).width);
+        // Uppercase follows Turkish rules.
+        let up = Title {
+            text: "istanbul".into(),
+            uppercase: true,
+            ..t.clone()
+        };
+        assert!(up.render(1280, 720).width > t.render(1280, 720).width / 3);
+    }
+
+    #[test]
+    fn every_template_renders_with_its_font() {
+        let list = templates();
+        assert_eq!(list.len(), 8);
+        for (name, len, t) in list {
+            assert!(len > 0.0, "{name}");
+            let b = t.render(1280, 720);
+            assert!(b.width > 20 && b.height > 20, "{name} renders");
+            assert!(
+                b.rgba.chunks(4).filter(|p| p[3] > 200).count() > 500,
+                "{name} has ink"
+            );
+        }
     }
 }

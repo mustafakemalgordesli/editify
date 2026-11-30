@@ -58,6 +58,7 @@ pub struct CaptionStyle {
     pub uppercase: bool,
     /// Language used for new transcriptions.
     pub language: Language,
+    pub font: crate::fonts::FontChoice,
 }
 
 impl Default for CaptionStyle {
@@ -71,6 +72,7 @@ impl Default for CaptionStyle {
             position: Position::Bottom,
             uppercase: true,
             // New projects transcribe in the interface language by default.
+            font: crate::fonts::FontChoice::Montserrat,
             language: if crate::i18n::en() {
                 Language::English
             } else {

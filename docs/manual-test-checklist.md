@@ -61,6 +61,7 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 
 ## 10. Text, logos and transitions
 - [ ] Text/Logo tab → "+ Text": the text grows in on the preview; dragging it in the preview moves it.
+- [ ] Templates: each tile shows a preview; clicking "Lower third" adds a left-aligned boxed text with an orange second line. Change its font to Playfair and back; write a word between *asterisks* and it turns the highlight colour.
 - [ ] Change the text (with Turkish characters), colour/box/size/animation; the preview updates at once.
 - [ ] "+ Logo / image" with a transparent PNG: it appears in a corner and the video shows through the transparent parts; the Opacity slider works.
 - [ ] Click "+" between two clips: a crossfade is added. On playback it looks smooth and the sound doesn't drop.

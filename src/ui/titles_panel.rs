@@ -44,6 +44,7 @@ impl EditorApp {
                 self.add_image_overlay(path);
             }
         });
+        self.template_gallery(ui, has_clips);
         if self.project.titles.is_empty() {
             ui.add_space(6.0);
             ui.label(
@@ -243,7 +244,43 @@ impl EditorApp {
                 color_row(ui, l("Kutu rengi", "Box colour"), &mut t.box_color);
             } else {
                 color_row(ui, l("Kenarlık", "Outline"), &mut t.outline);
+                ui.checkbox(&mut t.shadow, l("Gölge", "Shadow"));
             }
+            color_row(ui, l("Vurgu rengi", "Highlight colour"), &mut t.highlight);
+            ui.label(
+                RichText::new(l(
+                    "Bir kelimeyi *yıldız* içine alınca bu renkte görünür.",
+                    "Put a word between *asterisks* to show it in this colour.",
+                ))
+                .small()
+                .color(weak),
+            );
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(l("Yazı tipi", "Font"));
+                egui::ComboBox::from_id_salt("title_font")
+                    .selected_text(t.font.label())
+                    .width(170.0)
+                    .show_ui(ui, |ui| {
+                        for f in crate::fonts::FontChoice::ALL {
+                            ui.selectable_value(&mut t.font, f, f.label());
+                        }
+                    });
+            });
+            ui.horizontal(|ui| {
+                ui.label(l("Hizalama", "Align"));
+                for (a, label) in [
+                    (crate::titles::Align::Left, l("Sol", "Left")),
+                    (crate::titles::Align::Center, l("Orta", "Centre")),
+                    (crate::titles::Align::Right, l("Sağ", "Right")),
+                ] {
+                    ui.selectable_value(&mut t.align, a, label);
+                }
+            });
+            ui.add_enabled(
+                t.font.suits_uppercase(),
+                egui::Checkbox::new(&mut t.uppercase, l("BÜYÜK HARF", "UPPERCASE")),
+            );
         }
 
         ui.add_space(6.0);
@@ -315,6 +352,97 @@ impl EditorApp {
         if delete {
             self.project.titles.remove(i);
             self.selected_title = None;
+        }
+    }
+
+    /// Ready-made text styles, shown as rendered previews; a click adds one
+    /// at the playhead.
+    fn template_gallery(&mut self, ui: &mut egui::Ui, enabled: bool) {
+        let list = crate::titles::templates();
+        // Previews follow the interface language (their sample text does).
+        let en = crate::i18n::en();
+        if self
+            .template_previews
+            .as_ref()
+            .is_none_or(|(lang, _)| *lang != en)
+        {
+            let textures = list
+                .iter()
+                .enumerate()
+                .map(|(i, (_, _, t))| {
+                    let band = t.render(640, 360);
+                    let img = egui::ColorImage::from_rgba_unmultiplied(
+                        [band.width as usize, band.height as usize],
+                        &band.rgba,
+                    );
+                    ui.ctx()
+                        .load_texture(format!("template{i}"), img, egui::TextureOptions::LINEAR)
+                })
+                .collect();
+            self.template_previews = Some((en, textures));
+        }
+        let mut add = None;
+        egui::CollapsingHeader::new(l("Şablonlar", "Templates"))
+            .default_open(true)
+            .show(ui, |ui| {
+                let previews = &self.template_previews.as_ref().expect("made above").1;
+                let size = egui::vec2(116.0, 58.0);
+                egui::Grid::new("templates")
+                    .num_columns(2)
+                    .spacing([6.0, 6.0])
+                    .show(ui, |ui| {
+                        for (i, ((name, _, _), tex)) in list.iter().zip(previews).enumerate() {
+                            let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+                            let hovered = resp.hovered() && enabled;
+                            ui.painter().rect_filled(
+                                rect,
+                                4.0,
+                                if hovered {
+                                    egui::Color32::from_gray(70)
+                                } else {
+                                    egui::Color32::from_gray(40)
+                                },
+                            );
+                            // The preview, fitted inside the tile.
+                            let t = tex.size_vec2();
+                            let k = ((size.x - 10.0) / t.x).min((size.y - 18.0) / t.y).min(1.0);
+                            let r = egui::Rect::from_center_size(
+                                rect.center() - egui::vec2(0.0, 6.0),
+                                t * k,
+                            );
+                            ui.painter().image(
+                                tex.id(),
+                                r,
+                                egui::Rect::from_min_max(
+                                    egui::pos2(0.0, 0.0),
+                                    egui::pos2(1.0, 1.0),
+                                ),
+                                egui::Color32::WHITE,
+                            );
+                            ui.painter().text(
+                                rect.center_bottom() - egui::vec2(0.0, 3.0),
+                                egui::Align2::CENTER_BOTTOM,
+                                *name,
+                                egui::FontId::proportional(10.0),
+                                egui::Color32::from_gray(200),
+                            );
+                            if enabled && resp.on_hover_text(*name).clicked() {
+                                add = Some(i);
+                            }
+                            if i % 2 == 1 {
+                                ui.end_row();
+                            }
+                        }
+                    });
+            });
+        if let Some(i) = add {
+            let (_, len, mut t) = list.into_iter().nth(i).expect("index from the list");
+            let dur = self.project.duration();
+            let start = self.playhead.min((dur - MIN_LEN).max(0.0));
+            t.start = start;
+            t.end = (start + len).min(dur.max(start + MIN_LEN));
+            let id = self.project.add_title(t);
+            self.selected_title = Some(id);
         }
     }
 

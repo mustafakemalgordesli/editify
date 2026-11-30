@@ -34,7 +34,7 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Otomatik kesme: uzun sessizlikleri ve "ııı, eee, um" gibi dolgu seslerini tek tıkla keser (aşağıya bakın)
 - Fotoğraflar: timeline'da klip olarak (süre ayarlanır, yavaş yakınlaşma / kaydırma ile); fotoğraf slayt gösterisi yapılabilir (aşağıya bakın)
 - Logo ve filigran: saydam PNG dahil resimleri videonun üzerine boyut, opaklık ve zamanla yerleştirme (aşağıya bakın)
-- Yazı ekleme: videonun istediğin yerine başlık ya da açıklama, renk, kutu ve animasyonla (aşağıya bakın)
+- Yazı ekleme: videonun istediğin yerine başlık ya da açıklama; 7 yazı tipi, renk, kutu, vurgulu kelimeler, hizalama, animasyon ve 8 hazır şablon (aşağıya bakın)
 - Renk filtreleri ve ayarları: hazır görünümler, parlaklık, kontrast, doygunluk, sıcaklık, vinyet (aşağıya bakın)
 - Yeşil / mavi perde kaldırma: arkaplanı renk, resim ya da videoyla değiştirir (aşağıya bakın)
 - Klipler arası geçişler: 18 tür (çapraz, siyah/beyaz/gri geçiş, çözülme, pikselleşme, yakınlaşma, silme/kaydırma/yumuşak silme 4 yönde, daire, maske, saat yönü, perde) (aşağıya bakın)
@@ -87,7 +87,9 @@ Altyazılar klibe bağlıdır: klibi kırpar, hızlandırır ya da yerini deği�
 - **Altyazı işaretleri:** klibin üst kenarındaki sarı çizgiler altyazı satırlarının başladığı yerleri gösterir.
 
 ## Yazılar
-**Yazı** sekmesi → **+ Yazı ekle**: playhead'den başlayan 3 saniyelik bir yazı ekler.
+**Yazı/Logo** sekmesi → **+ Yazı**: playhead'den başlayan 3 saniyelik bir yazı ekler. Ya da **Şablonlar**dan birini seç (her biri gerçek önizlemeyle görünür): Büyük başlık, Alt bant, Abone ol, Vurgulu, Alıntı, Sinematik, El yazısı, Neon. Şablon, düzenleyebileceğin hazır biçimli bir yazıdır.
+- **Yazı tipleri:** Montserrat (kalın), Bebas Neue (başlık), Anton (dar, kalın), Oswald (dar), Playfair (serif), Pacifico (el yazısı), Caveat (el yazısı); hepsi Türkçe harfleri destekler. Altyazılar da bunlardan birini kullanabilir.
+- **Vurgulu kelimeler:** bir kelimeyi yıldız içine al (`bu *çok* önemli`), vurgu renginde çizilir. **Hizalama** (sol / orta / sağ), **BÜYÜK HARF** ve **gölge** seçenekleri var.
 - Metin birden çok satır olabilir (Enter ile yeni satır). Türkçe karakterler desteklenir.
 - Başlangıç/bitiş süresi, boyut, yazı rengi (hazır renkler ya da renk seçici), kenarlık ya da **arka plan kutusu**.
 - Konum: Üst / Orta / Alt düğmeleri ya da yazıyı **önizlemede sürükleyerek** istediğin yere taşı.

@@ -7,4 +7,7 @@
   https://github.com/ggml-org/whisper.cpp
 - **Whisper large-v3-turbo model** (downloaded on first use): MIT License,
   OpenAI. https://github.com/openai/whisper
-- **Montserrat** font (subtitles): SIL Open Font License 1.1, see `OFL-Montserrat.txt`.
+- **Montserrat** font (subtitles, texts): SIL Open Font License 1.1, see `OFL-Montserrat.txt`.
+- Text fonts, all SIL Open Font License 1.1, from github.com/google/fonts:
+  **Bebas Neue** (`OFL-bebasneue.txt`), **Anton** (`OFL-anton.txt`), **Oswald** (`OFL-oswald.txt`),
+  **Playfair Display** (`OFL-playfairdisplay.txt`), **Pacifico** (`OFL-pacifico.txt`), **Caveat** (`OFL-caveat.txt`).

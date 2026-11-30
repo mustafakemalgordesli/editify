@@ -80,6 +80,8 @@ pub struct EditorApp {
     /// Title being dragged in the preview.
     pub(crate) title_drag: Option<u64>,
     pub(crate) title_textures: HashMap<u64, TitleTexture>,
+    /// Rendered template previews, for the interface language they were made in.
+    pub(crate) template_previews: Option<(bool, Vec<TextureHandle>)>,
     trans_stills: Option<TransitionStills>,
     pub(crate) playhead: f64,
     pub(crate) playing: bool,
@@ -277,6 +279,7 @@ impl EditorApp {
             selected_title: None,
             title_drag: None,
             title_textures: HashMap::new(),
+            template_previews: None,
             trans_stills: None,
             playhead: 0.0,
             playing: false,
@@ -1006,6 +1009,13 @@ impl EditorApp {
                 h,
                 &title.image,
                 title.opacity.to_bits(),
+                (
+                    title.font,
+                    title.align,
+                    title.uppercase,
+                    title.shadow,
+                    title.highlight,
+                ),
             )
                 .hash(&mut hasher);
             let key = hasher.finish();

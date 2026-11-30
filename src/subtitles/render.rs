@@ -6,12 +6,6 @@ use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
 use super::Caption;
 use super::style::{CaptionStyle, Mode, Rgba, uppercase};
 
-static FONT_DATA: &[u8] = include_bytes!("../../assets/fonts/Montserrat-ExtraBold.ttf");
-
-fn font() -> FontRef<'static> {
-    FontRef::try_from_slice(FONT_DATA).expect("bundled font is valid")
-}
-
 const MAX_LINES: usize = 2;
 const LINE_SPACING: f32 = 1.15;
 const ACTIVE_SCALE: f32 = 1.1;
@@ -61,7 +55,7 @@ pub fn render(
 ) -> Band {
     let (band_h, _) = band_geometry(style, w, h);
     let mut px = font_px(style, w, h);
-    let font = font();
+    let font = style.font.font();
     let max_w = w as f32 * 0.86;
 
     let words: Vec<String> = caption
@@ -305,8 +299,7 @@ pub(crate) fn over(dst: &mut [f32; 4], col: Rgba, a: f32) {
 }
 
 /// Width of `text` at `px` pixels, with kerning.
-pub(crate) fn text_width(px: f32, text: &str) -> f32 {
-    let font = font();
+pub(crate) fn text_width(font: &FontRef, px: f32, text: &str) -> f32 {
     let sf = font.as_scaled(PxScale::from(px));
     let mut wsum = 0.0;
     let mut prev = None;
@@ -322,12 +315,13 @@ pub(crate) fn text_width(px: f32, text: &str) -> f32 {
 }
 
 /// The font's ascent at `px` pixels.
-pub(crate) fn ascent(px: f32) -> f32 {
-    font().as_scaled(PxScale::from(px)).ascent()
+pub(crate) fn ascent(font: &FontRef, px: f32) -> f32 {
+    font.as_scaled(PxScale::from(px)).ascent()
 }
 
 /// Adds the glyph coverage of `text` (left edge `x`, on `baseline`) to `target`.
 pub(crate) fn draw_text(
+    font: &FontRef,
     px: f32,
     text: &str,
     mut x: f32,
@@ -336,7 +330,6 @@ pub(crate) fn draw_text(
     bw: usize,
     bh: usize,
 ) {
-    let font = font();
     let sf = font.as_scaled(PxScale::from(px));
     let mut prev = None;
     for c in text.chars() {

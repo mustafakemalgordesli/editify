@@ -34,7 +34,7 @@ You don't need to install anything else. The first time you use automatic subtit
 - Auto-cut: removes long silences and filler sounds like "um", "uh" in one click (see below)
 - Photos: as timeline clips (adjustable length, slow zoom / pan); photo slideshows (see below)
 - Logos and watermarks: images, including transparent PNGs, placed over the video with size, opacity and timing (see below)
-- Text overlays: titles or captions anywhere on the video, with colour, box and animation (see below)
+- Text overlays: titles or captions anywhere on the video, with 7 fonts, colour, box, highlighted words, alignment, animation, and 8 ready-made templates (see below)
 - Colour looks and adjustments: presets, brightness, contrast, saturation, warmth, vignette (see below)
 - Green / blue screen removal: replace the background with a colour, an image or a video (see below)
 - Transitions between clips: 18 kinds (crossfade; through black / white / grey; dissolve; pixelate; zoom; wipe / slide / soft wipe in 4 directions; circle; masks; clock wipe; curtains) (see below)
@@ -87,9 +87,12 @@ Subtitles belong to their clip: trimming, speeding up or moving the clip keeps t
 - **Subtitle marks:** yellow ticks on a clip's top edge show where subtitle lines start.
 
 ## Text
-**Text/Logo** tab → **+ Text**: adds a 3-second text starting at the playhead.
+**Text/Logo** tab → **+ Text**: adds a 3-second text starting at the playhead. Or pick one of the **Templates** (each shown as a real preview): Big title, Lower third, Subscribe, Highlight, Quote, Cinematic, Handwritten, Neon. A template is a fully styled text you then edit.
 - The text can have several lines (Enter for a new line). Turkish characters are supported.
-- Start/end time, size, text colour (ready-made colours or a colour picker), outline or **background box**.
+- Start/end time, size, text colour (ready-made colours or a colour picker), outline (with or without a **shadow**) or a **background box**.
+- **Fonts:** Montserrat (bold), Bebas Neue (display), Anton (condensed bold), Oswald (condensed), Playfair (serif), Pacifico (script), Caveat (handwriting). All cover Turkish letters. Subtitles can use any of them too (Subtitles tab).
+- **Highlighted words:** put a word between asterisks (`this is *huge*`) and it's drawn in the highlight colour.
+- **Alignment** (left / centre / right) for multi-line texts, and **UPPERCASE** (with Turkish i/İ rules).
 - Position: Top / Middle / Bottom buttons, or **drag the text in the preview** wherever you want.
 - Animation: None, Fade, Grow, Slide. The text leaves the same way.
 - A purple lane above the timeline shows when each text is on screen; drag it to move the text in time.
@@ -246,7 +249,7 @@ cargo run --release
 When a `v*` tag is pushed, GitHub Actions builds and tests both platforms and attaches the files to a Release.
 
 ## Licences
-Editify is MIT-licensed (`LICENSE`). Third-party components shipped with Editify: FFmpeg (LGPL, without GPL parts), whisper.cpp (MIT), the Whisper model (MIT), the Montserrat font (OFL). Details in `LICENSES/THIRD-PARTY.md`; in the packages, in the `licenses/` folder.
+Editify is MIT-licensed (`LICENSE`). Third-party components shipped with Editify: FFmpeg (LGPL, without GPL parts), whisper.cpp (MIT), the Whisper model (MIT), the Montserrat, Bebas Neue, Anton, Oswald, Playfair Display, Pacifico and Caveat fonts (OFL). Details in `LICENSES/THIRD-PARTY.md`; in the packages, in the `licenses/` folder.
 
 ## Layout
 ```
@@ -264,7 +267,8 @@ src/
   keyframes.rs       keyframe tracks: eased value curves, conversion to ffmpeg expressions
   pip.rs             picture-in-picture: shape mask, border, placement, sound
   voiceover.rs       voiceover takes: mixing, ducking the video's sound
-  titles.rs          texts and logos: model, drawing, animation, export filter
+  titles.rs          texts and logos: model, drawing, animation, templates, export filter
+  fonts.rs           bundled fonts (OFL), bold weights for variable fonts
   captions.rs        subtitle and auto-cut jobs (in the background), preview layer, SRT
   autocut.rs         auto-cut: sound islands, filler detection, cut plan
   cli.rs             `editify enhance` / `editify subtitles` commands

@@ -9,6 +9,7 @@ mod autosave;
 mod captions;
 mod cli;
 mod file_actions;
+mod fonts;
 mod history;
 mod keyframes;
 mod library;
