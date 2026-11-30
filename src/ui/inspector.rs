@@ -312,6 +312,29 @@ impl EditorApp {
                         egui::Checkbox::new(&mut c.muted, l("Sesi kapat", "Mute")),
                     )
                     .changed();
+                if c.info.has_audio && !c.muted {
+                    let at = under_playhead.map(|s| (s - c.in_s) / c.speed);
+                    changed |= super::keyframe_ui::key_row(
+                        ui,
+                        l("Ses (dB)", "Volume (dB)"),
+                        &mut c.volume,
+                        0.0,
+                        at,
+                        -40.0..=12.0,
+                        false,
+                    );
+                    if c.volume.is_animated()
+                        && ui
+                            .small_button(l(
+                                "Ses keyframe'lerini temizle",
+                                "Clear volume keyframes",
+                            ))
+                            .clicked()
+                    {
+                        c.volume.clear();
+                        changed = true;
+                    }
+                }
             }
             if ui
                 .button(t!(

@@ -24,6 +24,7 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Klip başına hız (0.25x–4x), sesi kapatma, 90° döndürme
 - Otomatik ses iyileştirme (klip başına, aşağıya bakın)
 - Renkli otomatik altyazı, Türkçe ve İngilizce (aşağıya bakın)
+- Keyframe animasyonu: yazı, logo ve PiP'lerin konumu, boyutu ve opaklığı; kliplerin ses seviyesi zaman içinde değişebilir (aşağıya bakın)
 - Resim içinde resim (PiP): ana videonun üzerine ikinci bir video (webcam, ekran kaydı, yakın çekim); boyut, konum, şekil, kenarlık, ses (aşağıya bakın)
 - Seslendirme kaydı: video oynarken mikrofondan anlatım kaydet; videonun sesi altında otomatik kısılır, ses otomatik iyileştirilir, altyazıya dökülebilir (aşağıya bakın)
 - Arka plan müziği: konuşma olunca otomatik kısılır (aşağıya bakın)
@@ -143,6 +144,14 @@ Timeline'da iki klibin arasındaki noktanın üstüne gelip **+** işaretine tı
 Türler: çapraz geçiş, siyahtan / beyazdan / griden geçiş, çözülme, pikselleşme, yakınlaşma, silme, kaydırma, yumuşak silme (bu üçü ← → ↑ ↓ yönlerinde), daire açılış / kapanış, daire ve kutu maske, saat yönünde, yatay ve dikey perde. Önizleme her geçişi ffmpeg'in xfade formülleriyle aynı şekilde çizer; bir test tüm türleri gerçek dışa aktarmayla karşılaştırır.
 
 Geçiş kesim noktasının iki yanına eşit yayılır ve **videonun toplam süresini değiştirmez**: ilk yarıda giden klip oynamaya devam eder, gelen klip ilk karesinde bekler; ikinci yarıda tersi. Böylece altyazı, yazı ve müzik zamanlaması kaymaz. Ses geçişte kesintisiz devam eder. Klipler kısaysa geçiş otomatik olarak kısaltılır. Önizleme ve dışa aktarma aynı formülleri kullanır.
+
+## Keyframe animasyonu
+Yazı, logo ve PiP'lerin **yatay / dikey konumu, ölçeği ve opaklığı**, kliplerin **ses seviyesi** zaman içinde değişebilir.
+- Playhead'i öğenin üzerine getirin; inspector'daki **Animasyon (keyframe)** bölümünde bir özelliğin yanındaki **◇** düğmesi o ana keyframe ekler. Bir özellikte keyframe varken kaydırıcıyı oynatmak ya da öğeyi önizlemede sürüklemek playhead'de keyframe ekler veya günceller. **✕** o anki keyframe'i siler.
+- Keyframe'ler arasında değer yumuşakça (hızlanıp yavaşlayarak) değişir.
+- Klibin ses keyframe'leri Klip sekmesinde **Ses (dB)** satırındadır: örneğin bir anda kısıp sonra geri açmak için.
+- Timeline'da keyframe'ler küçük elmaslar olarak görünür: **tıklayınca** o ana gider, **sürükleyince** zamanını değiştirir, **sağ tıkla** silinir.
+- Önizleme ve dışa aktarma aynı eğriyi kullanır (dışa aktarmada ffmpeg ifadesi olarak); bir test ikisinin aynı sonucu verdiğini doğrular.
 
 ## Resim içinde resim (PiP)
 Medyada bir videoya sağ tık → **Resim içinde resim olarak ekle** (playhead'den başlar) ya da videoyu timeline'da kliplerin üstündeki **PiP şeridine** sürükleyip bırakın (sürüklerken şerit görünür).
@@ -266,6 +275,7 @@ src/
   media/effects.rs video efektleri (ffmpeg filtreleri, çerçeveye göre ölçekli)
   media/grade.rs   renk görünümleri ve ayarları (3D LUT), vinyet
   media/recorder.rs mikrofon kaydı (WAV)
+  keyframes.rs     keyframe izleri: yumuşak geçişli değer eğrisi, ffmpeg ifadesine çevirme
   pip.rs           resim içinde resim: şekil maskesi, kenarlık, yerleşim, ses
   voiceover.rs     seslendirme kayıtları: miksaj, video sesini kısma
   media/chroma.rs  yeşil/mavi perde: anahtar filtreleri, yeni arka plan, perde rengi ölçümü

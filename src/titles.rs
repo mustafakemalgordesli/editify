@@ -83,6 +83,8 @@ pub struct Title {
     pub image: Option<PathBuf>,
     /// 0..1, applied to text and images alike.
     pub opacity: f32,
+    /// Keyframed position, size and opacity (times from `start`).
+    pub anim: crate::keyframes::Anim,
 }
 
 impl Default for Title {
@@ -101,6 +103,7 @@ impl Default for Title {
             animation: Animation::Pop,
             image: None,
             opacity: 1.0,
+            anim: Default::default(),
         }
     }
 }
@@ -289,15 +292,41 @@ impl Title {
                 a_ = num(a)
             ));
         }
-        if self.animation == Animation::Pop {
-            let sc = format!("({POP_FROM}+{}*{ease_in})", num(1.0 - POP_FROM));
+        // Keyframes: times are from the title's start; this stream's (and
+        // the overlay's) clock is the timeline's.
+        let k = &self.anim;
+        if k.opacity.is_animated() {
+            let o = k.opacity.expr(&format!("(T-{})", num(s)), 1.0);
+            g.push_str(&format!(
+                ",geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*clip({o},0,1)'"
+            ));
+        }
+        let var = format!("(t-{})", num(s));
+        let pop = (self.animation == Animation::Pop)
+            .then(|| format!("({POP_FROM}+{}*{ease_in})", num(1.0 - POP_FROM)));
+        let keyed = k
+            .scale
+            .is_animated()
+            .then(|| format!("max(0.01,{})", k.scale.expr(&var, 1.0)));
+        let sc = match (pop, keyed) {
+            (Some(p), Some(q)) => Some(format!("{p}*{q}")),
+            (p, q) => p.or(q),
+        };
+        if let Some(sc) = sc {
             g.push_str(&format!(
                 ",scale=w='max(2,round({}*{sc}))':h='max(2,round({}*{sc}))':eval=frame",
                 img.0, img.1
             ));
         }
-        let cx = num(self.pos.0 as f64 * w as f64);
-        let cy = num(self.pos.1 as f64 * h as f64);
+        let coord = |track: &crate::keyframes::Track, base: f32, size: u32| {
+            if track.is_animated() {
+                format!("({})*{size}", track.expr(&var, base))
+            } else {
+                num(base as f64 * size as f64)
+            }
+        };
+        let cx = coord(&k.x, self.pos.0, w);
+        let cy = coord(&k.y, self.pos.1, h);
         let dy = if self.animation == Animation::Slide {
             format!("+{}*(1-{ease_in})", num(SLIDE * h as f64))
         } else {

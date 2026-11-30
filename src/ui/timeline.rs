@@ -939,6 +939,125 @@ impl EditorApp {
             self.seek(t.min(self.project.duration()));
         }
 
+        // Keyframe diamonds: click to jump, drag to retime, right-click to delete.
+        {
+            #[derive(Clone, Copy)]
+            enum Owner {
+                Title(usize),
+                Pip(usize),
+                Volume(usize),
+            }
+            // (owner, key time inside the item, item start, item length, y)
+            let mut marks: Vec<(Owner, f64, f64, f64, f32)> = Vec::new();
+            let title_y = rect.top() + RULER_H + 4.0 + TITLE_LANE / 2.0;
+            for (i, t) in self.project.titles.iter().enumerate() {
+                for kt in t.anim.key_times() {
+                    marks.push((Owner::Title(i), kt, t.start, t.end - t.start, title_y));
+                }
+            }
+            if pip_lane > 0.0 {
+                for (i, p) in self.project.pips.iter().enumerate() {
+                    for kt in p.anim.key_times() {
+                        marks.push((
+                            Owner::Pip(i),
+                            kt,
+                            p.start,
+                            p.clip.timeline_len(),
+                            pip_rect.center().y,
+                        ));
+                    }
+                }
+            }
+            let mut acc = 0.0;
+            for (i, c) in self.project.clips.iter().enumerate() {
+                for k in c.volume.keys() {
+                    marks.push((
+                        Owner::Volume(i),
+                        k.t,
+                        acc,
+                        c.timeline_len(),
+                        track.bottom() - 7.0,
+                    ));
+                }
+                acc += c.timeline_len();
+            }
+            let mut action: Option<(Owner, f64, Option<f64>)> = None; // (owner, from, Some(to) | None = delete)
+            let mut key_seek = None;
+            for (n, &(owner, kt, start, len, y)) in marks.iter().enumerate() {
+                if kt > len + 1e-6 || kt < -1e-6 {
+                    continue; // outside the item (trimmed off or before a split)
+                }
+                let x = x_of(start + kt);
+                if x < rect.left() || x > rect.right() {
+                    continue;
+                }
+                let c = pos2(x, y);
+                let resp = ui.interact(
+                    Rect::from_center_size(c, vec2(12.0, 12.0)),
+                    ui.scope_id().with(("key", n)),
+                    Sense::click_and_drag(),
+                );
+                let col = if resp.hovered() || resp.dragged() {
+                    ACCENT
+                } else {
+                    Color32::WHITE
+                };
+                painter.add(Shape::convex_polygon(
+                    vec![
+                        pos2(c.x, c.y - 5.0),
+                        pos2(c.x + 5.0, c.y),
+                        pos2(c.x, c.y + 5.0),
+                        pos2(c.x - 5.0, c.y),
+                    ],
+                    col,
+                    Stroke::new(1.0, Color32::from_gray(20)),
+                ));
+                let resp = resp.on_hover_text(l(
+                    "Keyframe: tıkla git, sürükle taşı, sağ tık sil",
+                    "Keyframe: click to go there, drag to move, right-click to delete",
+                ));
+                if resp.clicked() {
+                    key_seek = Some(start + kt);
+                }
+                if resp.dragged()
+                    && let Some(p) = pointer
+                {
+                    let to = (t_of(p.x) - start).clamp(0.0, len);
+                    action = Some((owner, kt, Some(to)));
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                }
+                resp.context_menu(|ui| {
+                    if ui.button(l("Keyframe'i sil", "Delete keyframe")).clicked() {
+                        action = Some((owner, kt, None));
+                        ui.close();
+                    }
+                });
+            }
+            if let Some((owner, from, to)) = action {
+                match (owner, to) {
+                    (Owner::Title(i), Some(to)) => {
+                        self.project.titles[i].anim.move_keys_at(from, to)
+                    }
+                    (Owner::Title(i), None) => self.project.titles[i].anim.remove_keys_at(from),
+                    (Owner::Pip(i), Some(to)) => self.project.pips[i].anim.move_keys_at(from, to),
+                    (Owner::Pip(i), None) => self.project.pips[i].anim.remove_keys_at(from),
+                    (Owner::Volume(i), to) => {
+                        let v = &mut self.project.clips[i].volume;
+                        if let Some(k) = v.key_near(from) {
+                            match to {
+                                Some(to) => v.move_key(k, to),
+                                None => v.remove(k),
+                            }
+                        }
+                        self.project.touch(); // the sound changes
+                    }
+                }
+            }
+            if let Some(t) = key_seek {
+                self.seek(t.min(self.project.duration()));
+            }
+        }
+
         // Playhead
         if dur > 0.0 {
             let x = x_of(self.playhead);

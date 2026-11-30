@@ -50,6 +50,8 @@ pub struct Pip {
     pub border: f32,
     pub border_color: Rgba,
     pub volume_db: f32,
+    /// Keyframed position, size and opacity (times from `start`).
+    pub anim: crate::keyframes::Anim,
 }
 
 impl Pip {
@@ -63,6 +65,7 @@ impl Pip {
             border: 0.0,
             border_color: [255, 255, 255, 255],
             volume_db: 0.0,
+            anim: Default::default(),
         }
     }
 
@@ -102,6 +105,8 @@ impl Pip {
             && self.border == o.border
             && self.border_color == o.border_color
             && self.volume_db == o.volume_db
+            && self.anim == o.anim
+            && a.volume == b.volume
     }
 
     /// The PiP's box in a `w`x`h` frame (even sizes; square for a circle).
@@ -214,9 +219,35 @@ pub fn overlay_filters(
     let mut cur = base.to_string();
     for (k, p) in pips.iter().enumerate() {
         let tag = format!("pip{k}");
-        let (x, y) = p.overlay_xy(w, h);
+        let a = &p.anim;
+        // Keyframes (times from the PiP's start): opacity and size are applied
+        // to the box while its clock still starts at 0, position in the overlay.
+        let mut extra = String::new();
+        if a.opacity.is_animated() {
+            let o = a.opacity.expr("T", 1.0);
+            extra.push_str(&format!(
+                ",geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*clip({o},0,1)'"
+            ));
+        }
+        if a.scale.is_animated() {
+            let (bw, bh) = p.box_size(w, h);
+            let s = format!("max(0.01,{})", a.scale.expr("t", 1.0));
+            extra.push_str(&format!(
+                ",scale=w='max(2,trunc({bw}*{s}/2)*2)':h='max(2,trunc({bh}*{s}/2)*2)':eval=frame"
+            ));
+        }
+        let (x, y) = if a.x.is_animated() || a.y.is_animated() || a.scale.is_animated() {
+            let var = format!("(t-{})", num(p.start));
+            (
+                format!("'({})*{w}-w/2'", a.x.expr(&var, p.pos.0)),
+                format!("'({})*{h}-h/2'", a.y.expr(&var, p.pos.1)),
+            )
+        } else {
+            let (x, y) = p.overlay_xy(w, h);
+            (x.to_string(), y.to_string())
+        };
         g.push_str(&format!(
-            ";[{}:v]{},setpts=PTS-STARTPTS+{}/TB[{tag}];[{cur}][{tag}]overlay=x={x}:y={y}:\
+            ";[{}:v]{}{extra},setpts=PTS-STARTPTS+{}/TB[{tag}];[{cur}][{tag}]overlay=x={x}:y={y}:\
              eof_action=pass:format=auto[{tag}o]",
             first + k,
             p.chain(w, h, fps, 0.0, &tag),

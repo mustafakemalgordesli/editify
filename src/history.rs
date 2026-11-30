@@ -62,6 +62,7 @@ pub fn same_edits(a: &Snapshot, b: &Snapshot) -> bool {
                 && x.grade == y.grade
                 && x.motion == y.motion
                 && x.effects == y.effects
+                && x.volume == y.volume
         })
 }
 

@@ -10,6 +10,7 @@ mod captions;
 mod cli;
 mod file_actions;
 mod history;
+mod keyframes;
 mod library;
 mod media;
 mod media_bin;

@@ -48,6 +48,12 @@ struct FileClip {
     motion: Motion,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     effects: Vec<crate::media::effects::Effect>,
+    #[serde(default, skip_serializing_if = "is_still")]
+    volume: crate::keyframes::Track,
+}
+
+fn is_still(t: &crate::keyframes::Track) -> bool {
+    !t.is_animated()
 }
 
 /// A picture-in-picture as stored: the clip's edits plus placement.
@@ -65,6 +71,8 @@ struct FilePip {
     border_color: [u8; 4],
     #[serde(default)]
     volume_db: f32,
+    #[serde(default)]
+    anim: crate::keyframes::Anim,
 }
 
 fn white() -> [u8; 4] {
@@ -87,6 +95,7 @@ fn file_clip(c: &crate::project::Clip) -> FileClip {
         grade: c.grade,
         motion: c.motion,
         effects: c.effects.clone(),
+        volume: c.volume.clone(),
     }
 }
 
@@ -145,6 +154,7 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
                 border: p.border,
                 border_color: p.border_color,
                 volume_db: p.volume_db,
+                anim: p.anim.clone(),
             })
             .collect(),
     };
@@ -288,6 +298,7 @@ fn from_json(
             };
             c.grade = g;
             c.motion = fc.motion;
+            c.volume = fc.volume.sanitized();
             c.effects = fc
                 .effects
                 .iter()
@@ -351,6 +362,7 @@ fn from_json(
             0.0
         };
         p.border_color = fp.border_color;
+        p.anim = fp.anim.sanitized();
         p.volume_db = if fp.volume_db.is_finite() {
             fp.volume_db.clamp(-30.0, 12.0)
         } else {
@@ -392,6 +404,7 @@ fn from_json(
             1.0
         };
         t.pos = (t.pos.0.clamp(0.0, 1.0), t.pos.1.clamp(0.0, 1.0));
+        t.anim = t.anim.sanitized();
         // An image overlay's file is looked up like the clips.
         if let Some(img) = &t.image {
             match find(img) {
@@ -555,7 +568,11 @@ mod tests {
             pp.border = 0.04;
             pp.pos = (0.2, 0.3);
             pp.volume_db = -6.0;
+            pp.anim.x.set(0.5, 0.1);
+            pp.anim.x.set(1.5, 0.9);
         }
+        p.clips[0].volume.set(0.0, -20.0);
+        p.clips[0].volume.set(1.0, 0.0);
         let unused = dir.join("broll.mp4");
         std::fs::write(&unused, b"x").unwrap();
         p.add_media(&[media.clone(), unused.clone(), media.clone()]);
@@ -631,7 +648,9 @@ mod tests {
             (take.as_path(), 1.25, 3.5, -2.0)
         );
         assert_eq!(loaded.project.voiceover_duck, 0.4);
+        assert_eq!(loaded.project.clips[0].volume.keys().len(), 2);
         let pp = &loaded.project.pips[0];
+        assert!((pp.anim.x.value_at(1.0, 0.0) - 0.5).abs() < 1e-5);
         assert_eq!((pp.start, pp.clip.in_s, pp.clip.out_s), (1.5, 2.0, 4.0));
         assert_eq!(
             (pp.shape, pp.border, pp.pos, pp.volume_db),

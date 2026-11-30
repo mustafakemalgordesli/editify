@@ -168,6 +168,12 @@ impl EditorApp {
         }
         ui.separator();
 
+        // ---- keyframes ----
+        let at = p.visible_at(playhead).then(|| playhead - p.start);
+        let pos = p.pos;
+        super::keyframe_ui::anim_rows(ui, &mut p.anim, pos, at);
+        ui.separator();
+
         // ---- sound ----
         if p.clip.info.has_audio {
             ui.label(RichText::new(l("Ses", "Sound")).strong());

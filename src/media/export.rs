@@ -97,6 +97,9 @@ fn clip_audio_chain(c: &crate::project::Clip, i: usize) -> String {
 pub fn timeline_audio_args(project: &Project, t: f64) -> Option<Vec<String>> {
     let (first, src) = project.locate(t)?;
     let mut clips: Vec<crate::project::Clip> = project.clips[first..].to_vec();
+    // The stream starts inside the first clip: its keyframes move earlier.
+    let into = (src - clips[0].in_s) / clips[0].speed;
+    clips[0].volume = clips[0].volume.shifted(-into);
     clips[0].in_s = src;
     let mut a = Vec::new();
     let mut g = String::new();

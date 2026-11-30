@@ -8,6 +8,19 @@ use crate::media::export::output_format;
 use crate::media::framing::{Fill, OutputFormat, is_cropped};
 use crate::util::{fmt_time, shortcut};
 
+/// Moves an overlay by `(dx, dy)` (fractions of the frame). An animated
+/// axis gets a keyframe at `at` (seconds into the item); a still one moves.
+fn move_point(pos: &mut (f32, f32), anim: &mut crate::keyframes::Anim, at: f64, dx: f32, dy: f32) {
+    for (track, base, d) in [(&mut anim.x, &mut pos.0, dx), (&mut anim.y, &mut pos.1, dy)] {
+        if track.is_animated() {
+            let v = (track.value_at(at, *base) + d).clamp(0.0, 1.0);
+            track.set(at.max(0.0), v);
+        } else {
+            *base = (*base + d).clamp(0.0, 1.0);
+        }
+    }
+}
+
 impl EditorApp {
     pub(crate) fn top_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("top_bar").show(ui, |ui| {
@@ -254,20 +267,22 @@ impl EditorApp {
             } else {
                 (0.0, 1.0, 0.0)
             };
+            // Keyframes (same curves as the export).
+            let (kx, ky, ks, ko) = t.anim.at(self.playhead - t.start, t.pos);
             let center = pos2(
-                img.left() + t.pos.0 * w as f32 * k,
-                img.top() + (t.pos.1 + dy) * h as f32 * k,
+                img.left() + kx * w as f32 * k,
+                img.top() + (ky + dy) * h as f32 * k,
             );
-            let r = Rect::from_center_size(center, tex.size * k * scale);
+            let r = Rect::from_center_size(center, tex.size * k * scale * ks);
             painter.image(
                 tex.texture.id(),
                 r,
                 Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                Color32::WHITE.gamma_multiply(alpha),
+                Color32::WHITE.gamma_multiply(alpha * ko),
             );
             let full = Rect::from_center_size(
-                pos2(center.x, img.top() + t.pos.1 * h as f32 * k),
-                tex.size * k,
+                pos2(center.x, img.top() + ky * h as f32 * k),
+                tex.size * k * ks,
             );
             if selected {
                 painter.rect_stroke(
@@ -296,11 +311,15 @@ impl EditorApp {
             if !p.visible_at(self.playhead) {
                 continue;
             }
-            let (x, y) = p.overlay_xy(w, h);
+            // Keyframes (same curves as the export).
+            let (kx, ky, ks, ko) = p.anim.at(self.playhead - p.start, p.pos);
             let (bw, bh) = p.box_size(w, h);
-            let r = Rect::from_min_size(
-                pos2(img.left() + x as f32 * k, img.top() + y as f32 * k),
-                vec2(bw as f32 * k, bh as f32 * k),
+            let r = Rect::from_center_size(
+                pos2(
+                    img.left() + kx * w as f32 * k,
+                    img.top() + ky * h as f32 * k,
+                ),
+                vec2(bw as f32 * k * ks, bh as f32 * k * ks),
             );
             if let Some(tex) = self
                 .pip_players
@@ -311,7 +330,7 @@ impl EditorApp {
                     tex.id(),
                     r,
                     Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                    Color32::WHITE,
+                    Color32::WHITE.gamma_multiply(ko),
                 );
             }
             if self.selected_pip == Some(p.id()) && !self.playing {
@@ -359,9 +378,10 @@ impl EditorApp {
                 && let Some(i) = self.project.pip_index(id)
             {
                 let d = resp.drag_delta();
+                let playhead = self.playhead;
                 let p = &mut self.project.pips[i];
-                p.pos.0 = (p.pos.0 + d.x / img.width()).clamp(0.0, 1.0);
-                p.pos.1 = (p.pos.1 + d.y / img.height()).clamp(0.0, 1.0);
+                let (dx, dy) = (d.x / img.width(), d.y / img.height());
+                move_point(&mut p.pos, &mut p.anim, playhead - p.start, dx, dy);
                 resp.ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
             }
             if !resp.dragged() {
@@ -402,9 +422,10 @@ impl EditorApp {
                 && let Some(i) = self.project.title_index(id)
             {
                 let d = resp.drag_delta();
+                let playhead = self.playhead;
                 let t = &mut self.project.titles[i];
-                t.pos.0 = (t.pos.0 + d.x / img.width()).clamp(0.0, 1.0);
-                t.pos.1 = (t.pos.1 + d.y / img.height()).clamp(0.0, 1.0);
+                let (dx, dy) = (d.x / img.width(), d.y / img.height());
+                move_point(&mut t.pos, &mut t.anim, playhead - t.start, dx, dy);
                 resp.ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
             }
             if !resp.dragged() {

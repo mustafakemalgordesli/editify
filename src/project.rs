@@ -121,6 +121,8 @@ pub struct Clip {
     pub motion: crate::media::framing::Motion,
     /// Video effects, applied in order.
     pub effects: Vec<crate::media::effects::Effect>,
+    /// Keyframed volume in dB (times from the clip's start on the timeline).
+    pub volume: crate::keyframes::Track,
 }
 
 impl Clip {
@@ -196,6 +198,13 @@ impl Clip {
         if (self.speed - 1.0).abs() > 1e-6 {
             f.extend(atempo_chain(self.speed));
         }
+        // After the speed change, the clock is the clip's timeline time.
+        if self.volume.is_animated() {
+            f.push(format!(
+                "volume='pow(10,({})/20)':eval=frame",
+                self.volume.expr("t", 0.0)
+            ));
+        }
         f
     }
 }
@@ -255,6 +264,7 @@ impl Project {
             grade: Default::default(),
             motion: Default::default(),
             effects: Vec::new(),
+            volume: Default::default(),
         });
         self.touch();
     }
@@ -547,6 +557,9 @@ impl Project {
                 self.next_id += 1;
                 piece.id = self.next_id;
             }
+            piece.volume = original
+                .volume
+                .shifted(-(s - original.in_s) / original.speed);
             piece.in_s = s;
             piece.out_s = e;
             piece.captions.retain(|c| c.end() > s && c.start() < e);
@@ -604,6 +617,7 @@ impl Project {
         let mut second = c.clone();
         second.id = self.next_id;
         second.in_s = src;
+        second.volume = second.volume.shifted(-(src - c.in_s) / c.speed);
         self.clips[i].out_s = src;
         // The original transition stays at the original end (on the second half).
         self.clips[i].transition.kind = TransitionKind::None;
@@ -844,5 +858,19 @@ mod tests {
         let vo = tl.iter().find(|c| c.2 == "merhaba dünya").unwrap();
         assert_eq!((vo.0, vo.1), (4.2, 5.5));
         assert!(tl.windows(2).all(|x| x[0].0 <= x[1].0));
+    }
+
+    #[test]
+    fn splitting_keeps_volume_keyframes_in_place() {
+        let mut p = project();
+        p.clips[0].volume.set(1.0, -20.0);
+        p.clips[0].volume.set(6.0, 0.0);
+        assert!(p.split_at(4.0));
+        // The second half starts 4 s later, so its keys move 4 s earlier (the
+        // one before its start is kept, so the curve continues across the cut).
+        let second: Vec<f64> = p.clips[1].volume.keys().iter().map(|k| k.t).collect();
+        assert_eq!(second, [-3.0, 2.0]);
+        // Same loudness at the same timeline moment, before and after the split.
+        assert_eq!(p.clips[1].volume.value_at(1.0, 0.0), p.clips[0].volume.value_at(5.0, 0.0));
     }
 }

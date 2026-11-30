@@ -296,6 +296,11 @@ impl EditorApp {
                 });
         });
 
+        ui.add_space(6.0);
+        let at = (playhead >= t.start && playhead < t.end).then(|| playhead - t.start);
+        let pos = t.pos;
+        super::keyframe_ui::anim_rows(ui, &mut t.anim, pos, at);
+
         ui.add_space(10.0);
         if ui.button(l("🗑 Sil", "🗑 Delete")).clicked() {
             delete = true;

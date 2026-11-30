@@ -1,4 +1,5 @@
 mod inspector;
+mod keyframe_ui;
 mod media_panel;
 mod music_panel;
 mod pip_panel;
