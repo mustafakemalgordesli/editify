@@ -2,6 +2,7 @@ pub mod audio;
 pub mod chroma;
 pub mod color;
 pub mod decoder;
+pub mod effects;
 pub mod encoder;
 pub mod enhance;
 pub mod export;

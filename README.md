@@ -33,7 +33,8 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Yazı ekleme: videonun istediğin yerine başlık ya da açıklama, renk, kutu ve animasyonla (aşağıya bakın)
 - Renk filtreleri ve ayarları: hazır görünümler, parlaklık, kontrast, doygunluk, sıcaklık, vinyet (aşağıya bakın)
 - Yeşil / mavi perde kaldırma: arkaplanı renk, resim ya da videoyla değiştirir (aşağıya bakın)
-- Klipler arası geçişler: çapraz geçiş, siyahtan/beyazdan geçiş, silme, kaydırma, daire (aşağıya bakın)
+- Klipler arası geçişler: 18 tür (çapraz, siyah/beyaz/gri geçiş, çözülme, pikselleşme, yakınlaşma, silme/kaydırma/yumuşak silme 4 yönde, daire, maske, saat yönü, perde) (aşağıya bakın)
+- Video efektleri: bulanıklık, keskinlik, RGB ayrışma, sarsıntı, nabız, film greni, VHS, pikselleştirme, ayna, negatif, hayalet iz; klip başına birden çok (aşağıya bakın)
 - Geri al / yinele (100 adım). Bir sürükleme ya da kaydırıcı hareketi tek adım sayılır.
 - Projeyi `.editify` dosyası olarak kaydetme ve açma. Kaydedilmemiş değişiklik varsa pencere başlığında `•` görünür; yeni proje açarken, başka proje açarken ya da çıkarken (pencereyi kapatma, ⌘Q / Ctrl+Q, Alt+F4) sorulur.
 - Otomatik kaydetme ve çökme sonrası kurtarma (aşağıya bakın)
@@ -107,6 +108,9 @@ Klip sekmesi → **Renk**:
 
 Görünüm ve ayarlar tek bir renk tablosunda (3D LUT) birleştirilip tek filtreyle uygulanır; önizleme ve dışa aktarma aynı tabloyu kullanır. Yeşil perdeli klipte renk ayarı kişiye uygulanır, yeni arka plana değil.
 
+## Efektler
+Klip sekmesi → **Efektler** → **+ Efekt ekle**: Bulanıklık, Keskinlik, RGB ayrışma, Sarsıntı, Nabız (zoom), Film greni, VHS, Pikselleştir, Ayna, Ayna (yarım), Negatif, Hayalet iz. Her efektin bir güç kaydırıcısı vardır; bir klibe birden çok efekt eklenebilir, ↓ ile sıraları değişir, ✕ ile kaldırılır. Efektler çerçevenin boyutuna göre ölçeklenir, bu yüzden önizleme dışa aktarmayla aynı görünür (film greni ve VHS doğası gereği her karede rastgeledir).
+
 ## Yeşil / mavi perde (arka plan kaldırma)
 Yeşil ya da mavi perde önünde çekilmiş bir klibi seç → Klip sekmesi → **Arka planı kaldır** → **Yeşil / mavi perdeyi kaldır**. Perde rengi o anki kareden otomatik ölçülür (gerçek perdeler hiçbir zaman tam yeşil değildir; ölçülen renk çok daha temiz sonuç verir).
 - **Yeşil / Mavi** hazır renkleri, renk seçici ve **🎯 Algıla** (playhead'deki kareden yeniden ölçer).
@@ -133,7 +137,7 @@ Fotoğrafları (png, jpg, jpeg, webp, bmp) video gibi medyaya ekleyip timeline'a
 ## Geçişler
 Timeline'da iki klibin arasındaki noktanın üstüne gelip **+** işaretine tıkla: çapraz geçiş eklenir. Klip sekmesindeki **Sonraki klibe geçiş** bölümünden türü ve süresini (0.2–2 sn) değiştir; **Tüm kesimlere uygula** aynı geçişi her klip arasına koyar.
 
-Türler: çapraz geçiş, siyahtan geçiş, beyazdan geçiş, silme, kaydırma, daire.
+Türler: çapraz geçiş, siyahtan / beyazdan / griden geçiş, çözülme, pikselleşme, yakınlaşma, silme, kaydırma, yumuşak silme (bu üçü ← → ↑ ↓ yönlerinde), daire açılış / kapanış, daire ve kutu maske, saat yönünde, yatay ve dikey perde. Önizleme her geçişi ffmpeg'in xfade formülleriyle aynı şekilde çizer; bir test tüm türleri gerçek dışa aktarmayla karşılaştırır.
 
 Geçiş kesim noktasının iki yanına eşit yayılır ve **videonun toplam süresini değiştirmez**: ilk yarıda giden klip oynamaya devam eder, gelen klip ilk karesinde bekler; ikinci yarıda tersi. Böylece altyazı, yazı ve müzik zamanlaması kaymaz. Ses geçişte kesintisiz devam eder. Klipler kısaysa geçiş otomatik olarak kısaltılır. Önizleme ve dışa aktarma aynı formülleri kullanır.
 
@@ -246,6 +250,7 @@ src/
   media/framing.rs çıktı formatı, kırpma / bulanık arka plan filtreleri
   media/music.rs   arka plan müziği: seviye, fade, konuşmada kısma (ducking)
   media/waveform.rs timeline dalga formları için ses tepe değerleri
+  media/effects.rs video efektleri (ffmpeg filtreleri, çerçeveye göre ölçekli)
   media/grade.rs   renk görünümleri ve ayarları (3D LUT), vinyet
   media/recorder.rs mikrofon kaydı (WAV)
   voiceover.rs     seslendirme kayıtları: miksaj, video sesini kısma

@@ -113,6 +113,11 @@ pub fn video_chain(
     {
         chain = format!("{grade},{chain}");
     }
+    // Effects work on the finished frame, before the vignette.
+    if let Some(fx) = crate::media::effects::chain(&clip.effects, w, h, offset, tag) {
+        chain.push(',');
+        chain.push_str(&fx);
+    }
     if let Some(v) = clip.grade.vignette_filter() {
         chain.push(',');
         chain.push_str(&v);
@@ -467,6 +472,7 @@ mod photo_e2e {
         p.clips[0].transition = Transition {
             kind: TransitionKind::Fade,
             duration: 0.6,
+            ..Default::default()
         };
         assert!((p.duration() - 5.0).abs() < 1e-9);
 

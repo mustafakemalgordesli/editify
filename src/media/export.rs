@@ -248,10 +248,10 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
             let h = project.transition_half(i - 1);
             let seg = project.clips[i].timeline_len() + h + project.transition_half(i);
             if h > 0.0 {
-                let kind = project.clips[i - 1].transition.kind;
+                let tr = project.clips[i - 1].transition;
                 g.push_str(&format!(
                     "[{cur}][v{i}]xfade=transition={}:duration={}:offset={}[{out}];",
-                    kind.xfade(),
+                    tr.xfade(),
                     num(2.0 * h),
                     num(acc - 2.0 * h)
                 ));
@@ -1174,6 +1174,7 @@ mod tests {
         p.clips[0].transition = Transition {
             kind: TransitionKind::Wipe,
             duration: 1.0,
+            ..Default::default()
         };
         with_caption(&mut p);
         p.music = Some(Music {
@@ -1227,6 +1228,7 @@ mod tests {
         p.clips[1].transition = Transition {
             kind: TransitionKind::Fade,
             duration: 2.0,
+            ..Default::default()
         };
         let g = build_filter_graph(&p, &[]);
         assert!(g.contains("[v0][v1]concat=n=2:v=1:a=0[x1]"), "{g}");
@@ -1288,6 +1290,7 @@ mod tests {
         p.clips[0].transition = Transition {
             kind: TransitionKind::Slide,
             duration: 0.8,
+            ..Default::default()
         };
         p.music = Some(Music {
             path: song,

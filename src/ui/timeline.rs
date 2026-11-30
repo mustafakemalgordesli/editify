@@ -541,6 +541,9 @@ impl EditorApp {
             if c.info.still {
                 tags.push(l("foto", "photo").into());
             }
+            if !c.effects.is_empty() {
+                tags.push(format!("fx×{}", c.effects.len()));
+            }
             if c.motion != crate::media::framing::Motion::None {
                 tags.push(c.motion.label().to_lowercase());
             }

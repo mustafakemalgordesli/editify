@@ -119,6 +119,8 @@ pub struct Clip {
     pub grade: crate::media::grade::Grade,
     /// Slow zoom or pan over the clip.
     pub motion: crate::media::framing::Motion,
+    /// Video effects, applied in order.
+    pub effects: Vec<crate::media::effects::Effect>,
 }
 
 impl Clip {
@@ -250,6 +252,7 @@ impl Project {
             key: None,
             grade: Default::default(),
             motion: Default::default(),
+            effects: Vec::new(),
         });
         self.touch();
     }
@@ -292,14 +295,14 @@ impl Project {
 
     /// The transition playing at timeline time `t`:
     /// `(index of the outgoing clip, kind, progress 0..1, time of the cut)`.
-    pub fn transition_at(&self, t: f64) -> Option<(usize, TransitionKind, f64, f64)> {
+    pub fn transition_at(&self, t: f64) -> Option<(usize, Transition, f64, f64)> {
         let mut cut = 0.0;
         for i in 0..self.clips.len().saturating_sub(1) {
             cut += self.clips[i].timeline_len();
             let h = self.transition_half(i);
             if h > 0.0 && t >= cut - h && t < cut + h {
                 let p = (t - (cut - h)) / (2.0 * h);
-                return Some((i, self.clips[i].transition.kind, p, cut));
+                return Some((i, self.clips[i].transition, p, cut));
             }
             if cut - h > t {
                 break;
@@ -797,7 +800,10 @@ mod tests {
             ..Default::default()
         });
         // Before the take: the clip's caption.
-        assert!(matches!(p.caption_shown(1.0), Some((CaptionKey::Clip(0, 0), _, 0))));
+        assert!(matches!(
+            p.caption_shown(1.0),
+            Some((CaptionKey::Clip(0, 0), _, 0))
+        ));
         // During the take (4 s + 1.0 s = second word): the voiceover's caption.
         let (key, cap, word) = p.caption_shown(5.0).unwrap();
         assert_eq!((key, word), (CaptionKey::Voiceover(0, 0), 1));

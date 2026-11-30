@@ -46,6 +46,8 @@ struct FileClip {
     grade: Grade,
     #[serde(default)]
     motion: Motion,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    effects: Vec<crate::media::effects::Effect>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -96,6 +98,7 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
                 key: c.key.clone(),
                 grade: c.grade,
                 motion: c.motion,
+                effects: c.effects.clone(),
             })
             .collect(),
         caption_style: project.caption_style.clone(),
@@ -238,6 +241,18 @@ fn from_json(
             };
             c.grade = g;
             c.motion = fc.motion;
+            c.effects = fc
+                .effects
+                .iter()
+                .map(|e| crate::media::effects::Effect {
+                    amount: if e.amount.is_finite() {
+                        e.amount.clamp(0.0, 1.0)
+                    } else {
+                        0.5
+                    },
+                    ..*e
+                })
+                .collect();
             c.transition.duration = c
                 .transition
                 .duration
@@ -372,6 +387,7 @@ mod tests {
         p.clips[0].transition = Transition {
             kind: transition::TransitionKind::Circle,
             duration: 1.2,
+            ..Default::default()
         };
         p.export = crate::media::export_settings::Preset::WhatsApp.settings();
         let take = dir.join("take.wav");
@@ -389,6 +405,10 @@ mod tests {
         p.add_media(&[media.clone(), unused.clone(), media.clone()]);
         let bg = dir.join("beach.png");
         std::fs::write(&bg, b"x").unwrap();
+        p.clips[0].effects = vec![crate::media::effects::Effect {
+            kind: crate::media::effects::EffectKind::Vhs,
+            amount: 0.8,
+        }];
         p.clips[0].grade = Grade {
             preset: Preset::Cinematic,
             amount: 0.7,
@@ -448,6 +468,8 @@ mod tests {
             (take.as_path(), 1.25, 3.5, -2.0)
         );
         assert_eq!(loaded.project.voiceover_duck, 0.4);
+        assert_eq!(c.effects[0].kind, crate::media::effects::EffectKind::Vhs);
+        assert_eq!(c.effects[0].amount, 0.8);
         assert_eq!(c.grade.preset, Preset::Cinematic);
         assert_eq!(
             (c.grade.amount, c.grade.warmth, c.grade.vignette),

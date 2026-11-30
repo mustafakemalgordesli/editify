@@ -596,7 +596,7 @@ impl EditorApp {
 
     /// Inside a transition, mixes the frame with the other clip's edge frame.
     fn blend_transition(&self, t: f64, image: egui::ColorImage) -> egui::ColorImage {
-        let Some((i, kind, p, cut)) = self.project.transition_at(t) else {
+        let Some((i, tr, p, cut)) = self.project.transition_at(t) else {
             return image;
         };
         let Some(st) = &self.trans_stills else {
@@ -616,7 +616,7 @@ impl EditorApp {
             (other, &image)
         };
         let [w, h] = image.size;
-        let mixed = crate::media::transition::blend(kind, a.as_raw(), b.as_raw(), w, h, p as f32);
+        let mixed = crate::media::transition::blend(tr, a.as_raw(), b.as_raw(), w, h, p as f32);
         egui::ColorImage::from_rgba_unmultiplied(image.size, &mixed)
     }
 

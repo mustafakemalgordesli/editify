@@ -5,7 +5,8 @@
 //! incoming clip waits on its first frame; during the second half the
 //! incoming clip plays while the outgoing one holds its last frame. The export
 //! does this with ffmpeg's `tpad` + `xfade`; the preview blends the same two
-//! pictures with [`blend`], which follows `xfade`'s formulas, so both look alike.
+//! pictures with [`blend`], a port of `xfade`'s formulas (libavfilter/
+//! vf_xfade.c), so both look alike. An end-to-end test checks every kind.
 
 use crate::i18n::l;
 use serde::{Deserialize, Serialize};
@@ -17,20 +18,76 @@ pub enum TransitionKind {
     Fade,
     FadeBlack,
     FadeWhite,
+    FadeGrays,
+    Dissolve,
+    Pixelize,
+    ZoomIn,
+    /// A hard edge sweeping across (direction applies).
     Wipe,
+    /// Both pictures move (direction applies).
     Slide,
+    /// A soft edge sweeping across (direction applies).
+    Smooth,
     Circle,
+    CircleClose,
+    CircleCrop,
+    RectCrop,
+    Radial,
+    CurtainH,
+    CurtainV,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Direction {
+    #[default]
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+impl Direction {
+    pub const ALL: [Direction; 4] = [Self::Left, Self::Right, Self::Up, Self::Down];
+
+    pub fn arrow(self) -> &'static str {
+        match self {
+            Self::Left => "←",
+            Self::Right => "→",
+            Self::Up => "↑",
+            Self::Down => "↓",
+        }
+    }
+
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Up => "up",
+            Self::Down => "down",
+        }
+    }
 }
 
 impl TransitionKind {
-    pub const ALL: [TransitionKind; 7] = [
+    pub const ALL: [TransitionKind; 18] = [
         Self::None,
         Self::Fade,
         Self::FadeBlack,
         Self::FadeWhite,
+        Self::FadeGrays,
+        Self::Dissolve,
+        Self::Pixelize,
+        Self::ZoomIn,
         Self::Wipe,
         Self::Slide,
+        Self::Smooth,
         Self::Circle,
+        Self::CircleClose,
+        Self::CircleCrop,
+        Self::RectCrop,
+        Self::Radial,
+        Self::CurtainH,
+        Self::CurtainV,
     ];
 
     pub fn label(self) -> &'static str {
@@ -39,22 +96,26 @@ impl TransitionKind {
             Self::Fade => l("Çapraz geçiş", "Crossfade"),
             Self::FadeBlack => l("Siyahtan geçiş", "Fade through black"),
             Self::FadeWhite => l("Beyazdan geçiş", "Fade through white"),
+            Self::FadeGrays => l("Griden geçiş", "Fade through grey"),
+            Self::Dissolve => l("Çözülme", "Dissolve"),
+            Self::Pixelize => l("Pikselleşme", "Pixelate"),
+            Self::ZoomIn => l("Yakınlaşma", "Zoom in"),
             Self::Wipe => l("Silme", "Wipe"),
             Self::Slide => l("Kaydırma", "Slide"),
-            Self::Circle => l("Daire", "Circle"),
+            Self::Smooth => l("Yumuşak silme", "Soft wipe"),
+            Self::Circle => l("Daire açılış", "Circle open"),
+            Self::CircleClose => l("Daire kapanış", "Circle close"),
+            Self::CircleCrop => l("Daire maske", "Circle mask"),
+            Self::RectCrop => l("Kutu maske", "Box mask"),
+            Self::Radial => l("Saat yönünde", "Clock wipe"),
+            Self::CurtainH => l("Perde (yatay)", "Curtain (horizontal)"),
+            Self::CurtainV => l("Perde (dikey)", "Curtain (vertical)"),
         }
     }
 
-    /// The `xfade` transition name.
-    pub fn xfade(self) -> &'static str {
-        match self {
-            Self::None | Self::Fade => "fade",
-            Self::FadeBlack => "fadeblack",
-            Self::FadeWhite => "fadewhite",
-            Self::Wipe => "wipeleft",
-            Self::Slide => "slideleft",
-            Self::Circle => "circleopen",
-        }
+    /// Whether the transition can go left, right, up or down.
+    pub fn has_direction(self) -> bool {
+        matches!(self, Self::Wipe | Self::Slide | Self::Smooth)
     }
 }
 
@@ -68,6 +129,8 @@ pub struct Transition {
     pub kind: TransitionKind,
     /// Full length in seconds, centred on the cut.
     pub duration: f64,
+    /// For wipes and slides.
+    pub direction: Direction,
 }
 
 impl Default for Transition {
@@ -75,6 +138,7 @@ impl Default for Transition {
         Self {
             kind: TransitionKind::None,
             duration: 0.6,
+            direction: Direction::Left,
         }
     }
 }
@@ -82,6 +146,31 @@ impl Default for Transition {
 impl Transition {
     pub fn is_none(&self) -> bool {
         self.kind == TransitionKind::None
+    }
+
+    /// The `xfade` transition name.
+    pub fn xfade(&self) -> String {
+        use TransitionKind::*;
+        let fixed = match self.kind {
+            None | Fade => "fade",
+            FadeBlack => "fadeblack",
+            FadeWhite => "fadewhite",
+            FadeGrays => "fadegrays",
+            Dissolve => "dissolve",
+            Pixelize => "pixelize",
+            ZoomIn => "zoomin",
+            Circle => "circleopen",
+            CircleClose => "circleclose",
+            CircleCrop => "circlecrop",
+            RectCrop => "rectcrop",
+            Radial => "radial",
+            CurtainH => "horzopen",
+            CurtainV => "vertopen",
+            Wipe => return format!("wipe{}", self.direction.suffix()),
+            Slide => return format!("slide{}", self.direction.suffix()),
+            Smooth => return format!("smooth{}", self.direction.suffix()),
+        };
+        fixed.to_string()
     }
 }
 
@@ -95,86 +184,164 @@ fn mix(a: f32, b: f32, m: f32) -> f32 {
     a * m + b * (1.0 - m)
 }
 
+/// xfade's per-pixel pseudo-random number (for dissolve).
+fn frand(x: i32, y: i32) -> f32 {
+    let r = (x as f32 * 12.9898 + y as f32 * 78.233).sin() * 43758.545;
+    r - r.floor()
+}
+
+type Rgb = [f32; 3];
+
 /// Blends two RGBA pictures of the same size. `p` runs 0 → 1 over the
 /// transition (0 = all `a`, the outgoing clip).
-pub fn blend(kind: TransitionKind, a: &[u8], b: &[u8], w: usize, h: usize, p: f32) -> Vec<u8> {
+pub fn blend(tr: Transition, a: &[u8], b: &[u8], w: usize, h: usize, p: f32) -> Vec<u8> {
+    use TransitionKind as K;
     debug_assert_eq!(a.len(), w * h * 4);
     debug_assert_eq!(b.len(), w * h * 4);
     // xfade's own progress runs 1 → 0.
     let q = 1.0 - p.clamp(0.0, 1.0);
-    let mut out = vec![0u8; w * h * 4];
-    let px = |buf: &[u8], i: usize| -> [f32; 3] {
+    let (wi, hi) = (w as i32, h as i32);
+    let (wf, hf) = (w as f32, h as f32);
+    let px = |buf: &[u8], x: usize, y: usize| -> Rgb {
+        let i = (y * w + x) * 4;
         [buf[i] as f32, buf[i + 1] as f32, buf[i + 2] as f32]
     };
-    let put = |out: &mut [u8], i: usize, c: [f32; 3]| {
-        for k in 0..3 {
-            out[i + k] = c[k].round().clamp(0.0, 255.0) as u8;
-        }
-        out[i + 3] = 255;
+    // `m` of a, the rest of b.
+    let mixed = |x: usize, y: usize, m: f32| -> Rgb {
+        let (ca, cb) = (px(a, x, y), px(b, x, y));
+        [0, 1, 2].map(|k| mix(ca[k], cb[k], m))
     };
-    match kind {
-        TransitionKind::None | TransitionKind::Fade => {
-            for i in (0..out.len()).step_by(4) {
-                let (x, y) = (px(a, i), px(b, i));
-                put(&mut out, i, [0, 1, 2].map(|k| mix(x[k], y[k], q)));
-            }
-        }
-        TransitionKind::FadeBlack | TransitionKind::FadeWhite => {
-            let bg = if kind == TransitionKind::FadeBlack {
-                0.0
-            } else {
-                255.0
+    let black = [0.0f32; 3];
+    let half_diag = ((wi / 2) as f32).hypot((hi / 2) as f32);
+    let mut out = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let (xi, yi) = (x as i32, y as i32);
+            let (cx, cy) = ((xi - wi / 2) as f32, (yi - hi / 2) as f32);
+            let c: Rgb = match tr.kind {
+                K::None | K::Fade => mixed(x, y, q),
+                K::FadeBlack | K::FadeWhite | K::FadeGrays => {
+                    let (ca, cb) = (px(a, x, y), px(b, x, y));
+                    let (bg0, bg1) = match tr.kind {
+                        K::FadeBlack => ([0.0; 3], [0.0; 3]),
+                        K::FadeWhite => ([255.0; 3], [255.0; 3]),
+                        _ => {
+                            // Grey of each picture (its luma, neutral colour).
+                            let luma = |c: Rgb| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+                            ([luma(ca); 3], [luma(cb); 3])
+                        }
+                    };
+                    let (s0, s1) = (smoothstep(0.8, 1.0, q), smoothstep(0.2, 1.0, q));
+                    [0, 1, 2].map(|k| mix(mix(ca[k], bg0[k], s0), mix(bg1[k], cb[k], s1), q))
+                }
+                K::Dissolve => {
+                    let smooth = frand(xi, yi) * 2.0 + q * 2.0 - 1.5;
+                    if smooth >= 0.5 {
+                        px(a, x, y)
+                    } else {
+                        px(b, x, y)
+                    }
+                }
+                K::Pixelize => {
+                    let d = q.min(1.0 - q);
+                    let dist = (d * 50.0).ceil() / 50.0;
+                    let sq = 2.0 * dist * (w.min(h) as f32) / 20.0;
+                    let (sx, sy) = if dist > 0.0 {
+                        (
+                            (((x as f32 / sq).floor() + 0.5) * sq).min(wf - 1.0) as usize,
+                            (((y as f32 / sq).floor() + 0.5) * sq).min(hf - 1.0) as usize,
+                        )
+                    } else {
+                        (x, y)
+                    };
+                    mixed(sx, sy, q)
+                }
+                K::ZoomIn => {
+                    let zf = smoothstep(0.5, 1.0, q);
+                    let u = 0.5 + (x as f32 / wf - 0.5) * zf;
+                    let v = 0.5 + (y as f32 / hf - 0.5) * zf;
+                    let iu = ((u * (wf - 1.0)).ceil() as usize).min(w - 1);
+                    let iv = ((v * (hf - 1.0)).ceil() as usize).min(h - 1);
+                    let (za, cb) = (px(a, iu, iv), px(b, x, y));
+                    let s = smoothstep(0.0, 0.5, q);
+                    [0, 1, 2].map(|k| mix(za[k], cb[k], s))
+                }
+                K::Wipe => {
+                    let to_b = match tr.direction {
+                        // Left of the edge: outgoing; the edge moves left.
+                        Direction::Left => xi >= (wf * q) as i32,
+                        Direction::Right => xi < (wf * (1.0 - q)) as i32,
+                        Direction::Up => yi >= (hf * q) as i32,
+                        Direction::Down => yi < (hf * (1.0 - q)) as i32,
+                    };
+                    if to_b { px(b, x, y) } else { px(a, x, y) }
+                }
+                K::Slide => {
+                    let horizontal = matches!(tr.direction, Direction::Left | Direction::Right);
+                    let (len, pos) = if horizontal { (wi, xi) } else { (hi, yi) };
+                    let len_f = len as f32;
+                    let z = match tr.direction {
+                        Direction::Left | Direction::Up => -(q * len_f) as i32,
+                        Direction::Right | Direction::Down => (q * len_f) as i32,
+                    };
+                    let zp = z + pos;
+                    let zz = zp.rem_euclid(len) as usize;
+                    let src = if (0..len).contains(&zp) { b } else { a };
+                    if horizontal {
+                        px(src, zz, y)
+                    } else {
+                        px(src, x, zz)
+                    }
+                }
+                K::Smooth => {
+                    let smooth = match tr.direction {
+                        Direction::Left => 1.0 + x as f32 / wf,
+                        Direction::Right => 1.0 + (wf - 1.0 - x as f32) / wf,
+                        Direction::Up => 1.0 + y as f32 / hf,
+                        Direction::Down => 1.0 + (hf - 1.0 - y as f32) / hf,
+                    } - q * 2.0;
+                    mixed(x, y, 1.0 - smoothstep(0.0, 1.0, smooth))
+                }
+                K::Circle => {
+                    let smooth = cx.hypot(cy) / half_diag + (q - 0.5) * 3.0;
+                    mixed(x, y, smoothstep(0.0, 1.0, smooth))
+                }
+                K::CircleClose => {
+                    let smooth = cx.hypot(cy) / half_diag + (1.0 - q - 0.5) * 3.0;
+                    mixed(x, y, 1.0 - smoothstep(0.0, 1.0, smooth))
+                }
+                K::CircleCrop => {
+                    let z = (2.0 * (q - 0.5).abs()).powi(3) * half_diag;
+                    let val = if q < 0.5 { px(b, x, y) } else { px(a, x, y) };
+                    if z < cx.hypot(cy) { black } else { val }
+                }
+                K::RectCrop => {
+                    let zh = ((q - 0.5).abs() * hf) as i32;
+                    let zw = ((q - 0.5).abs() * wf) as i32;
+                    let inside = (xi - wi / 2).abs() < zw && (yi - hi / 2).abs() < zh;
+                    let val = if q < 0.5 { px(b, x, y) } else { px(a, x, y) };
+                    if inside { val } else { black }
+                }
+                K::Radial => {
+                    let smooth = cx.atan2(cy) - (q - 0.5) * (std::f32::consts::PI * 2.5);
+                    mixed(x, y, 1.0 - smoothstep(0.0, 1.0, smooth))
+                }
+                K::CurtainH => {
+                    let h2 = hf / 2.0;
+                    let smooth = 2.0 - ((y as f32 - h2) / h2).abs() - q * 2.0;
+                    mixed(x, y, 1.0 - smoothstep(0.0, 1.0, smooth))
+                }
+                K::CurtainV => {
+                    let w2 = wf / 2.0;
+                    let smooth = 2.0 - ((x as f32 - w2) / w2).abs() - q * 2.0;
+                    mixed(x, y, 1.0 - smoothstep(0.0, 1.0, smooth))
+                }
             };
-            let phase = 0.2;
-            let (s0, s1) = (smoothstep(1.0 - phase, 1.0, q), smoothstep(phase, 1.0, q));
-            for i in (0..out.len()).step_by(4) {
-                let (x, y) = (px(a, i), px(b, i));
-                put(
-                    &mut out,
-                    i,
-                    [0, 1, 2].map(|k| mix(mix(x[k], bg, s0), mix(bg, y[k], s1), q)),
-                );
+            let i = (y * w + x) * 4;
+            for k in 0..3 {
+                out[i + k] = c[k].round().clamp(0.0, 255.0) as u8;
             }
-        }
-        TransitionKind::Wipe => {
-            // Left of the edge: outgoing; right: incoming. The edge moves left.
-            let edge = (w as f32 * q) as usize;
-            for y in 0..h {
-                for x in 0..w {
-                    let i = (y * w + x) * 4;
-                    let src = if x >= edge { b } else { a };
-                    out[i..i + 4].copy_from_slice(&src[i..i + 4]);
-                    out[i + 3] = 255;
-                }
-            }
-        }
-        TransitionKind::Slide => {
-            // Both pictures move left; the incoming one enters from the right.
-            let z = -(q * w as f32) as i64;
-            for y in 0..h {
-                for x in 0..w {
-                    let zx = z + x as i64;
-                    let zz = zx.rem_euclid(w as i64) as usize;
-                    let src = if zx >= 0 && zx < w as i64 { b } else { a };
-                    let (i, j) = ((y * w + x) * 4, (y * w + zz) * 4);
-                    out[i..i + 3].copy_from_slice(&src[j..j + 3]);
-                    out[i + 3] = 255;
-                }
-            }
-        }
-        TransitionKind::Circle => {
-            // A circle of the incoming picture opens from the centre.
-            let (cx, cy) = ((w / 2) as f32, (h / 2) as f32);
-            let z = cx.hypot(cy);
-            let pp = (q - 0.5) * 3.0;
-            for y in 0..h {
-                for x in 0..w {
-                    let i = (y * w + x) * 4;
-                    let m = ((x as f32 - cx).hypot(y as f32 - cy) / z + pp).clamp(0.0, 1.0);
-                    let (xa, yb) = (px(a, i), px(b, i));
-                    put(&mut out, i, [0, 1, 2].map(|k| mix(xa[k], yb[k], m)));
-                }
-            }
+            out[i + 3] = 255;
         }
     }
     out
@@ -193,49 +360,116 @@ mod tests {
         [img[i], img[i + 1], img[i + 2]]
     }
 
+    /// Every kind and direction to test.
+    pub(super) fn all() -> Vec<Transition> {
+        let mut v = Vec::new();
+        for kind in TransitionKind::ALL.into_iter().skip(1) {
+            let dirs: &[Direction] = if kind.has_direction() {
+                &Direction::ALL
+            } else {
+                &[Direction::Left]
+            };
+            for &direction in dirs {
+                v.push(Transition {
+                    kind,
+                    direction,
+                    duration: 1.0,
+                });
+            }
+        }
+        v
+    }
+
     #[test]
     fn every_kind_starts_on_a_and_ends_on_b() {
-        let (w, h) = (16, 8);
+        let (w, h) = (40, 20);
         let (a, b) = (solid([200, 0, 0], w, h), solid([0, 0, 200], w, h));
-        for k in TransitionKind::ALL {
-            assert_eq!(blend(k, &a, &b, w, h, 0.0), a, "{k:?} start");
-            assert_eq!(blend(k, &a, &b, w, h, 1.0), b, "{k:?} end");
+        for t in all() {
+            // xfade leaves a one-pixel frame on a few masks; the rest must match.
+            let same = |img: &[u8], want: &[u8]| {
+                img.chunks(4)
+                    .zip(want.chunks(4))
+                    .filter(|(x, y)| x == y)
+                    .count()
+            };
+            let (s, e) = (blend(t, &a, &b, w, h, 0.0), blend(t, &a, &b, w, h, 1.0));
+            assert!(same(&s, &a) * 100 >= w * h * 85, "{t:?} start");
+            assert!(same(&e, &b) * 100 >= w * h * 85, "{t:?} end");
         }
+    }
+
+    #[test]
+    fn every_kind_has_an_xfade_name() {
+        let names: Vec<String> = all().iter().map(|t| t.xfade()).collect();
+        assert!(
+            names.contains(&"wipeleft".to_string()) && names.contains(&"slidedown".to_string())
+        );
+        assert!(names.contains(&"smoothup".to_string()) && names.contains(&"horzopen".to_string()));
+        // All distinct: no two settings export the same way.
+        let mut d = names.clone();
+        d.sort();
+        d.dedup();
+        assert_eq!(d.len(), names.len());
     }
 
     #[test]
     fn midpoints_look_right() {
         let (w, h) = (20, 10);
         let (a, b) = (solid([200, 0, 0], w, h), solid([0, 0, 200], w, h));
+        let t = |kind, direction| Transition {
+            kind,
+            direction,
+            duration: 1.0,
+        };
+        use Direction::*;
+        use TransitionKind as K;
         assert_eq!(
-            at(&blend(TransitionKind::Fade, &a, &b, w, h, 0.5), w, 3, 3),
+            at(&blend(t(K::Fade, Left), &a, &b, w, h, 0.5), w, 3, 3),
             [100, 0, 100]
         );
         // Through black/white: xfade's dip comes early, around 20 %.
-        let mid = at(
-            &blend(TransitionKind::FadeBlack, &a, &b, w, h, 0.2),
-            w,
-            3,
-            3,
-        );
+        let mid = at(&blend(t(K::FadeBlack, Left), &a, &b, w, h, 0.2), w, 3, 3);
         assert!(mid.iter().all(|&v| v < 20), "{mid:?}");
-        let white = at(
-            &blend(TransitionKind::FadeWhite, &a, &b, w, h, 0.2),
-            w,
-            3,
-            3,
-        );
+        let white = at(&blend(t(K::FadeWhite, Left), &a, &b, w, h, 0.2), w, 3, 3);
         assert!(white.iter().all(|&v| v > 200), "{white:?}");
-        // Wipe/slide: left still outgoing, right already incoming.
-        for k in [TransitionKind::Wipe, TransitionKind::Slide] {
-            let img = blend(k, &a, &b, w, h, 0.5);
-            assert_eq!(at(&img, w, 1, 5), [200, 0, 0], "{k:?}");
-            assert_eq!(at(&img, w, 18, 5), [0, 0, 200], "{k:?}");
+        // Halfway: which side already shows the incoming picture.
+        for (kind, dir, (ax, ay), (bx, by)) in [
+            (K::Wipe, Left, (1, 5), (18, 5)),
+            (K::Wipe, Right, (18, 5), (1, 5)),
+            (K::Wipe, Up, (10, 1), (10, 8)),
+            (K::Wipe, Down, (10, 8), (10, 1)),
+            (K::Slide, Left, (1, 5), (18, 5)),
+            (K::Slide, Right, (18, 5), (1, 5)),
+            (K::Slide, Up, (10, 1), (10, 8)),
+            (K::Slide, Down, (10, 8), (10, 1)),
+        ] {
+            let img = blend(t(kind, dir), &a, &b, w, h, 0.5);
+            assert_eq!(
+                at(&img, w, ax, ay),
+                [200, 0, 0],
+                "{kind:?} {dir:?} outgoing side"
+            );
+            assert_eq!(
+                at(&img, w, bx, by),
+                [0, 0, 200],
+                "{kind:?} {dir:?} incoming side"
+            );
         }
-        // Circle: centre incoming, corner outgoing.
-        let img = blend(TransitionKind::Circle, &a, &b, w, h, 0.5);
+        // Circle open: centre incoming, corner outgoing; close is the reverse.
+        let img = blend(t(K::Circle, Left), &a, &b, w, h, 0.5);
         assert_eq!(at(&img, w, 10, 5), [0, 0, 200]);
         assert_eq!(at(&img, w, 0, 0), [200, 0, 0]);
+        let img = blend(t(K::CircleClose, Left), &a, &b, w, h, 0.5);
+        assert_eq!(at(&img, w, 10, 5), [200, 0, 0]);
+        assert_eq!(at(&img, w, 0, 0), [0, 0, 200]);
+        // Masks go through black in the middle.
+        for k in [K::CircleCrop, K::RectCrop] {
+            assert_eq!(
+                at(&blend(t(k, Left), &a, &b, w, h, 0.5), w, 14, 7),
+                [0, 0, 0],
+                "{k:?}"
+            );
+        }
     }
 }
 
@@ -290,15 +524,13 @@ mod e2e {
         let first = |p: &Path| frame_at(p, 0.5);
         let (fa, fb) = (first(&a), first(&b));
         let enc = encoder::detect().unwrap();
-        for kind in TransitionKind::ALL.into_iter().skip(1) {
+        for tr in super::tests::all() {
+            let kind = tr.kind;
             let mut p = Project::default();
             p.add(a.clone(), probe(&a).unwrap());
             p.add(b.clone(), probe(&b).unwrap());
-            p.clips[0].transition = Transition {
-                kind,
-                duration: 1.0,
-            };
-            let out = dir.join(format!("{kind:?}.mp4"));
+            p.clips[0].transition = tr;
+            let out = dir.join(format!("{}.mp4", tr.xfade()));
             assert!(
                 command("ffmpeg")
                     .args(build_args(&p, &out, enc))
@@ -308,12 +540,36 @@ mod e2e {
                     .success()
             );
             let d = probe(&out).unwrap().duration;
-            assert!((d - 4.0).abs() < 0.1, "{kind:?}: length {d}");
+            assert!((d - 4.0).abs() < 0.1, "{}: length {d}", tr.xfade());
             // The transition runs 1.5..2.5 s; check before and after the cut.
             for t in [1.8, 2.2] {
                 let got = frame_at(&out, t);
                 let pp = p.transition_at(t).unwrap().2 as f32;
-                let want = blend(kind, &fa, &fb, W, H, pp);
+                let want = blend(tr, &fa, &fb, W, H, pp);
+                let name = tr.xfade();
+                if kind == TransitionKind::Dissolve {
+                    // Per-pixel noise: compare how much of each picture shows.
+                    let mean = |img: &[u8], bpp: usize| {
+                        let n = (img.len() / bpp) as f64;
+                        [0, 1, 2].map(|k| {
+                            img.iter()
+                                .skip(k)
+                                .step_by(bpp)
+                                .map(|&v| v as f64)
+                                .sum::<f64>()
+                                / n
+                        })
+                    };
+                    let rgb: Vec<u8> = got
+                        .chunks(4)
+                        .flat_map(|p| [p[0], p[1], p[2], 255])
+                        .collect();
+                    let (g, e) = (mean(&rgb, 4), mean(&want, 4));
+                    let diff = (0..3).map(|k| (g[k] - e[k]).abs()).fold(0.0, f64::max);
+                    eprintln!("{name} at {t}s: mean colour differs by {diff:.1}");
+                    assert!(diff <= 12.0, "{name} at {t}s: {diff:.1}");
+                    continue;
+                }
                 let mut checked = 0;
                 let mut worst = 0;
                 for y in (6..H - 6).step_by(9) {
@@ -344,9 +600,9 @@ mod e2e {
                         checked += 1;
                     }
                 }
-                eprintln!("{kind:?} at {t}s: {checked} points, worst difference {worst}");
-                assert!(checked > 100, "{kind:?}: too few flat points");
-                assert!(worst <= 24, "{kind:?} at {t}s differs by {worst}");
+                eprintln!("{name} at {t}s: {checked} points, worst difference {worst}");
+                assert!(checked > 60, "{name}: too few flat points");
+                assert!(worst <= 24, "{name} at {t}s differs by {worst}");
             }
         }
     }

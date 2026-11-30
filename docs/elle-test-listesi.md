@@ -60,6 +60,10 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Fotoğraflar arasına geçiş koy, dışa aktar: slayt gösterisi önizlemedeki gibi.
 - [ ] Yazı/Logo → "+ Logo / resim" ile saydam bir PNG ekle: köşede görünür, saydam yerlerde video görünür; Opaklık kaydırıcısı çalışır.
 
+## 5a2. Efektler ve geçişler
+- [ ] Bir klibe "VHS" ve "Sarsıntı" ekle: önizlemede hemen görünür; güç kaydırıcıları çalışır; dışa aktarımda da var.
+- [ ] Geçiş türünü "Kaydırma" yapıp yönü ↑ seç, ardından "Daire kapanış", "Pikselleşme": önizlemede geçişin içinde gezinince doğru görünür.
+
 ## 5b1. Renk
 - [ ] Klip sekmesi → Renk → "Sinematik": önizleme hemen değişir; Yoğunluk kaydırıcısı etkiyi azaltır.
 - [ ] Parlaklık / Kontrast / Doygunluk / Sıcaklık / Vinyet kaydırıcıları önizlemede akıcı çalışır.

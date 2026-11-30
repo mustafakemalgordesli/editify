@@ -445,6 +445,70 @@ impl EditorApp {
         }
         ui.separator();
 
+        // ---- effects ----
+        ui.label(RichText::new(l("Efektler", "Effects")).strong());
+        {
+            use crate::media::effects::{Effect, EffectKind};
+            let c = &mut self.project.clips[idx];
+            let before = c.effects.clone();
+            let mut remove = None;
+            let mut swap = None;
+            let n_fx = c.effects.len();
+            for (i, e) in c.effects.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(e.kind.label());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .small_button("✕")
+                            .on_hover_text(l("Kaldır", "Remove"))
+                            .clicked()
+                        {
+                            remove = Some(i);
+                        }
+                        if i + 1 < n_fx
+                            && ui
+                                .small_button("↓")
+                                .on_hover_text(l("Sonra uygula", "Apply later"))
+                                .clicked()
+                        {
+                            swap = Some(i);
+                        }
+                    });
+                });
+                if e.kind.has_amount() {
+                    let mut pct = e.amount * 100.0;
+                    if ui
+                        .add(
+                            egui::Slider::new(&mut pct, 0.0..=100.0)
+                                .max_decimals(0)
+                                .suffix("%"),
+                        )
+                        .changed()
+                    {
+                        e.amount = pct / 100.0;
+                    }
+                }
+            }
+            if let Some(i) = remove {
+                c.effects.remove(i);
+            }
+            if let Some(i) = swap {
+                c.effects.swap(i, i + 1);
+            }
+            ui.menu_button(l("+ Efekt ekle", "+ Add effect"), |ui| {
+                for k in EffectKind::ALL {
+                    if ui.button(k.label()).clicked() {
+                        c.effects.push(Effect::new(k));
+                        ui.close();
+                    }
+                }
+            });
+            if c.effects != before {
+                changed = true;
+            }
+        }
+        ui.separator();
+
         // ---- green / blue screen ----
         ui.label(RichText::new(l("Arka planı kaldır", "Remove background")).strong())
             .on_hover_text(l(
@@ -566,18 +630,27 @@ impl EditorApp {
         // ---- transition into the next clip ----
         ui.label(RichText::new(l("Sonraki klibe geçiş", "Transition to next clip")).strong());
         if idx + 1 < n {
-            use crate::media::transition::{MAX_DURATION, MIN_DURATION, TransitionKind};
+            use crate::media::transition::{Direction, MAX_DURATION, MIN_DURATION, TransitionKind};
             let effective = self.project.transition_half(idx) * 2.0;
             let c = &mut self.project.clips[idx];
             let before = c.transition;
             egui::ComboBox::from_id_salt("transition")
                 .selected_text(c.transition.kind.label())
                 .width(200.0)
+                .height(420.0)
                 .show_ui(ui, |ui| {
                     for k in TransitionKind::ALL {
                         ui.selectable_value(&mut c.transition.kind, k, k.label());
                     }
                 });
+            if c.transition.kind.has_direction() {
+                ui.horizontal(|ui| {
+                    ui.label(l("Yön", "Direction"));
+                    for d in Direction::ALL {
+                        ui.selectable_value(&mut c.transition.direction, d, d.arrow());
+                    }
+                });
+            }
             if !c.transition.is_none() {
                 ui.add(
                     egui::Slider::new(&mut c.transition.duration, MIN_DURATION..=MAX_DURATION)
