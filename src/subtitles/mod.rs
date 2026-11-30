@@ -73,14 +73,14 @@ impl Caption {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Language {
-    #[default]
     Turkish,
+    #[default]
     English,
     Auto,
 }
 
 impl Language {
-    pub const ALL: [Language; 3] = [Language::Turkish, Language::English, Language::Auto];
+    pub const ALL: [Language; 3] = [Language::English, Language::Turkish, Language::Auto];
 
     pub fn code(self) -> &'static str {
         match self {

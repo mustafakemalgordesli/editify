@@ -4,6 +4,6 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Editify uses the microphone to record voiceovers. / Editify, seslendirme kaydetmek için mikrofonu kullanır.</string>
+  <string>Editify uses the microphone to record voiceovers.</string>
 </dict>
 </plist>

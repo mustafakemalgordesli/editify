@@ -1,0 +1,92 @@
+# Editify manual test checklist
+
+**English** · [Türkçe](manual-test-checklist.tr.md)
+
+Things the automated tests can't see: the interface, sound output, installation. Go through it once on each platform; next to any item that fails, add a note and, if possible, a screenshot.
+
+As test material use **a talking video shot on a phone** (on an iPhone, leave HDR on), an mp3 song, a few photos, a transparent PNG logo and, if you have one, a green-screen clip.
+
+## 1. Installation and first launch
+- [ ] **Windows:** `Editify-…-windows-x64-setup.exe` installs; at SmartScreen, "More info → Run anyway" works. Editify appears in the Start menu.
+- [ ] **Windows:** `…-portable.zip` unzips and `Editify.exe` opens on double-click (no black console window behind it).
+- [ ] **macOS:** the `.dmg` opens and Editify drags into Applications; on first launch the "Open Anyway" step works.
+- [ ] The app opens in English; the title reads "Untitled — Editify"; no error at the top (especially not "ffmpeg is missing").
+
+## 2. Adding and playing video
+- [ ] "+ Add Media" adds a video to the media panel (drag and drop works too); double-clicking it puts it on the timeline.
+- [ ] The preview shows a picture with **natural colours** (not washed out or grey — check an HDR video especially).
+- [ ] Space plays/pauses; **sound is heard**, in sync with the picture.
+- [ ] Clicking the timeline moves the playhead and updates the preview.
+- [ ] The clip shows a waveform.
+
+## 3. Media and library
+- [ ] "+ Folder" with a folder of 20+ files: the window doesn't freeze, thumbnails arrive one by one.
+- [ ] Drag a file between two clips on the timeline: it's inserted there. Double-click adds it at the end.
+- [ ] Right-click → "Move to library…": a confirmation appears; the file leaves its old folder, appears in the library folder, and the project keeps working.
+- [ ] Try to delete a library file that's in use: not allowed. Delete an unused one: it's gone from disk.
+- [ ] Project → Projects… → "Delete…" another project: only its .editify file is deleted; videos and the library stay.
+
+## 4. Editing
+- [ ] S splits, Delete deletes, dragging clips reorders them.
+- [ ] Dragging a clip's edge trims it; the preview shows the edge frame.
+- [ ] Ctrl (⌘ on macOS) + wheel zooms the timeline; "Fit" works.
+- [ ] Ctrl/⌘+Z undoes, Ctrl/⌘+Shift+Z redoes.
+
+## 5. Keyframes
+- [ ] Add a text; with the playhead at its start press ◇ next to "X", then move the playhead 2 s on and drag the text in the preview: on playback the text glides smoothly between the two places. Diamonds appear on the timeline; dragging one changes the timing.
+- [ ] On a clip, two "Volume (dB)" keyframes (-40 and 0): the sound fades up. The export sounds the same.
+
+## 6. Subtitles
+- [ ] Subtitles tab → "Create for this clip": the first time, a model download bar appears (~550 MB), then transcription progresses.
+- [ ] **Note the time:** how many seconds did a 1-minute video take to transcribe? (Especially important on Windows.)
+- [ ] Turkish characters (ğ, ş, ı, İ, ö, ü, ç) are right when the language is Turkish; the subtitle shows in the preview with the coloured word highlight.
+- [ ] Click a line to fix its text; change the style (colour, size, position).
+
+## 7. Picture-in-picture
+- [ ] Right-click a video in the media → "Add as picture-in-picture": a small window appears bottom right in the preview and plays smoothly with the main video.
+- [ ] Drag the PiP in the preview; in the Clip tab change its size, "Circle", border and volume.
+- [ ] Drag a video onto the PiP lane on the timeline: it starts where you dropped it. In the export the PiP looks like the preview.
+
+## 8. Voiceover
+- [ ] Press ●: (on macOS the first time asks for microphone permission) the video plays and the Audio tab's time and level meter move. Stop with Space: the take appears on the orange lane.
+- [ ] Play: the voiceover is heard and the video's own sound ducks. The volume and "Duck video sound" sliders work.
+- [ ] "Create subtitles": the voiceover is transcribed and shows in the preview. The export has the voiceover and its subtitles.
+- [ ] On Windows: recording works with Settings → Privacy → Microphone allowing desktop apps.
+
+## 9. Auto-cut, audio, music, format
+- [ ] Clip tab → "✂ Cut this clip": silences are cut and a summary appears; Ctrl/⌘+Z undoes it.
+- [ ] "Enhance automatically" cleans up the sound (listen in the preview).
+- [ ] Audio tab → add a song: the music ducks while someone speaks and comes back in pauses.
+- [ ] Format → 9:16: the preview turns vertical; dragging the preview moves the framing; "Blurred background" works.
+
+## 10. Text, logos and transitions
+- [ ] Text/Logo tab → "+ Text": the text grows in on the preview; dragging it in the preview moves it.
+- [ ] Change the text (with Turkish characters), colour/box/size/animation; the preview updates at once.
+- [ ] "+ Logo / image" with a transparent PNG: it appears in a corner and the video shows through the transparent parts; the Opacity slider works.
+- [ ] Click "+" between two clips: a crossfade is added. On playback it looks smooth and the sound doesn't drop.
+- [ ] Set the transition to "Slide" with direction ↑, then "Circle close" and "Pixelate": with the playhead inside the transition, the preview shows the blended frame.
+- [ ] In the export, texts and transitions look like the preview and the total length is unchanged.
+
+## 11. Photos, colour, effects, green screen
+- [ ] Add a few photos and drag them onto the timeline: each is 3 s; "Zoom in" makes it zoom slowly in the preview. A slideshow with transitions exports like the preview.
+- [ ] Clip tab → Colour → "Cinematic": the preview changes at once; the Amount slider weakens it. Brightness / Contrast / Saturation / Warmth / Vignette respond smoothly.
+- [ ] Add "VHS" and "Shake" to a clip: they show in the preview at once; the strength sliders work; the export has them too.
+- [ ] Green-screen clip → "Remove green / blue screen": the screen disappears and a dark background appears. Strength / Edges and "Clean colour spill" change the result at once. An image and a video as the background look in the export like in the preview.
+
+## 12. Theme and language
+- [ ] Project → Theme → Light: panels, timeline, media list and inspector turn soft light grey; all text is readable; the preview stays black. Theme → System follows the OS light/dark mode.
+- [ ] The app opens in English by default (on a Turkish system too). Project → Language / Dil → Türkçe: menus, buttons, tooltips and messages switch to Turkish at once and stay Turkish after a restart. "System language" follows the OS.
+
+## 13. Export
+- [ ] "Export" opens its settings; choosing "WhatsApp" lowers the size estimate; the file comes out at 720p.
+- [ ] "Export" → progress bar → "Done" → "Show in folder / Show in Finder" opens the file.
+- [ ] The MP4 plays on a phone and a computer; subtitles, music and colours look like the preview.
+
+## 14. Robustness
+- [ ] Cut the internet while the subtitle model downloads, then "Create for this clip" again: the download continues where it stopped instead of starting over.
+- [ ] Move a video a project uses to another folder and open the project: a "Files not found" dialog appears; "Search a folder…" finds it and "Apply" brings the clip back.
+
+## 15. Saving and recovery
+- [ ] Save with Ctrl/⌘+S, close, reopen: everything is in place.
+- [ ] Make a change and close the window → the "Unsaved changes" prompt appears. Ctrl/⌘+Q shows it too.
+- [ ] Make a change, wait 30 s, force-quit the app from Task Manager / Activity Monitor → on reopening, "Restore" is offered and the work comes back.

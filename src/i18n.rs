@@ -1,4 +1,4 @@
-//! Interface language: Turkish or English.
+//! Interface language: English (default) or Turkish.
 //!
 //! Every user-facing text is written as a Turkish/English pair right where it
 //! is used — `l("Kaydet", "Save")`, or `t!("{n} klip", "{n} clips")` for
@@ -8,20 +8,21 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-static ENGLISH: AtomicBool = AtomicBool::new(false);
+/// English unless the user picks Turkish (or "system" on a Turkish system).
+static ENGLISH: AtomicBool = AtomicBool::new(true);
 
-/// The user's choice in Project → Language.
+/// The user's choice in Project → Language (English by default).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UiLanguage {
     /// Follow the system: Turkish on Turkish systems, English elsewhere.
-    #[default]
     Auto,
     Turkish,
+    #[default]
     English,
 }
 
 impl UiLanguage {
-    pub const ALL: [UiLanguage; 3] = [Self::Auto, Self::Turkish, Self::English];
+    pub const ALL: [UiLanguage; 3] = [Self::English, Self::Turkish, Self::Auto];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -105,12 +106,13 @@ mod tests {
 
     #[test]
     fn picks_the_pair_for_the_language() {
-        // Tests run in parallel and other tests check Turkish texts, so the
-        // global switch is left alone; the default is Turkish.
+        // Tests run in parallel, so the global switch is left alone; the
+        // default is English.
         let n = 3;
-        assert_eq!(l("Kaydet", "Save"), "Kaydet");
-        assert_eq!(crate::t!("{n} klip", "{n} clips"), "3 klip");
-        assert_eq!(color_name("Sarı"), "Sarı");
+        assert_eq!(UiLanguage::default(), UiLanguage::English);
+        assert_eq!(l("Kaydet", "Save"), "Save");
+        assert_eq!(crate::t!("{n} klip", "{n} clips"), "3 clips");
+        assert_eq!(color_name("Sarı"), "Yellow");
     }
 
     /// String literals in `src` (outside comments), with their start offsets.

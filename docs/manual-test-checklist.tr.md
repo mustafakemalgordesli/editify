@@ -1,5 +1,7 @@
 # Editify elle test listesi
 
+[English](manual-test-checklist.md) · **Türkçe**
+
 Otomatik testlerin göremediği şeyler: arayüz, ses çıkışı, kurulum. Her platformda bir kez baştan sona geç; sorun gördüğün maddenin yanına not ve mümkünse ekran görüntüsü ekle.
 
 Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone'da HDR açık kalsın); ayrıca bir mp3 şarkı.
@@ -8,10 +10,10 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] **Windows:** `Editify-…-windows-x64-setup.exe` kurulur; SmartScreen'de "Ek bilgi → Yine de çalıştır" çalışır. Başlat menüsünde Editify görünür.
 - [ ] **Windows:** `…-portable.zip` açılır, `Editify.exe` çift tıklayınca açılır (arkada siyah konsol penceresi **açılmamalı**).
 - [ ] **macOS:** `.dmg` açılır, Uygulamalar'a sürüklenir; ilk açılışta "Yine de Aç" adımı çalışır.
-- [ ] Başlıkta "Adsız — Editify", üstte hata mesajı yok (özellikle "ffmpeg bulunamadı" çıkmamalı).
+- [ ] Uygulama İngilizce açılır; başlıkta "Untitled — Editify", üstte hata mesajı yok (özellikle "ffmpeg bulunamadı" çıkmamalı).
 
 ## 2. Video ekleme ve oynatma
-- [ ] "+ Klip Ekle" ile video eklenir; sürükle-bırak da çalışır.
+- [ ] "+ Medya Ekle" ile video medyaya eklenir (sürükle-bırak da çalışır); çift tıklayınca timeline'a gelir.
 - [ ] Önizleme görüntüsü gelir; **renkler doğal** (soluk/gri değil — HDR videoda özellikle bak).
 - [ ] Space ile oynat/duraklat; **ses duyulur**, görüntüyle senkron.
 - [ ] Timeline'a tıklayınca playhead gider, önizleme güncellenir.
@@ -39,7 +41,7 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 ## 5. Otomatik kesme, ses, müzik, format
 - [ ] Klip sekmesi → "✂ Bu klibi kes": sessizlikler kesilir, özet mesajı çıkar; Ctrl/⌘+Z geri alır.
 - [ ] "Otomatik iyileştir" sesi temizler (önizlemede dinle).
-- [ ] Müzik sekmesi → şarkı ekle: konuşurken müzik kısılır, duraklamalarda yükselir.
+- [ ] Ses sekmesi → şarkı ekle: konuşurken müzik kısılır, duraklamalarda yükselir.
 - [ ] Format → 9:16: önizleme dikey olur; önizlemeyi sürükleyerek kadraj kayar; "Bulanık arka plan" çalışır.
 
 ## 5b. Yazılar ve geçişler
@@ -88,8 +90,8 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Tema → Sistem: işletim sisteminin açık/koyu modunu değiştirince uygulama da değişir.
 
 ## 5c. Dil
-- [ ] İngilizce Windows'ta uygulama İngilizce açılır; Türkçe Windows'ta Türkçe.
-- [ ] Proje → Dil / Language → English: tüm menüler, düğmeler, ipuçları ve mesajlar anında İngilizce olur; uygulamayı kapatıp açınca da İngilizce kalır.
+- [ ] Uygulama varsayılan olarak İngilizce açılır (Türkçe sistemde de).
+- [ ] Project → Language / Dil → Türkçe: tüm menüler, düğmeler, ipuçları ve mesajlar anında Türkçe olur; uygulamayı kapatıp açınca da Türkçe kalır. "System language" seçince sistem diline uyar.
 
 ## 6. Dışa aktarma
 - [ ] "Dışa Aktar" ayar penceresini açar; "WhatsApp" seçince boyut tahmini küçülür; çıkan dosya 720p.

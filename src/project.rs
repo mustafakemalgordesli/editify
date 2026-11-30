@@ -871,6 +871,9 @@ mod tests {
         let second: Vec<f64> = p.clips[1].volume.keys().iter().map(|k| k.t).collect();
         assert_eq!(second, [-3.0, 2.0]);
         // Same loudness at the same timeline moment, before and after the split.
-        assert_eq!(p.clips[1].volume.value_at(1.0, 0.0), p.clips[0].volume.value_at(5.0, 0.0));
+        assert_eq!(
+            p.clips[1].volume.value_at(1.0, 0.0),
+            p.clips[0].volume.value_at(5.0, 0.0)
+        );
     }
 }

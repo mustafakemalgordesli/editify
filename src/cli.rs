@@ -1,4 +1,4 @@
-//! `editify enhance <girdi> [-o <çıktı>]`: applies the automatic audio
+//! `editify enhance <input> [-o <output>]`: applies the automatic audio
 //! enhancement chain to a file without opening the editor.
 
 use std::path::{Path, PathBuf};
@@ -100,7 +100,7 @@ pub fn enhance(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// `editify subtitles <girdi> [-l tr|en|auto] [-o <çıktı.srt>]`: writes an
+/// `editify subtitles <input> [-l en|tr|auto] [-o <output.srt>]`: writes an
 /// .srt file using the same speech recognition as the editor.
 pub fn subtitles(args: &[String]) -> Result<()> {
     use std::sync::Arc;
@@ -113,7 +113,7 @@ pub fn subtitles(args: &[String]) -> Result<()> {
         "Kullanım: editify subtitles <girdi> [-l tr|en|auto] [-o <çıktı.srt>]",
         "Usage: editify subtitles <input> [-l tr|en|auto] [-o <output.srt>]",
     );
-    let (mut input, mut output, mut lang) = (None, None, Language::Turkish);
+    let (mut input, mut output, mut lang) = (None, None, Language::English);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {

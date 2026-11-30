@@ -1,293 +1,300 @@
 # Editify
 
-Rust + egui ile yazılmış minimal bir video editörü. **Kurulum gerektirmez:** ffmpeg ve konuşma tanıma (Whisper) uygulamanın içinde gelir.
+**English** · [Türkçe](README.tr.md)
 
-## İndirme ve ilk açılış
-GitHub Releases sayfasından platformuna uygun dosyayı indir:
+A minimal video editor written in Rust with egui. **Nothing to install:** ffmpeg and speech recognition (Whisper) ship inside the app.
 
-- **macOS (Apple Silicon):** `Editify-<sürüm>-macos-arm64.dmg`. Aç, Editify'ı Uygulamalar klasörüne sürükle.
-  Uygulama imzasız olduğu için ilk açılışta macOS engeller. Bir kez şunu yap: Sistem Ayarları → Gizlilik ve Güvenlik → en altta "Editify engellendi" yanındaki **Yine de Aç**.
-- **Windows (x64):** `Editify-<sürüm>-windows-x64-setup.exe` (kurulum) ya da `…-portable.zip` (zip'i aç, `Editify.exe`'yi çalıştır).
-  SmartScreen uyarısında **Ek bilgi → Yine de çalıştır**.
+## Download and first launch
+Download the file for your platform from the GitHub Releases page:
 
-Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında konuşma tanıma modeli uygulamanın içinden bir kez indirilir (~550 MB); sonrasında internetsiz çalışır.
+- **macOS (Apple Silicon):** `Editify-<version>-macos-arm64.dmg`. Open it and drag Editify into Applications.
+  The app isn't signed, so macOS blocks it the first time. Once only: System Settings → Privacy & Security → at the bottom, next to "Editify was blocked", click **Open Anyway**.
+- **Windows (x64):** `Editify-<version>-windows-x64-setup.exe` (installer) or `…-portable.zip` (unzip and run `Editify.exe`).
+  At the SmartScreen warning, choose **More info → Run anyway**.
 
-## Özellikler
-- Açık ve koyu tema: açık tema beyaz değil, göz yormayan yumuşak sıcak gri tonlardadır (yazılar da tam siyah değil, koyu gri). Varsayılan olarak sistemin açık/koyu moduna uyar; **Proje → Tema** menüsünden Sistem / Açık / Koyu seçilir ve hatırlanır. Önizleme alanı her iki temada da siyah kalır.
-- Arayüz dili: Türkçe ya da İngilizce. Varsayılan olarak sistem diline uyar (Türkçe sistemde Türkçe, diğerlerinde İngilizce); **Proje → Dil / Language** menüsünden değiştirilir ve hatırlanır. Komut satırı da aynı dili kullanır.
-- Proje medyası ve genel kütüphane: dosyaları önce medya alanına toplu ekle, sonra timeline'a al (aşağıya bakın)
-- Proje yöneticisi: son projeleri aç, listeden kaldır ya da sil
-- Video ekleme (buton ya da sürükle-bırak), önizleme, sesli oynatma, zaman çubuğunda gezinme. Oynatma kesintisizdir: klip geçişlerinde ses ve görüntü takılmaz, ses ile görüntü kaymaz.
-- Kırpma: klip başına giriş/çıkış noktası
-- Timeline: birden çok klibi sıralama (sürükle ya da ◀/▶), playhead'de bölme, silme
-- Timeline yakınlaştırma, klip kenarını sürükleyerek kırpma, ses dalga formları (aşağıya bakın)
-- Klip başına hız (0.25x–4x), sesi kapatma, 90° döndürme
-- Otomatik ses iyileştirme (klip başına, aşağıya bakın)
-- Renkli otomatik altyazı, Türkçe ve İngilizce (aşağıya bakın)
-- Keyframe animasyonu: yazı, logo ve PiP'lerin konumu, boyutu ve opaklığı; kliplerin ses seviyesi zaman içinde değişebilir (aşağıya bakın)
-- Resim içinde resim (PiP): ana videonun üzerine ikinci bir video (webcam, ekran kaydı, yakın çekim); boyut, konum, şekil, kenarlık, ses (aşağıya bakın)
-- Seslendirme kaydı: video oynarken mikrofondan anlatım kaydet; videonun sesi altında otomatik kısılır, ses otomatik iyileştirilir, altyazıya dökülebilir (aşağıya bakın)
-- Arka plan müziği: konuşma olunca otomatik kısılır (aşağıya bakın)
-- Çıktı formatı: Orijinal, 9:16 (Reels/Shorts/TikTok), 1:1, 16:9; kırpma ya da bulanık arka plan (aşağıya bakın)
-- Otomatik kesme: uzun sessizlikleri ve "ııı, eee, um" gibi dolgu seslerini tek tıkla keser (aşağıya bakın)
-- Fotoğraflar: timeline'da klip olarak (süre ayarlanır, yavaş yakınlaşma / kaydırma ile); fotoğraf slayt gösterisi yapılabilir (aşağıya bakın)
-- Logo ve filigran: saydam PNG dahil resimleri videonun üzerine boyut, opaklık ve zamanla yerleştirme (aşağıya bakın)
-- Yazı ekleme: videonun istediğin yerine başlık ya da açıklama, renk, kutu ve animasyonla (aşağıya bakın)
-- Renk filtreleri ve ayarları: hazır görünümler, parlaklık, kontrast, doygunluk, sıcaklık, vinyet (aşağıya bakın)
-- Yeşil / mavi perde kaldırma: arkaplanı renk, resim ya da videoyla değiştirir (aşağıya bakın)
-- Klipler arası geçişler: 18 tür (çapraz, siyah/beyaz/gri geçiş, çözülme, pikselleşme, yakınlaşma, silme/kaydırma/yumuşak silme 4 yönde, daire, maske, saat yönü, perde) (aşağıya bakın)
-- Video efektleri: bulanıklık, keskinlik, RGB ayrışma, sarsıntı, nabız, film greni, VHS, pikselleştirme, ayna, negatif, hayalet iz; klip başına birden çok (aşağıya bakın)
-- Geri al / yinele (100 adım). Bir sürükleme ya da kaydırıcı hareketi tek adım sayılır.
-- Projeyi `.editify` dosyası olarak kaydetme ve açma. Kaydedilmemiş değişiklik varsa pencere başlığında `•` görünür; yeni proje açarken, başka proje açarken ya da çıkarken (pencereyi kapatma, ⌘Q / Ctrl+Q, Alt+F4) sorulur.
-- Otomatik kaydetme ve çökme sonrası kurtarma (aşağıya bakın)
-- iPhone ve diğer telefonların HDR (HLG/PQ) videoları otomatik olarak SDR'ye dönüştürülür; renkler soluk çıkmaz
-- MP4 olarak dışa aktarma (H.264 + AAC). İlerleme çubuğu ve iptal düğmesi var.
-  **Dışa Aktar** önce ayarları açar: çözünürlük (Orijinal, 720p, 1080p, 4K), kalite (Küçük dosya, Dengeli, Yüksek), kare hızı (Orijinal, 24, 30, 60) ve hazır ayarlar (**WhatsApp**: 720p küçük dosya; **Instagram / TikTok**: 1080p yüksek; **YouTube**: 1080p yüksek, orijinal fps). Çıkacak boyut, süre ve en fazla dosya boyutu tahmini gösterilir. Ayarlar projeyle kaydedilir; önizlemeyi yavaşlatmaz.
-  "Orijinal" boyut seçilen formattan ya da ilk klipten gelir; diğer klipler bu boyuta oturtulur.
+You don't need to install anything else. The first time you use automatic subtitles, the speech recognition model is downloaded once from inside the app (~550 MB); after that it works offline.
 
-## Otomatik ses iyileştirme
-Inspector'daki **Otomatik iyileştir** kutusunu işaretleyince klibin sesi arka planda analiz edilir. Ayarlar ölçüme göre seçilir ve aynı zincir hem önizlemede hem dışa aktarmada uygulanır:
+## Features
+- Light and dark themes: the light theme isn't white but soft, warm greys that are easy on the eyes (text is dark grey, not black). It follows the system's light/dark mode by default; **Project → Theme** picks System / Light / Dark and remembers it. The preview area stays black in both themes.
+- Interface language: English by default; **Project → Language / Dil** switches to Turkish or the system language and remembers it. The command line uses the same language.
+- Project media and a global library: gather files in a media area in bulk, then bring them onto the timeline (see below)
+- Project manager: open recent projects, remove them from the list, or delete them
+- Add videos (button or drag and drop), preview, playback with sound, scrubbing. Playback is seamless: no stutter at clip changes and no audio/video drift.
+- Trimming: in/out points per clip
+- Timeline: reorder clips (drag, or ◀/▶), split at the playhead, delete
+- Timeline zoom, trim by dragging clip edges, audio waveforms (see below)
+- Per-clip speed (0.25x–4x), mute, 90° rotation
+- Automatic audio enhancement (per clip, see below)
+- Colourful automatic subtitles in English and Turkish (see below)
+- Keyframe animation: position, size and opacity of texts, logos and PiPs, and clip volume, can change over time (see below)
+- Picture-in-picture (PiP): a second video over the main one (webcam, screen recording, close-up), with size, position, shape, border and sound (see below)
+- Voiceover recording: record narration from the microphone while the video plays; the video's sound ducks under it, the voice is enhanced automatically, and it can be transcribed into subtitles (see below)
+- Background music that ducks automatically under speech (see below)
+- Output format: Original, 9:16 (Reels/Shorts/TikTok), 1:1, 16:9; crop or blurred background (see below)
+- Auto-cut: removes long silences and filler sounds like "um", "uh" in one click (see below)
+- Photos: as timeline clips (adjustable length, slow zoom / pan); photo slideshows (see below)
+- Logos and watermarks: images, including transparent PNGs, placed over the video with size, opacity and timing (see below)
+- Text overlays: titles or captions anywhere on the video, with colour, box and animation (see below)
+- Colour looks and adjustments: presets, brightness, contrast, saturation, warmth, vignette (see below)
+- Green / blue screen removal: replace the background with a colour, an image or a video (see below)
+- Transitions between clips: 18 kinds (crossfade; through black / white / grey; dissolve; pixelate; zoom; wipe / slide / soft wipe in 4 directions; circle; masks; clock wipe; curtains) (see below)
+- Video effects: blur, sharpen, RGB split, shake, pulse, film grain, VHS, pixelate, mirror, negative, echo trail; several per clip (see below)
+- Undo / redo (100 steps). A whole drag or slider move counts as one step.
+- Save and open projects as `.editify` files. Unsaved changes show a `•` in the window title, and you're asked before starting a new project, opening another, or quitting (closing the window, ⌘Q / Ctrl+Q, Alt+F4).
+- Autosave and crash recovery (see below)
+- HDR (HLG/PQ) videos from iPhones and other phones are converted to SDR automatically, so colours don't look washed out
+- Export to MP4 (H.264 + AAC) with a progress bar and a cancel button.
+  **Export** first opens its settings: resolution (Original, 720p, 1080p, 4K), quality (Small file, Balanced, High), frame rate (Original, 24, 30, 60) and presets (**WhatsApp**: 720p, small file; **Instagram / TikTok**: 1080p, high; **YouTube**: 1080p, high, original fps). The resulting size, length and an upper-bound file size estimate are shown. Settings are saved with the project and don't slow down the preview.
+  The "Original" size comes from the chosen format or the first clip; other clips are fitted to it.
 
-1. **Gürültü azaltma:** `astats` ile gürültü tabanı ölçülür. Kayıt temizse (< -75 dB) ya da sinyalde sessiz an yoksa (müzik, sürekli ses) bu adım atlanır. Aksi halde `afftdn` gürültüye göre 6–20 dB azaltır, ardından gürültü tabanının 10 dB üstüne ayarlı yumuşak bir expander kelime aralarını sessizleştirir.
-2. **EQ:** 80 Hz high-pass, 250 Hz'te -2 dB (boğukluk), 3.5 kHz'te +2.5 dB (netlik).
-3. **Compressor:** -21 dB eşik, 3:1 oran.
-4. **De-esser:** S/Ş sertliğini azaltır.
-5. **Loudness:** iki geçişli, doğrusal `loudnorm` ile **-14 LUFS** (YouTube/Spotify standardı).
-6. **Limiter:** -1.5 dBFS tavan.
+## Automatic audio enhancement
+Tick **Enhance automatically** in the inspector and the clip's sound is analysed in the background. Settings are chosen from the measurements, and the same chain is used in the preview and the export:
 
-Sabit kalan değerler (EQ, compressor) konuşma sesi için seçildi. Müzik ağırlıklı kliplerde kutuyu kapalı bırakmak daha doğru olur.
+1. **Noise reduction:** the noise floor is measured with `astats`. If the recording is clean (< -75 dB) or has no quiet moments (music, constant sound), this step is skipped. Otherwise `afftdn` reduces noise by 6–20 dB depending on the noise, then a gentle expander set 10 dB above the noise floor quiets the gaps between words.
+2. **EQ:** 80 Hz high-pass, -2 dB at 250 Hz (muddiness), +2.5 dB at 3.5 kHz (clarity).
+3. **Compressor:** -21 dB threshold, 3:1 ratio.
+4. **De-esser:** softens harsh "s" sounds.
+5. **Loudness:** two-pass, linear `loudnorm` to **-14 LUFS** (the YouTube/Spotify standard).
+6. **Limiter:** -1.5 dBFS ceiling.
 
-Komut satırından, editörü açmadan:
+The fixed values (EQ, compressor) are chosen for speech. For music-heavy clips it's better to leave the box off.
+
+From the command line, without opening the editor:
 ```bash
-cargo run --release -- enhance konusma.mp4 -o konusma_temiz.mp4   # görüntü olduğu gibi kopyalanır
-cargo run --release -- enhance kayit.wav -o kayit_temiz.wav        # wav / flac / mp3 / m4a çıktısı da olur
+cargo run --release -- enhance speech.mp4 -o speech_clean.mp4   # the picture is copied as is
+cargo run --release -- enhance recording.wav -o clean.wav       # wav / flac / mp3 / m4a output works too
 ```
 
-## Otomatik altyazı
-Sağ paneldeki **Altyazı** sekmesi:
+## Automatic subtitles
+The **Subtitles** tab in the right panel:
 
-1. Dili seç (Türkçe / English / Otomatik algıla), **Bu klibe oluştur** ya da **Tüm kliplere** tıkla. Konuşma bilgisayarında, Whisper large-v3-turbo modeliyle yazıya dökülür; ses hiçbir sunucuya gönderilmez.
-2. Kelimeler kısa satırlara otomatik bölünür (en fazla 5 kelime / 32 karakter; cümle sonunda ve duraklamalarda yeni satır).
-3. Bir satıra tıklayıp metni düzeltebilir, ✕ ile silebilir, zamanına tıklayıp o ana gidebilirsin. Düzeltmeler de geri alınabilir.
-4. **Stil:** kelime vurgusu (konuşulan kelime renkli ve büyük) ya da düz satır; vurgu, yazı ve kenarlık renkleri; boyut; konum (alt/orta/üst); BÜYÜK HARF (Türkçe i/İ kurallarıyla).
-5. Altyazılar dışa aktarılan videoya yakılır; önizlemede gördüğünle birebir aynıdır. **SRT kaydet** ile ayrı bir `.srt` dosyası da alabilirsin.
+1. Choose the language (English / Turkish / Detect automatically; English by default for new projects), then click **Create for this clip** or **For all clips**. Speech is transcribed on your computer with the Whisper large-v3-turbo model; no audio is sent to any server.
+2. Words are split into short lines automatically (at most 5 words / 32 characters; a new line at sentence ends and pauses).
+3. Click a line to fix its text, ✕ to delete it, or its time to jump there. Edits can be undone too.
+4. **Style:** word highlight (the spoken word in colour and larger) or plain lines; highlight, text and outline colours; size; position (bottom/middle/top); UPPERCASE (with Turkish i/İ rules).
+5. Subtitles are burned into the exported video and look exactly like the preview. **Save SRT** also gives you a separate `.srt` file.
 
-Model indirmesi yarıda kesilirse (bağlantı koparsa ya da iptal edilirse) bir sonraki denemede kaldığı yerden devam eder; kopan bağlantı birkaç kez otomatik olarak yeniden denenir.
+If the model download is interrupted (lost connection or cancelled), the next try continues where it stopped; a dropped connection is retried automatically a few times.
 
-Komut satırından `.srt` üretmek için: `editify subtitles video.mp4 -l tr -o video.srt` (`-l tr|en|auto`).
+To make an `.srt` from the command line: `editify subtitles video.mp4 -l en -o video.srt` (`-l en|tr|auto`, default `en`).
 
-Altyazılar klibe bağlıdır: klibi kırpar, hızlandırır ya da yerini değiştirirsen senkron kalır.
+Subtitles belong to their clip: trimming, speeding up or moving the clip keeps them in sync.
 
 ## Timeline
-- **Yakınlaştırma:** ⌘ (Windows'ta Ctrl) + kaydırma tekerleği ya da trackpad'de iki parmakla sıkıştırma; fare imlecinin altındaki an yerinde kalır. Sağ üstte yakınlaştırma kaydırıcısı ve **Sığdır** düğmesi var. Tekerlek yakınlaştırılmış timeline'ı yatay kaydırır; oynatırken timeline playhead'i takip eder.
-- **Kenardan kırpma:** bir klibin sol ya da sağ kenarını tutup sürükle. Önizleme kenardaki kareyi gösterir. Altyazısı olan kliplerde kenar kelime sınırlarına yapışır (serbest kırpmak için Alt'a bas). Her sürükleme tek adımda geri alınır.
-- **Dalga formu:** her klibin üstünde sesinin dalga formu görünür; konuşma ve sessizlikleri kesmeden önce görebilirsin.
-- **Altyazı işaretleri:** klibin üst kenarındaki sarı çizgiler altyazı satırlarının başladığı yerleri gösterir.
+- **Zoom:** ⌘ (Ctrl on Windows) + scroll wheel, or pinch on a trackpad; the moment under the pointer stays in place. Top right there's a zoom slider and a **Fit** button. The wheel scrolls a zoomed timeline sideways; during playback the timeline follows the playhead.
+- **Trim from the edges:** grab a clip's left or right edge and drag. The preview shows the edge frame. On clips with subtitles the edge snaps to word boundaries (hold Alt to trim freely). Each drag undoes in one step.
+- **Waveforms:** each clip shows its sound's waveform, so you can see speech and silences before cutting.
+- **Subtitle marks:** yellow ticks on a clip's top edge show where subtitle lines start.
 
-## Yazılar
-**Yazı** sekmesi → **+ Yazı ekle**: playhead'den başlayan 3 saniyelik bir yazı ekler.
-- Metin birden çok satır olabilir (Enter ile yeni satır). Türkçe karakterler desteklenir.
-- Başlangıç/bitiş süresi, boyut, yazı rengi (hazır renkler ya da renk seçici), kenarlık ya da **arka plan kutusu**.
-- Konum: Üst / Orta / Alt düğmeleri ya da yazıyı **önizlemede sürükleyerek** istediğin yere taşı.
-- Animasyon: Yok, Belirme, Büyüyerek, Kayarak. Yazı aynı şekilde kaybolur.
-- Timeline'ın üstündeki mor şeritte her yazının ne zaman göründüğü görülür; şeridi sürükleyerek yazıyı zamanda kaydırabilirsin.
-- Seçili yazı, Yazı sekmesi açıkken Delete ile silinir. Yazılar geri al/yinele ve proje dosyasına dahildir.
+## Text
+**Text/Logo** tab → **+ Text**: adds a 3-second text starting at the playhead.
+- The text can have several lines (Enter for a new line). Turkish characters are supported.
+- Start/end time, size, text colour (ready-made colours or a colour picker), outline or **background box**.
+- Position: Top / Middle / Bottom buttons, or **drag the text in the preview** wherever you want.
+- Animation: None, Fade, Grow, Slide. The text leaves the same way.
+- A purple lane above the timeline shows when each text is on screen; drag it to move the text in time.
+- With the Text/Logo tab open, Delete removes the selected text. Texts are part of undo/redo and the project file.
 
-Yazılar timeline'a bağlıdır (kliplere değil): klipleri değiştirsen de yazı aynı saniyede kalır.
+Texts belong to the timeline (not to clips): changing clips leaves a text at the same second.
 
-## Medya ve kütüphane
-Soldaki **▤ Medya** paneli iki bölümden oluşur:
-- **Proje medyası:** dosyalar timeline'a girmeden önce burada toplanır. **+ Medya Ekle** / **+ Dosyalar** ile birden çok dosya seç, **+ Klasör** ile bir klasördeki (alt klasörler dahil) tüm video ve ses dosyalarını al ya da dosyaları/klasörleri pencereye sürükleyip bırak. Dosyalar kopyalanmaz; proje yalnızca yerlerini hatırlar. Önizleme resmi, süre ve çözünürlük arka planda hazırlanır, yani yüzlerce dosya eklemek pencereyi dondurmaz.
-  Bir dosyayı timeline'a **sürükle** (istediğin yere bırak) ya da **çift tıkla**. ⌘/Ctrl ile birden çok dosya seçip birlikte ekleyebilirsin. Ses dosyaları müzik olarak eklenir. Sağ tık: timeline'a ekle, müzik olarak kullan, kütüphaneye taşı, listeden kaldır, klasörde göster.
-- **Kütüphane:** tüm projelerin ortak dosyaları. Kütüphaneye eklenen dosyalar Editify'ın kütüphane klasörüne **taşınır** (onaydan sonra) ve orada kalır: bir proje silinse de silinmezler, yalnızca kütüphaneden **Kalıcı olarak sil…** ile silinirler. Açık projede kullanılan bir dosya silinemez; başka projelerin kullandığı dosya silinirken uyarı çıkar.
+## Media and library
+The **▤ Media** panel on the left has two parts:
+- **Project media:** files gather here before they go on the timeline. Pick many files with **+ Add Media** / **+ Files**, take every video, audio and photo file in a folder (and its subfolders) with **+ Folder**, or drop files and folders on the window. Files aren't copied; the project only remembers where they are. Thumbnails, length and resolution are prepared in the background, so adding hundreds of files doesn't freeze the window.
+  **Drag** a file onto the timeline (drop it anywhere) or **double-click** it. Select several with ⌘/Ctrl and add them together. Audio files become the music. Right-click: add to timeline, use as music, add as picture-in-picture, add as logo / watermark, move to library, remove from list, show in folder.
+- **Library:** files shared by all projects. Files added to the library are **moved** into Editify's library folder (after a confirmation) and stay there: deleting a project never deletes them; only **Delete permanently…** in the library does. A file the open project uses can't be deleted, and deleting one other projects use shows a warning.
 
-## Projeler
-**Proje → Projeler…** son açılan ve kaydedilen projeleri listeler: **Aç**, listeden kaldır (✕, dosya silinmez) ya da **Sil…**. Silme yalnızca `.editify` proje dosyasını kaldırır; projenin kullandığı video/ses dosyalarına ve kütüphane dosyalarına dokunmaz.
+## Projects
+**Project → Projects…** lists recently opened and saved projects: **Open**, remove from the list (✕, the file isn't deleted) or **Delete…**. Deleting removes only the `.editify` project file; the video/audio files it uses and library files are never touched.
 
-## Renk
-Klip sekmesi → **Renk**:
-- **Hazır görünümler:** Sıcak, Soğuk, Canlı, Siyah beyaz, Nostaljik, Sinematik. **Yoğunluk** ile ne kadar uygulanacağını ayarla.
-- **Ayarlar:** Parlaklık, Kontrast, Doygunluk, Sıcaklık (-100…100) ve Vinyet (köşeleri karartma).
-- **Sıfırla** ve **Tüm kliplere uygula**.
+## Colour
+Clip tab → **Colour**:
+- **Looks:** Warm, Cool, Vivid, Black & white, Vintage, Cinematic. **Amount** sets how strongly it's applied.
+- **Adjustments:** Brightness, Contrast, Saturation, Warmth (-100…100) and Vignette (darker corners).
+- **Reset** and **Apply to all clips**.
 
-Görünüm ve ayarlar tek bir renk tablosunda (3D LUT) birleştirilip tek filtreyle uygulanır; önizleme ve dışa aktarma aynı tabloyu kullanır. Yeşil perdeli klipte renk ayarı kişiye uygulanır, yeni arka plana değil.
+The look and adjustments are combined into one colour table (3D LUT) and applied with a single filter; preview and export use the same table. On a green-screen clip the colour applies to the person, not the new background.
 
-## Efektler
-Klip sekmesi → **Efektler** → **+ Efekt ekle**: Bulanıklık, Keskinlik, RGB ayrışma, Sarsıntı, Nabız (zoom), Film greni, VHS, Pikselleştir, Ayna, Ayna (yarım), Negatif, Hayalet iz. Her efektin bir güç kaydırıcısı vardır; bir klibe birden çok efekt eklenebilir, ↓ ile sıraları değişir, ✕ ile kaldırılır. Efektler çerçevenin boyutuna göre ölçeklenir, bu yüzden önizleme dışa aktarmayla aynı görünür (film greni ve VHS doğası gereği her karede rastgeledir).
+## Effects
+Clip tab → **Effects** → **+ Add effect**: Blur, Sharpen, RGB split, Shake, Pulse (zoom), Film grain, VHS, Pixelate, Mirror, Mirror (half), Negative, Echo trail. Each effect has a strength slider; a clip can have several, ↓ changes their order and ✕ removes one. Effects scale with the frame size, so the preview looks like the export (film grain and VHS are random every frame by nature).
 
-## Yeşil / mavi perde (arka plan kaldırma)
-Yeşil ya da mavi perde önünde çekilmiş bir klibi seç → Klip sekmesi → **Arka planı kaldır** → **Yeşil / mavi perdeyi kaldır**. Perde rengi o anki kareden otomatik ölçülür (gerçek perdeler hiçbir zaman tam yeşil değildir; ölçülen renk çok daha temiz sonuç verir).
-- **Yeşil / Mavi** hazır renkleri, renk seçici ve **🎯 Algıla** (playhead'deki kareden yeniden ölçer).
-- **Güç:** perde rengine ne kadar yakın tonların silineceği. Perde kalıyorsa artır, kişinin kenarları siliniyorsa azalt.
-- **Kenar:** kenar yumuşaklığı; saç gibi ince detaylar için biraz artır.
-- **Renk yansımasını temizle:** perdenin saça ve kenarlara vurduğu yeşil/mavi tonu giderir.
-- **Yeni arka plan:** düz renk, resim (png, jpg, webp, bmp) ya da video. Arka plan çıktı karesini doldurur; video kısaysa başa sararak tekrar eder.
+## Green / blue screen (background removal)
+Select a clip shot in front of a green or blue screen → Clip tab → **Remove background** → **Remove green / blue screen**. The screen colour is measured from the current frame automatically (real screens are never pure green; the measured colour keys much more cleanly).
+- **Green / Blue** presets, a colour picker, and **🎯 Detect** (measures again from the frame at the playhead).
+- **Strength:** how close to the screen colour a shade must be to be removed. Raise it if bits of the screen remain; lower it if the person's edges disappear.
+- **Edges:** edge softness; raise it a little for fine detail like hair.
+- **Clean colour spill on edges:** removes the green/blue tint the screen casts on hair and edges.
+- **New background:** a solid colour, an image (png, jpg, webp, bmp) or a video. The background fills the frame; a short video loops.
 
-Önizleme ve dışa aktarma aynı ffmpeg filtrelerini (`chromakey` + `despill`) kullanır; önizlemede gördüğün sonuç dışa aktarılan sonuçtur. Arka plan dosyaları proje dosyasına kaydedilir; proje taşınırsa yanında aranır.
+Preview and export use the same ffmpeg filters (`chromakey` + `despill`); what you see in the preview is what gets exported. Background files are saved with the project and looked for next to a moved project.
 
-## Fotoğraflar
-Fotoğrafları (png, jpg, jpeg, webp, bmp) video gibi medyaya ekleyip timeline'a sürükle. Bir fotoğraf 3 saniyelik bir klip olur.
-- **Süre:** Klip sekmesinde (2 / 3 / 5 / 10 sn düğmeleri ya da elle) ya da timeline'da klibin kenarını sürükleyerek.
-- **Hareket:** Yakınlaş, Uzaklaş, Sola kaydır, Sağa kaydır. Fotoğrafın donuk görünmemesi için yavaş bir hareket ekler. Video kliplerde de kullanılabilir.
-- Geçişler, renk görünümleri, yeşil perde, yazılar ve altyazı katmanı fotoğraf kliplerinde de çalışır. Fotoğrafın sesi yoktur; müzik eklenebilir.
-- Çok büyük fotoğraflar önce uygun boyuta küçültülür; 12 MP bir fotoğraf önizlemeyi yavaşlatmaz.
+## Photos
+Add photos (png, jpg, jpeg, webp, bmp) to the media like videos and drag them onto the timeline. A photo becomes a 3-second clip.
+- **Duration:** in the Clip tab (2 / 3 / 5 / 10 s buttons, or type a value) or by dragging the clip's edge on the timeline.
+- **Motion:** Zoom in, Zoom out, Pan left, Pan right. Adds a slow move so the photo doesn't look frozen. Works on video clips too.
+- Transitions, colour looks, green screen, texts and subtitles work on photo clips too. Photos have no sound; add music.
+- Very large photos are scaled down to a working size first, so a 12 MP photo doesn't slow down the preview.
 
-## Logo ve filigran
-**Yazı/Logo** sekmesi → **+ Logo / resim** (ya da medyada bir resme sağ tık → **Logo / filigran olarak ekle**). Resim varsayılan olarak sağ üst köşede, videonun tamamı boyunca görünür.
-- **Genişlik** (çerçeve genişliğinin %'si), **Opaklık** (filigran için düşür), **Köşe** düğmeleri (↖ ↗ ↙ ↘) ya da önizlemede sürükleyerek konum.
-- Başlangıç/bitiş zamanı ve animasyon (belirme, büyüyerek, kayarak) yazılardaki gibi. Saydam PNG'lerin saydamlığı korunur.
-- Opaklık ayarı yazılar için de geçerlidir.
+## Logos and watermarks
+**Text/Logo** tab → **+ Logo / image** (or right-click an image in the media → **Add as logo / watermark**). By default the image appears in the top-right corner for the whole video.
+- **Width** (% of the frame width), **Opacity** (lower it for a watermark), **Corner** buttons (↖ ↗ ↙ ↘), or drag it in the preview.
+- Start/end time and animation (fade, grow, slide) work as for texts. Transparent PNGs keep their transparency.
+- The opacity setting works for texts too.
 
-## Geçişler
-Timeline'da iki klibin arasındaki noktanın üstüne gelip **+** işaretine tıkla: çapraz geçiş eklenir. Klip sekmesindeki **Sonraki klibe geçiş** bölümünden türü ve süresini (0.2–2 sn) değiştir; **Tüm kesimlere uygula** aynı geçişi her klip arasına koyar.
+## Transitions
+Hover the point between two clips on the timeline and click **+**: a crossfade is added. Change its type and length (0.2–2 s) in the Clip tab's **Transition to next clip** section; **Apply to all cuts** puts the same transition between every pair of clips.
 
-Türler: çapraz geçiş, siyahtan / beyazdan / griden geçiş, çözülme, pikselleşme, yakınlaşma, silme, kaydırma, yumuşak silme (bu üçü ← → ↑ ↓ yönlerinde), daire açılış / kapanış, daire ve kutu maske, saat yönünde, yatay ve dikey perde. Önizleme her geçişi ffmpeg'in xfade formülleriyle aynı şekilde çizer; bir test tüm türleri gerçek dışa aktarmayla karşılaştırır.
+Types: crossfade; fade through black / white / grey; dissolve; pixelate; zoom in; wipe, slide and soft wipe (these three in ← → ↑ ↓ directions); circle open / close; circle and box masks; clock wipe; horizontal and vertical curtains. The preview draws every transition with ffmpeg's own xfade formulas; a test compares every type with a real export.
 
-Geçiş kesim noktasının iki yanına eşit yayılır ve **videonun toplam süresini değiştirmez**: ilk yarıda giden klip oynamaya devam eder, gelen klip ilk karesinde bekler; ikinci yarıda tersi. Böylece altyazı, yazı ve müzik zamanlaması kaymaz. Ses geçişte kesintisiz devam eder. Klipler kısaysa geçiş otomatik olarak kısaltılır. Önizleme ve dışa aktarma aynı formülleri kullanır.
+A transition spreads evenly around the cut and **doesn't change the video's total length**: in the first half the outgoing clip keeps playing while the incoming one waits on its first frame; in the second half it's the other way round. So subtitle, text and music timing doesn't shift. The sound continues through the transition. With short clips the transition is shortened automatically.
 
-## Keyframe animasyonu
-Yazı, logo ve PiP'lerin **yatay / dikey konumu, ölçeği ve opaklığı**, kliplerin **ses seviyesi** zaman içinde değişebilir.
-- Playhead'i öğenin üzerine getirin; inspector'daki **Animasyon (keyframe)** bölümünde bir özelliğin yanındaki **◇** düğmesi o ana keyframe ekler. Bir özellikte keyframe varken kaydırıcıyı oynatmak ya da öğeyi önizlemede sürüklemek playhead'de keyframe ekler veya günceller. **✕** o anki keyframe'i siler.
-- Keyframe'ler arasında değer yumuşakça (hızlanıp yavaşlayarak) değişir.
-- Klibin ses keyframe'leri Klip sekmesinde **Ses (dB)** satırındadır: örneğin bir anda kısıp sonra geri açmak için.
-- Timeline'da keyframe'ler küçük elmaslar olarak görünür: **tıklayınca** o ana gider, **sürükleyince** zamanını değiştirir, **sağ tıkla** silinir.
-- Önizleme ve dışa aktarma aynı eğriyi kullanır (dışa aktarmada ffmpeg ifadesi olarak); bir test ikisinin aynı sonucu verdiğini doğrular.
+## Keyframe animation
+The **horizontal / vertical position, scale and opacity** of texts, logos and PiPs, and the **volume** of clips, can change over time.
+- Put the playhead on the item; in the inspector's **Animation (keyframes)** section, the **◇** button next to a property adds a keyframe at that moment. Once a property has keyframes, moving its slider or dragging the item in the preview adds or updates a keyframe at the playhead. **✕** deletes the keyframe at the playhead.
+- Values change smoothly between keyframes (easing in and out).
+- A clip's volume keyframes are in the Clip tab's **Volume (dB)** row: for example to dip the sound for a moment and bring it back.
+- On the timeline, keyframes show as small diamonds: **click** to jump there, **drag** to change their time, **right-click** to delete.
+- Preview and export use the same curve (in the export as an ffmpeg expression); a test checks that both give the same result.
 
-## Resim içinde resim (PiP)
-Medyada bir videoya sağ tık → **Resim içinde resim olarak ekle** (playhead'den başlar) ya da videoyu timeline'da kliplerin üstündeki **PiP şeridine** sürükleyip bırakın (sürüklerken şerit görünür).
-- PiP önizlemede sağ altta küçük bir pencere olarak görünür; **sürükleyerek** yerini değiştirin. Timeline'daki camgöbeği şeridi sürükleyerek zamanda kaydırın.
-- Seçince Klip sekmesinde PiP ayarları açılır: başlangıç, giriş/çıkış (kırpma), **boyut**, köşe düğmeleri (↖ ↗ ↙ ↘ ⊙), **şekil** (dikdörtgen, yuvarlak köşe, daire), **kenarlık** (kalınlık ve renk), **ses** (kapat ya da seviye), renk görünümü ve efektler. Delete ile silinir.
-- PiP'nin sesi kliplerin sesine karışır; seslendirme sırasında onunla birlikte kısılır.
-- PiP'ler altyazıların ve yazıların altında, videonun üstündedir. Önizleme ve dışa aktarma aynı filtre zincirini (şekil maskesi ve kenarlık dahil) kullanır.
+## Picture-in-picture (PiP)
+Right-click a video in the media → **Add as picture-in-picture** (starts at the playhead), or drag the video onto the **PiP lane** above the clips on the timeline (the lane appears while you drag).
+- The PiP appears as a small window in the bottom-right of the preview; **drag** it to move it. Drag its teal bar on the timeline to move it in time.
+- Selecting it opens its settings in the Clip tab: start, in/out (trim), **size**, corner buttons (↖ ↗ ↙ ↘ ⊙), **shape** (rectangle, rounded corners, circle), **border** (width and colour), **sound** (mute or volume), keyframes, colour look and effects. Delete removes it.
+- The PiP's sound mixes with the clips' sound and ducks with it under voiceovers.
+- PiPs sit on top of the video and under subtitles and texts. Preview and export use the same filter chain (shape mask and border included).
 
-## Seslendirme
-Transport çubuğundaki kırmızı **●** düğmesi (ya da **R** tuşu, ya da **Ses** sekmesi → **● Kaydet**): video playhead'den oynar, siz mikrofona konuşursunuz. **Space**, **R** ya da **Esc** ile durdurun; kayıt başladığınız ana yerleşir. Ses sekmesinde kayıt süresi ve seviye göstergesi görünür.
-- Kayıtlar timeline'da kliplerin altındaki turuncu şeritte görünür (dalga formuyla); sürükleyerek zamanda kaydırın, tıklayıp Ses sekmesinde düzenleyin (başlangıç, ses seviyesi), Delete ile silin.
-- **Sesi otomatik iyileştir** (varsayılan açık): gürültü azaltma, EQ, kompresör, de-esser ve loudness zinciri her kayda uygulanır.
-- **Video sesini kıs:** seslendirme sırasında videonun kendi sesi kısılır (varsayılan yaklaşık -12 dB); müzik de seslendirmenin altında kısılır.
-- **Altyazı oluştur:** kaydı yazıya döker; altyazılar kliplerin altyazılarıyla aynı stilde görünür ve SRT'ye eklenir. Seslendirme altyazısı, aynı andaki klip altyazısının yerine geçer.
-- **Mikrofon** seçimi ve **Kayıtta videonun sesini kapat** (kulaklık yoksa açık bırakın, yoksa hoparlör sesi de kaydedilir).
-- Kayıtlar Editify'ın kayıt klasörüne WAV olarak kaydedilir ve proje medyasına eklenir. İlk kayıtta macOS mikrofon izni ister.
+## Voiceover
+The red **●** button in the transport bar (or the **R** key, or **Audio** tab → **● Record**): the video plays from the playhead while you speak into the microphone. Stop with **Space**, **R** or **Esc**; the take lands where you started. The Audio tab shows the recording time and a level meter.
+- Takes appear on an orange lane under the clips (with their waveform); drag one to move it in time, click it to edit it in the Audio tab (start, volume), Delete removes it.
+- **Enhance the voice automatically** (on by default): noise reduction, EQ, compressor, de-esser and loudness are applied to each take.
+- **Duck video sound:** the video's own sound is turned down under a voiceover (about -12 dB by default); music ducks under narration too.
+- **Create subtitles:** transcribes the take; the subtitles use the same style as clip subtitles and go into the SRT. A voiceover's subtitle replaces a clip subtitle at the same moment.
+- **Microphone** choice and **Mute the video while recording** (keep it on without headphones, or the speakers get recorded too).
+- Takes are saved as WAV files in Editify's recordings folder and added to the project media. macOS asks for microphone permission on the first recording.
 
-## Arka plan müziği
-Sağ paneldeki **Müzik** sekmesinden bir şarkı ekle (ya da mp3/m4a/wav/flac/ogg dosyasını pencereye sürükle). Müzik videonun tamamının altında çalar ve timeline'da yeşil bir şerit olarak görünür.
+## Background music
+Add a song in the **Audio** tab of the right panel (or drop an mp3/m4a/wav/flac/ogg file on the window). The music plays under the whole video and shows as a green lane on the timeline.
 
-- **Konuşmada kıs (ducking):** biri konuşurken müzik otomatik kısılır, duraklamalarda geri gelir. Konuşmanın sesi müziği kontrol eder; elle ayar gerekmez. %100'de müzik konuşma sırasında ~20 dB düşer.
-- **Ses seviyesi**, şarkının **başlangıç** noktası, **açılış/kapanış** (fade) süreleri, video daha uzunsa **başa sarma**.
+- **Duck under speech:** when someone speaks the music gets quieter automatically and comes back in the pauses. The speech drives the music level; no manual adjustment needed. At 100% the music drops by ~20 dB during speech.
+- **Volume**, where in the song to **start**, **fade in / fade out** lengths, and **loop** if the video is longer.
 
-Önizlemede de aynı karışım çalar. Müzik ayarları geri alınabilir ve projeyle kaydedilir.
+The preview plays the same mix. Music settings can be undone and are saved with the project.
 
-## Çıktı formatı (9:16, 1:1, 16:9)
-Üst çubuktaki **Format** menüsünden çıktının şeklini seç:
+## Output format (9:16, 1:1, 16:9)
+Pick the output's shape from the **Format** menu in the top bar:
 
-- **Orijinal:** ilk klibin şekli; farklı şekildeki klipler siyah kenarlıkla sığdırılır.
-- **9:16 Dikey** (1080×1920), **1:1 Kare** (1080×1080), **16:9 Yatay** (1920×1080).
+- **Original:** the first clip's shape; clips of other shapes are fitted with black bars.
+- **9:16 Vertical** (1080×1920), **1:1 Square** (1080×1080), **16:9 Landscape** (1920×1080).
 
-Klip çıktıdan farklı şekildeyse iki seçenek var:
-- **Kırp ve doldur:** klip kareyi doldurur. Hangi bölgenin görüneceğini Klip sekmesindeki **Kadraj** bölümünden (Sol/Orta/Sağ ya da kaydırıcı) veya **önizlemeyi fareyle sürükleyerek** seçersin. Kadraj her klip için ayrı tutulur.
-- **Bulanık arka plan:** klibin tamamı görünür, boşluklar aynı videonun bulanık hâliyle dolar.
+When a clip's shape differs from the output there are two options:
+- **Crop to fill:** the clip fills the frame. Choose the visible part in the Clip tab's **Framing** section (Left/Middle/Right or a slider) or by **dragging the preview**. Framing is kept per clip.
+- **Blurred background:** the whole clip is visible, and the empty space is filled with a blurred copy of the same video.
 
-Önizleme dışa aktarmayla aynı filtreleri kullandığı için ne görüyorsan o çıkar. Altyazı boyutu da yeni kareye göre ayarlanır. Format, doldurma modu ve kadraj geri alınabilir ve projeyle birlikte kaydedilir.
+The preview uses the same filters as the export, so what you see is what you get. Subtitle size adjusts to the new frame too. Format, fill mode and framing can be undone and are saved with the project.
 
-## Otomatik kesme
-Klip sekmesindeki **Otomatik kesme** bölümü, konuşma videolarındaki boşlukları tek tıkla temizler:
+## Auto-cut
+The **Auto-cut** section in the Clip tab cleans up gaps in talking-head videos in one click:
 
-- **Sessizlik:** bundan uzun duraklamalar kesilir (varsayılan 0.6 sn).
-- **Kenar payı:** konuşmanın önünde ve arkasında bırakılan nefes payı (varsayılan 0.12 sn).
-- **Dolgu seslerini de kes:** "ııı", "eee", "um", "uh" gibi tereddüt sesleri. "şey", "yani" gibi gerçek kelimelere dokunulmaz.
+- **Silence:** pauses longer than this are cut (default 0.6 s).
+- **Padding:** breathing room left before and after speech (default 0.12 s).
+- **Also cut filler sounds:** hesitation sounds like "um", "uh", "ııı", "eee". Real words like "well" or "like" are kept.
 
-Nasıl çalışır: kesim noktaları sesin kendisinden (enerji seviyesinden) bulunur, bu yüzden kelimeler kırpılmaz. Klipte altyazı yoksa önce konuşma yazıya dökülür; Whisper'a dolgu seslerini de yazdıran bir yönlendirme verilir. Yalnızca dolgu sesinden oluşan ses parçaları kesilir; bir kelimeye yapışık dolgu güvenli tarafta kalıp korunur. Kesimler normal bölme/silme olarak uygulanır: tek adımda geri alınabilir (⌘Z / Ctrl+Z) ve altyazılar senkron kalır.
+How it works: cut points come from the sound itself (its energy level), so words aren't clipped. If the clip has no subtitles, the speech is transcribed first, with a prompt that makes Whisper write filler sounds too. Only pieces of sound made up entirely of filler are cut; a filler stuck to a word stays, to be safe. Cuts are applied as normal splits and deletes: they undo in one step (⌘Z / Ctrl+Z) and subtitles stay in sync.
 
-## Kısayollar
-| Tuş | İşlev |
+## Shortcuts
+| Key | Action |
 |---|---|
-| ⌘Z / ⇧⌘Z | Geri al / yinele |
-| ⌘S / ⇧⌘S | Kaydet / farklı kaydet |
-| ⌘O / ⌘N | Proje aç / yeni proje |
-| Space | Oynat / duraklat |
-| S | Playhead'de böl |
-| I / O | Playhead'deki klibin giriş / çıkış noktasını ayarla |
-| Delete / Backspace | Seçili klibi sil |
-| ← / → | 1 kare geri / ileri (Shift ile 1 sn) |
-| Home | Başa dön |
+| ⌘Z / ⇧⌘Z | Undo / redo |
+| ⌘S / ⇧⌘S | Save / save as |
+| ⌘O / ⌘N | Open project / new project |
+| Space | Play / pause |
+| R | Record a voiceover (again to stop) |
+| S | Split at the playhead |
+| I / O | Set the in / out point of the clip under the playhead |
+| Delete / Backspace | Delete the selected clip (or text, PiP, take in its tab) |
+| ← / → | One frame back / forward (1 s with Shift) |
+| Home | Go to start |
 
-## Otomatik kaydetme ve kurtarma
-- Kaydedilmemiş değişiklik varsa çalışma **30 saniyede bir** otomatik saklanır. Üst çubukta "✓ otomatik kayıt: az önce" görünür.
-- Daha önce kaydedilmiş projeler kendi dosyalarına kaydedilir. Bunu **Proje → Otomatik kaydet** ile kapatabilirsin; ayar hatırlanır.
-- Henüz kaydedilmemiş projeler (ya da otomatik kaydetme kapalıysa her proje) uygulama veri klasöründeki bir kurtarma dosyasına yazılır. Editify çökerse, elektrik giderse ya da Dock'tan kapatılırsa, bir sonraki açılışta **"Kaydedilmemiş çalışma bulundu → Geri yükle / Sil"** sorulur. Geri yüklenen çalışma kaydedilene kadar "kaydedilmemiş" sayılır.
-- Kaydedip ya da "Kaydetme" deyip çıktığında kurtarma dosyası silinir.
+On Windows use Ctrl instead of ⌘.
 
-## Taşınan dosyalar
-Bir proje açıldığında bazı dosyaları bulunamazsa (taşınmış ya da silinmiş) **Bulunamayan dosyalar** penceresi açılır: her dosya için **Bul…** ile yerini gösterin ya da **Klasörde ara…** ile bir klasörde (alt klasörler dahil) aynı adlı dosyaları otomatik bulun, sonra **Uygula**. Proje bulunan dosyalarla yeniden açılır; yeni yolları dosyaya yazmak için projeyi kaydedin. Proje dosyasının yanındaki aynı adlı dosyalar zaten otomatik bulunur.
+## Autosave and recovery
+- With unsaved changes, your work is saved automatically **every 30 seconds**. The top bar shows "✓ autosaved: just now".
+- Projects saved before are written to their own file. You can turn this off with **Project → Autosave**; the setting is remembered.
+- Projects not saved yet (or every project, with autosave off) are written to a recovery file in the app's data folder. If Editify crashes, the power goes out, or it's closed from the Dock, the next launch asks **"Unsaved work found → Restore / Delete"**. Restored work counts as unsaved until you save it.
+- Quitting after saving, or choosing "Don't save", deletes the recovery file.
 
-## Proje dosyası
-`.editify` dosyası yalnızca düzenleme kararlarını tutan küçük bir JSON'dur: medya yolları, giriş/çıkış, hız, sessiz, döndürme, ses iyileştirme. Medya bilgisi açılışta yeniden okunur, ses analizi de otomatik olarak yeniden yapılır. Bir video kaydedilen yolda bulunamazsa proje dosyasının yanındaki aynı adlı dosya denenir; o da yoksa açılışta hangi kliplerin eksik olduğu gösterilir.
+## Moved files
+If a project opens and some of its files can't be found (moved or deleted), a **Files not found** dialog opens: **Locate…** each file, or **Search a folder…** to find files with the same names in a folder (and its subfolders) automatically, then **Apply**. The project reopens with the files found; save it to write the new paths into the file. Files with the same name next to the project file are found automatically anyway.
 
-## Kaynaktan derleme
-Gerekenler: Rust (rustup), cmake (whisper.cpp derlemesi için); macOS'ta Xcode Command Line Tools, Windows'ta Visual Studio Build Tools.
+## Project file
+An `.editify` file is a small JSON file that holds only the editing decisions: media paths, in/out points, speed, mute, rotation, effects, texts and so on. Media details are read again when opening, and audio analysis is redone automatically.
+
+## Building from source
+You need Rust (rustup) and cmake (to build whisper.cpp); on macOS the Xcode Command Line Tools, on Windows the Visual Studio Build Tools.
 
 ```bash
 # macOS
-./scripts/build-ffmpeg-macos.sh      # LGPL ffmpeg'i vendor/ altına derler (bir kez)
+./scripts/build-ffmpeg-macos.sh      # builds LGPL ffmpeg into vendor/ (once)
 cargo run --release
-./scripts/package-macos.sh           # dist/Editify-<sürüm>-macos-arm64.dmg
+./scripts/package-macos.sh           # dist/Editify-<version>-macos-arm64.dmg
 ```
 ```powershell
 # Windows
-./scripts/fetch-ffmpeg-windows.ps1   # LGPL ffmpeg'i vendor/ altına indirir (bir kez)
+./scripts/fetch-ffmpeg-windows.ps1   # downloads LGPL ffmpeg into vendor/ (once)
 cargo run --release
-./scripts/package-windows.ps1        # dist/ altına kurulum .exe ve portable .zip
+./scripts/package-windows.ps1        # installer .exe and portable .zip in dist/
 ```
-`v*` etiketi push edildiğinde GitHub Actions iki platformu da derleyip test eder ve dosyaları Release'e ekler.
+When a `v*` tag is pushed, GitHub Actions builds and tests both platforms and attaches the files to a Release.
 
-## Lisanslar
-Editify MIT lisanslıdır (`LICENSE`). Editify ile birlikte gelen üçüncü taraf bileşenler: FFmpeg (LGPL, GPL bileşen içermez), whisper.cpp (MIT), Whisper modeli (MIT), Montserrat fontu (OFL). Ayrıntılar `LICENSES/THIRD-PARTY.md` dosyasında; paketlerde `licenses/` klasöründe.
+## Licences
+Editify is MIT-licensed (`LICENSE`). Third-party components shipped with Editify: FFmpeg (LGPL, without GPL parts), whisper.cpp (MIT), the Whisper model (MIT), the Montserrat font (OFL). Details in `LICENSES/THIRD-PARTY.md`; in the packages, in the `licenses/` folder.
 
-## Yapı
+## Layout
 ```
 src/
-  main.rs          pencere kurulumu
-  app.rs           uygulama durumu, oynatma döngüsü, kısayollar, dışa aktarma penceresi
-  project.rs       Clip/Project modeli, timeline ↔ kaynak zaman eşlemesi, bölme
-  history.rs       geri al / yinele geçmişi
-  project_file.rs  .editify kaydetme / açma
-  file_actions.rs  yeni/aç/kaydet, geri al, otomatik kayıt, kaydedilmemiş değişiklik uyarısı
-  autosave.rs      kurtarma dosyası ve kalıcı ayarlar
-  library.rs       genel kütüphane: dosyaları taşıyarak saklama, listeleme, silme
-  media_bin.rs     proje medyası ve kütüphane için arka planda bilgi + önizleme resmi
-  ui/theme.rs      açık / koyu tema ve temaya bağlı renkler
-  i18n.rs          arayüz dili: her metin Türkçe/İngilizce çift olarak yazılır (l(), t!())
-  util.rs          gömülü ffmpeg'i bulma, platform yardımcıları, zaman biçimlendirme
-  media/probe.rs   ffprobe ile süre, boyut, fps, ses bilgisi
-  media/decoder.rs önizleme kareleri (ffmpeg → ham RGBA)
-  media/audio.rs   önizleme sesi: tüm timeline tek akış, oynatma saati (çalınan ses örnekleri)
-  media/export.rs  filter_complex üretimi ve dışa aktarma işi
-  media/enhance.rs otomatik ses iyileştirme: analiz + filtre zinciri
-  cli.rs           `editify enhance` komutu
-  captions.rs      altyazı ve otomatik kesme işleri (arka planda), önizleme katmanı, SRT
-  autocut.rs       otomatik kesme: ses adacıkları, dolgu sesi tespiti, kesim planı
-  subtitles/       Whisper modeli ve yazıya dökme, satır bölme, stil, çizici
-  media/encoder.rs platforma göre H.264 kodlayıcı seçimi
-  media/color.rs   HDR (HLG/PQ) → SDR dönüşümü (3D LUT)
-  media/framing.rs çıktı formatı, kırpma / bulanık arka plan filtreleri
-  media/music.rs   arka plan müziği: seviye, fade, konuşmada kısma (ducking)
-  media/waveform.rs timeline dalga formları için ses tepe değerleri
-  media/effects.rs video efektleri (ffmpeg filtreleri, çerçeveye göre ölçekli)
-  media/grade.rs   renk görünümleri ve ayarları (3D LUT), vinyet
-  media/recorder.rs mikrofon kaydı (WAV)
-  keyframes.rs     keyframe izleri: yumuşak geçişli değer eğrisi, ffmpeg ifadesine çevirme
-  pip.rs           resim içinde resim: şekil maskesi, kenarlık, yerleşim, ses
-  voiceover.rs     seslendirme kayıtları: miksaj, video sesini kısma
-  media/chroma.rs  yeşil/mavi perde: anahtar filtreleri, yeni arka plan, perde rengi ölçümü
-  media/transition.rs klipler arası geçişler (xfade ile aynı karıştırma formülleri)
-  titles.rs        yazılar: model, çizim, animasyon, dışa aktarma filtresi
-  ui/              üst bar + önizleme, timeline, inspector
+  main.rs            window setup
+  app.rs             app state, playback loop, shortcuts, export dialogs
+  project.rs         Clip/Project model, timeline ↔ source time mapping, splitting
+  history.rs         undo / redo history
+  project_file.rs    saving / opening .editify files, relinking moved media
+  file_actions.rs    new/open/save, undo, autosave, unsaved-changes prompts
+  autosave.rs        recovery file and persistent settings
+  library.rs         global library: storing files by moving them, listing, deleting
+  media_bin.rs       background details + thumbnails for project media and the library
+  i18n.rs            interface language: each text is an English/Turkish pair (l(), t!())
+  keyframes.rs       keyframe tracks: eased value curves, conversion to ffmpeg expressions
+  pip.rs             picture-in-picture: shape mask, border, placement, sound
+  voiceover.rs       voiceover takes: mixing, ducking the video's sound
+  titles.rs          texts and logos: model, drawing, animation, export filter
+  captions.rs        subtitle and auto-cut jobs (in the background), preview layer, SRT
+  autocut.rs         auto-cut: sound islands, filler detection, cut plan
+  cli.rs             `editify enhance` / `editify subtitles` commands
+  util.rs            finding the bundled ffmpeg, platform helpers, time formatting
+  subtitles/         Whisper model and transcription, line splitting, style, renderer
+  media/probe.rs     duration, size, fps and audio info via ffprobe
+  media/decoder.rs   preview frames (ffmpeg → raw RGBA)
+  media/audio.rs     preview sound: the whole timeline as one stream, playback clock
+  media/export.rs    filter_complex generation and the export job
+  media/export_settings.rs  resolution, quality, frame rate, presets
+  media/enhance.rs   automatic audio enhancement: analysis + filter chain
+  media/encoder.rs   per-platform H.264 encoder choice
+  media/color.rs     HDR (HLG/PQ) → SDR conversion (3D LUT)
+  media/framing.rs   output format, crop / blurred background, photo motion
+  media/music.rs     background music: level, fades, ducking under speech
+  media/waveform.rs  audio peaks for timeline waveforms
+  media/effects.rs   video effects (ffmpeg filters scaled to the frame)
+  media/grade.rs     colour looks and adjustments (3D LUT), vignette
+  media/chroma.rs    green/blue screen: key filters, new background, screen colour detection
+  media/transition.rs  transitions (a port of xfade's blending formulas)
+  media/recorder.rs  microphone recording (WAV)
+  ui/                top bar + preview, timeline, inspector panels, media panel, theme
 ```
 
-## Testler
+## Tests
+Manual test checklist (for a real computer): [docs/manual-test-checklist.md](docs/manual-test-checklist.md).
+
 ```bash
-cargo test                 # birim testleri
-cargo test -- --ignored    # uçtan uca: dışa aktarma, ses iyileştirme, altyazılı export,
-                           # geçişlerde önizleme = dışa aktarma, yazılı export,
-                           # Türkçe/İngilizce yazıya dökme (macOS, model indirilmiş olmalı)
+cargo test                 # unit tests
+cargo test -- --ignored    # end to end: exports, audio enhancement, subtitled export,
+                           # preview = export for transitions, effects, PiP, keyframes,
+                           # English/Turkish transcription (macOS, model downloaded)
 ```

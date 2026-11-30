@@ -96,7 +96,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             autosave_project: true,
-            language: crate::i18n::UiLanguage::Auto,
+            language: crate::i18n::UiLanguage::English,
             recent: Vec::new(),
             microphone: None,
             mute_while_recording: true,
@@ -142,10 +142,10 @@ mod tests {
 
     #[test]
     fn ages_read_naturally() {
-        assert_eq!(human_age(Duration::from_secs(5)), "az önce");
-        assert_eq!(human_age(Duration::from_secs(150)), "2 dakika önce");
-        assert_eq!(human_age(Duration::from_secs(7200)), "2 saat önce");
-        assert_eq!(human_age(Duration::from_secs(200_000)), "2 gün önce");
+        assert_eq!(human_age(Duration::from_secs(5)), "just now");
+        assert_eq!(human_age(Duration::from_secs(150)), "2 min ago");
+        assert_eq!(human_age(Duration::from_secs(7200)), "2 h ago");
+        assert_eq!(human_age(Duration::from_secs(200_000)), "2 days ago");
     }
 
     #[test]
