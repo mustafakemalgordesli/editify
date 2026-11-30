@@ -564,10 +564,24 @@ mod e2e {
                         .chunks(4)
                         .flat_map(|p| [p[0], p[1], p[2], 255])
                         .collect();
-                    let (g, e) = (mean(&rgb, 4), mean(&want, 4));
-                    let diff = (0..3).map(|k| (g[k] - e[k]).abs()).fold(0.0, f64::max);
+                    // Dissolve is per-pixel red/blue noise here; H.264's 4:2:0
+                    // colour subsampling averages it in YUV, which shifts green,
+                    // so compare red and blue (which carry the mix). Allow ±3
+                    // frames: xfade runs up to ~2 frames behind nominal progress.
+                    let g = mean(&rgb, 4);
+                    let step = 1.0 / 30.0 / tr.duration as f32;
+                    let diff = (-3..=3)
+                        .map(|k| pp + k as f32 * step)
+                        .map(|q| {
+                            let e = mean(&blend(tr, &fa, &fb, W, H, q.clamp(0.0, 1.0)), 4);
+                            [0, 2]
+                                .iter()
+                                .map(|&k| (g[k] - e[k]).abs())
+                                .fold(0.0, f64::max)
+                        })
+                        .fold(f64::MAX, f64::min);
                     eprintln!("{name} at {t}s: mean colour differs by {diff:.1}");
-                    assert!(diff <= 12.0, "{name} at {t}s: {diff:.1}");
+                    assert!(diff <= 10.0, "{name} at {t}s: {diff:.1}");
                     continue;
                 }
                 let mut checked = 0;
