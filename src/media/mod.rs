@@ -10,6 +10,7 @@ pub mod framing;
 pub mod grade;
 pub mod music;
 pub mod probe;
+pub mod recorder;
 pub mod transition;
 pub mod waveform;
 

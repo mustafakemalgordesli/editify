@@ -379,6 +379,27 @@ impl EditorApp {
             {
                 self.toggle_play();
             }
+            let recording = self.recorder.is_some();
+            let rec = egui::Button::new(
+                RichText::new(if recording { "■" } else { "●" })
+                    .color(super::voiceover_panel::RECORD_RED)
+                    .size(14.0),
+            );
+            if ui
+                .add_enabled(has_clips, rec)
+                .on_hover_text(if recording {
+                    l("Kaydı durdur (R)", "Stop recording (R)")
+                } else {
+                    l("Seslendirme kaydet (R)", "Record a voiceover (R)")
+                })
+                .clicked()
+            {
+                if recording {
+                    self.pause();
+                } else {
+                    self.start_recording();
+                }
+            }
             if ui
                 .add_enabled(has_clips, egui::Button::new("⏮"))
                 .on_hover_text(l("Başa dön (Home)", "Go to start (Home)"))

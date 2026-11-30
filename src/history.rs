@@ -23,6 +23,8 @@ pub struct Snapshot {
     pub music: Option<Music>,
     pub titles: Vec<crate::titles::Title>,
     pub media: Vec<std::path::PathBuf>,
+    pub voiceovers: Vec<crate::voiceover::Voiceover>,
+    pub voiceover_duck: f32,
 }
 
 /// Whether two states are the same as far as the user's edits go.
@@ -34,6 +36,12 @@ pub fn same_edits(a: &Snapshot, b: &Snapshot) -> bool {
         && a.music == b.music
         && a.titles == b.titles
         && a.media == b.media
+        && a.voiceover_duck == b.voiceover_duck
+        && a.voiceovers.len() == b.voiceovers.len()
+        && a.voiceovers
+            .iter()
+            .zip(&b.voiceovers)
+            .all(|(x, y)| x.same_edit(y))
         && a.clips.len() == b.clips.len()
         && a.clips.iter().zip(&b.clips).all(|(x, y)| {
             x.id == y.id

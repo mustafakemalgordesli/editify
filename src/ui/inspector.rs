@@ -97,7 +97,7 @@ impl EditorApp {
                     ui.selectable_value(
                         &mut self.inspector_tab,
                         InspectorTab::Music,
-                        l("Müzik", "Music"),
+                        l("Ses", "Audio"),
                     );
                 });
                 ui.separator();

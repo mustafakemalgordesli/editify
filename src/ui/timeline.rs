@@ -12,6 +12,8 @@ use crate::util::fmt_time;
 const RULER_H: f32 = 20.0;
 const PAD: f32 = 10.0;
 const MUSIC_LANE: f32 = 18.0;
+const VO_LANE: f32 = 18.0;
+const VO_COLOR: Color32 = Color32::from_rgb(0xC2, 0x5A, 0x3A);
 const TITLE_LANE: f32 = 18.0;
 const TITLE_COLOR: Color32 = Color32::from_rgb(0x9B, 0x6B, 0xD8);
 /// Width of the grab zone at each clip edge.
@@ -229,9 +231,15 @@ impl EditorApp {
         } else {
             TITLE_LANE + 3.0
         };
+        // With voiceovers (or while recording), a lane under the clips shows the takes.
+        let vo_lane = if self.project.voiceovers.is_empty() && self.recorder.is_none() {
+            0.0
+        } else {
+            VO_LANE + 3.0
+        };
         let track = Rect::from_min_max(
             pos2(rect.left(), rect.top() + RULER_H + 4.0 + title_lane),
-            pos2(rect.right(), rect.bottom() - 6.0 - music_lane),
+            pos2(rect.right(), rect.bottom() - 6.0 - music_lane - vo_lane),
         );
         let track_painter = painter.with_clip_rect(Rect::from_min_max(
             pos2(rect.left() + 2.0, rect.top()),
@@ -240,7 +248,7 @@ impl EditorApp {
         if let Some(m) = &self.project.music {
             let span = super::music_panel::music_span(m, dur);
             let lane = Rect::from_min_max(
-                pos2(x_of(0.0) + 1.0, track.bottom() + 3.0),
+                pos2(x_of(0.0) + 1.0, track.bottom() + 3.0 + vo_lane),
                 pos2(x_of(span).max(x_of(0.0) + 4.0) - 1.0, rect.bottom() - 4.0),
             );
             track_painter.rect_filled(
@@ -259,6 +267,102 @@ impl EditorApp {
         }
 
         let mut seek_to = None;
+
+        // Voiceover takes.
+        if vo_lane > 0.0 {
+            let (top, bottom) = (track.bottom() + 3.0, track.bottom() + 3.0 + VO_LANE);
+            let mut vo_move: Option<(usize, f64)> = None;
+            let mut need = Vec::new();
+            for (vi, v) in self.project.voiceovers.iter().enumerate() {
+                let r = Rect::from_min_max(
+                    pos2(x_of(v.start) + 1.0, top),
+                    pos2(x_of(v.end()).max(x_of(v.start) + 6.0) - 1.0, bottom),
+                );
+                if r.right() < rect.left() || r.left() > rect.right() {
+                    continue;
+                }
+                let resp =
+                    ui.interact(r, ui.scope_id().with(("vo", v.id)), Sense::click_and_drag());
+                let fill = if resp.hovered() || resp.dragged() {
+                    VO_COLOR.gamma_multiply(1.2)
+                } else {
+                    VO_COLOR
+                };
+                track_painter.rect_filled(r, CornerRadius::same(3), fill);
+                match self.waveforms.get(&v.path) {
+                    Some(crate::app::Waveform::Ready(peaks)) => {
+                        let mid = r.center().y;
+                        let half = r.height() / 2.0 - 1.0;
+                        let (x_from, x_to) = (
+                            r.left().max(rect.left()).ceil() as i32,
+                            r.right().min(rect.right()).floor() as i32,
+                        );
+                        for x in x_from..x_to {
+                            let s0 = t_of(x as f32) - v.start;
+                            let s1 = t_of(x as f32 + 1.0) - v.start;
+                            let h = peak_between(peaks, s0, s1).sqrt() * half;
+                            if h > 0.5 {
+                                track_painter.line_segment(
+                                    [pos2(x as f32 + 0.5, mid - h), pos2(x as f32 + 0.5, mid + h)],
+                                    Stroke::new(1.0, Color32::from_white_alpha(120)),
+                                );
+                            }
+                        }
+                    }
+                    Some(_) => {}
+                    None => need.push(v.path.clone()),
+                }
+                track_painter.with_clip_rect(r.shrink(2.0)).text(
+                    pos2(r.left().max(rect.left() + PAD) + 4.0, r.center().y),
+                    Align2::LEFT_CENTER,
+                    if v.captions.is_empty() {
+                        "🎙"
+                    } else {
+                        "🎙 CC"
+                    },
+                    FontId::proportional(10.5),
+                    Color32::WHITE,
+                );
+                if self.selected_voiceover == Some(v.id) {
+                    track_painter.rect_stroke(
+                        r,
+                        CornerRadius::same(3),
+                        Stroke::new(1.5, Color32::WHITE),
+                        StrokeKind::Inside,
+                    );
+                }
+                if resp.clicked() || resp.drag_started() {
+                    self.selected_voiceover = Some(v.id);
+                    self.inspector_tab = crate::app::InspectorTab::Music;
+                }
+                if resp.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    vo_move = Some((vi, (resp.drag_delta().x / pps) as f64));
+                } else if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                }
+            }
+            for p in need {
+                self.request_waveform(ui.ctx(), p);
+            }
+            if let Some((vi, dt)) = vo_move {
+                let v = &mut self.project.voiceovers[vi];
+                v.start = (v.start + dt).max(0.0);
+                self.project.touch();
+            }
+            // The take being recorded grows with the playhead.
+            if let Some(r) = &self.recorder {
+                let live = Rect::from_min_max(
+                    pos2(x_of(r.t_start), top),
+                    pos2(x_of(self.playhead).max(x_of(r.t_start) + 2.0), bottom),
+                );
+                track_painter.rect_filled(
+                    live,
+                    CornerRadius::same(3),
+                    super::voiceover_panel::RECORD_RED.gamma_multiply(0.8),
+                );
+            }
+        }
         let mut title_move: Option<(usize, f64)> = None;
         for (ti, t) in self.project.titles.iter().enumerate() {
             let r = Rect::from_min_max(

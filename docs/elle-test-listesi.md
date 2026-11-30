@@ -49,6 +49,12 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Geçiş türünü "Daire" ya da "Kaydırma" yap; duraklatıp playhead'i geçişin içinde gezdir: önizleme karışık kareyi gösterir.
 - [ ] Dışa aktarılan videoda yazılar ve geçişler önizlemedeki gibi; toplam süre değişmemiş.
 
+## 4b. Seslendirme
+- [ ] ● düğmesine bas: (macOS'ta ilk seferde mikrofon izni sorulur) video oynar, Ses sekmesinde süre ve seviye göstergesi hareket eder. Space ile durdur: turuncu şeritte kayıt görünür.
+- [ ] Oynat: seslendirme duyulur, videonun kendi sesi kısılır. Ses seviyesi ve "Video sesini kıs" kaydırıcıları çalışır.
+- [ ] "Altyazı oluştur": seslendirme altyazıya dökülür ve önizlemede görünür. Dışa aktarılan videoda seslendirme ve altyazı var.
+- [ ] Windows'ta: Ayarlar → Gizlilik → Mikrofon'da masaüstü uygulamalarına izin açıkken kayıt çalışır.
+
 ## 5a. Fotoğraf ve logo
 - [ ] Birkaç fotoğrafı medyaya ekle, timeline'a sürükle: her biri 3 sn; "Yakınlaş" seçince önizlemede yavaşça yakınlaşır.
 - [ ] Fotoğraflar arasına geçiş koy, dışa aktar: slayt gösterisi önizlemedeki gibi.

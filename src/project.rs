@@ -8,6 +8,13 @@ use crate::media::transition::{Transition, TransitionKind};
 use crate::subtitles::style::CaptionStyle;
 use crate::subtitles::{Caption, CaptionJob};
 
+/// Which caption is showing: `(clip, caption)` or `(voiceover, caption)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptionKey {
+    Clip(usize, usize),
+    Voiceover(usize, usize),
+}
+
 /// Shortest clip segment a split or trim may leave behind, in source seconds.
 pub const MIN_LEN: f64 = 0.1;
 /// How long a photo is when it is added to the timeline.
@@ -204,6 +211,11 @@ pub struct Project {
     pub media: Vec<PathBuf>,
     /// Export resolution, quality and frame rate.
     pub export: crate::media::export_settings::ExportSettings,
+    /// Recorded narration, in timeline time.
+    pub voiceovers: Vec<crate::voiceover::Voiceover>,
+    next_voiceover_id: u64,
+    /// How much the clips' sound is turned down under a voiceover (0..1).
+    pub voiceover_duck: f32,
     /// Text overlays, in timeline time.
     pub titles: Vec<crate::titles::Title>,
     next_title_id: u64,
@@ -325,7 +337,40 @@ impl Project {
             music: self.music.clone(),
             titles: self.titles.clone(),
             media: self.media.clone(),
+            voiceovers: self.voiceovers.clone(),
+            voiceover_duck: self.voiceover_duck,
         }
+    }
+
+    /// Adds a take and returns its id. The first take turns on ducking.
+    pub fn add_voiceover(&mut self, mut v: crate::voiceover::Voiceover) -> u64 {
+        if self.voiceovers.is_empty() && self.voiceover_duck == 0.0 {
+            self.voiceover_duck = crate::voiceover::DEFAULT_DUCK;
+        }
+        self.next_voiceover_id += 1;
+        v.id = self.next_voiceover_id;
+        self.voiceovers.push(v);
+        self.touch();
+        self.next_voiceover_id
+    }
+
+    /// Replaces all takes (undo, opening a project), keeping finished analyses.
+    pub fn set_voiceovers(&mut self, mut takes: Vec<crate::voiceover::Voiceover>) {
+        for t in &mut takes {
+            if t.analysis.is_none()
+                && let Some(old) = self.voiceovers.iter().find(|o| o.path == t.path)
+            {
+                t.analysis = old.analysis.clone();
+            }
+        }
+        let max = takes.iter().map(|t| t.id).max().unwrap_or(0);
+        self.next_voiceover_id = self.next_voiceover_id.max(max);
+        self.voiceovers = takes;
+        self.touch();
+    }
+
+    pub fn voiceover_index(&self, id: u64) -> Option<usize> {
+        self.voiceovers.iter().position(|v| v.id == id)
     }
 
     /// Adds files to the media area (skipping ones already there).
@@ -395,6 +440,21 @@ impl Project {
         Some((i, ci, wi))
     }
 
+    /// The caption on screen at timeline time `t`, from a voiceover (which
+    /// wins where it overlaps clip captions) or a clip, with the spoken word.
+    pub fn caption_shown(&self, t: f64) -> Option<(CaptionKey, &Caption, usize)> {
+        for (vi, v) in self.voiceovers.iter().enumerate() {
+            if t >= v.start
+                && t < v.end()
+                && let Some((ci, wi)) = crate::subtitles::active_at(&v.captions, t - v.start)
+            {
+                return Some((CaptionKey::Voiceover(vi, ci), &v.captions[ci], wi));
+            }
+        }
+        let (i, ci, wi) = self.caption_at(t)?;
+        Some((CaptionKey::Clip(i, ci), &self.clips[i].captions[ci], wi))
+    }
+
     /// All captions mapped to the output timeline: `(start, end, text)`.
     /// Parts trimmed away are cut off; fully hidden captions are skipped.
     pub fn timeline_captions(&self) -> Vec<(f64, f64, String)> {
@@ -413,11 +473,24 @@ impl Project {
             }
             start += c.timeline_len();
         }
+        for v in &self.voiceovers {
+            for cap in &v.captions {
+                if !cap.words.is_empty() && cap.start() < v.duration {
+                    out.push((
+                        v.start + cap.start(),
+                        v.start + cap.end().min(v.duration),
+                        cap.text(),
+                    ));
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
         out
     }
 
     pub fn has_captions(&self) -> bool {
         self.clips.iter().any(|c| !c.captions.is_empty())
+            || self.voiceovers.iter().any(|v| !v.captions.is_empty())
     }
 
     /// Replaces clip `idx` with one piece per kept source range (auto-cut).
@@ -699,5 +772,40 @@ mod tests {
         );
         assert!(p.media.contains(&"/lib/x.mp4".into()));
         assert!(!p.uses(std::path::Path::new("x.mp4")));
+    }
+
+    #[test]
+    fn voiceover_captions_sit_on_the_timeline_and_win() {
+        use crate::subtitles::{Caption, Word};
+        let w = |t: &str, s: f64, e: f64| Word {
+            text: t.into(),
+            start: s,
+            end: e,
+        };
+        let mut p = project();
+        p.clips[0].captions = vec![Caption {
+            words: vec![w("klip", 0.0, 10.0)],
+        }];
+        assert!(p.has_captions());
+        p.add_voiceover(crate::voiceover::Voiceover {
+            path: "take.wav".into(),
+            start: 4.0,
+            duration: 2.0,
+            captions: vec![Caption {
+                words: vec![w("merhaba", 0.2, 0.8), w("dünya", 0.9, 1.5)],
+            }],
+            ..Default::default()
+        });
+        // Before the take: the clip's caption.
+        assert!(matches!(p.caption_shown(1.0), Some((CaptionKey::Clip(0, 0), _, 0))));
+        // During the take (4 s + 1.0 s = second word): the voiceover's caption.
+        let (key, cap, word) = p.caption_shown(5.0).unwrap();
+        assert_eq!((key, word), (CaptionKey::Voiceover(0, 0), 1));
+        assert_eq!(cap.text(), "merhaba dünya");
+        // SRT includes it at its timeline time, in order.
+        let tl = p.timeline_captions();
+        let vo = tl.iter().find(|c| c.2 == "merhaba dünya").unwrap();
+        assert_eq!((vo.0, vo.1), (4.2, 5.5));
+        assert!(tl.windows(2).all(|x| x[0].0 <= x[1].0));
     }
 }

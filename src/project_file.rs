@@ -66,6 +66,10 @@ struct ProjectFile {
     export: ExportSettings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     media: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    voiceovers: Vec<crate::voiceover::Voiceover>,
+    #[serde(default)]
+    voiceover_duck: f32,
     /// In a recovery file: the project file this autosave belongs to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     autosave_of: Option<PathBuf>,
@@ -101,6 +105,8 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
         titles: project.titles.clone(),
         export: project.export,
         media: project.media.clone(),
+        voiceovers: project.voiceovers.clone(),
+        voiceover_duck: project.voiceover_duck,
     };
     Ok(serde_json::to_string_pretty(&file)?)
 }
@@ -244,6 +250,27 @@ fn from_json(
         .into_iter()
         .map(|p| resolve(&p, project_dir).unwrap_or(p))
         .collect();
+    // Takes are found like clips; a missing recording is reported and dropped.
+    for mut v in file.voiceovers {
+        match resolve(&v.path, project_dir) {
+            Some(p) if v.start.is_finite() && v.duration.is_finite() && v.duration > 0.0 => {
+                v.path = p;
+                v.start = v.start.max(0.0);
+                v.volume_db = if v.volume_db.is_finite() {
+                    v.volume_db.clamp(-30.0, 12.0)
+                } else {
+                    0.0
+                };
+                project.add_voiceover(v);
+            }
+            _ => missing.push(v.path.display().to_string()),
+        }
+    }
+    project.voiceover_duck = if file.voiceover_duck.is_finite() {
+        file.voiceover_duck.clamp(0.0, 1.0)
+    } else {
+        crate::voiceover::DEFAULT_DUCK
+    };
     for mut t in file.titles {
         if !(t.start.is_finite() && t.end.is_finite()) {
             continue;
@@ -347,6 +374,16 @@ mod tests {
             duration: 1.2,
         };
         p.export = crate::media::export_settings::Preset::WhatsApp.settings();
+        let take = dir.join("take.wav");
+        std::fs::write(&take, b"x").unwrap();
+        p.add_voiceover(crate::voiceover::Voiceover {
+            path: take.clone(),
+            start: 1.25,
+            duration: 3.5,
+            volume_db: -2.0,
+            ..Default::default()
+        });
+        p.voiceover_duck = 0.4;
         let unused = dir.join("broll.mp4");
         std::fs::write(&unused, b"x").unwrap();
         p.add_media(&[media.clone(), unused.clone(), media.clone()]);
@@ -405,6 +442,12 @@ mod tests {
             crate::media::export_settings::Preset::WhatsApp.settings()
         );
         assert_eq!(loaded.project.media, vec![media.clone(), unused]);
+        let vo = &loaded.project.voiceovers[0];
+        assert_eq!(
+            (vo.path.as_path(), vo.start, vo.duration, vo.volume_db),
+            (take.as_path(), 1.25, 3.5, -2.0)
+        );
+        assert_eq!(loaded.project.voiceover_duck, 0.4);
         assert_eq!(c.grade.preset, Preset::Cinematic);
         assert_eq!(
             (c.grade.amount, c.grade.warmth, c.grade.vignette),

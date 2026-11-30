@@ -107,15 +107,32 @@ pub fn timeline_audio_args(project: &Project, t: f64) -> Option<Vec<String>> {
         concat.push_str(&format!("[a{i}]"));
     }
     let n = clips.len();
+    let total = project.duration();
     let voice = if project.music.is_some() { "va" } else { "out" };
-    g.push_str(&format!("{concat}concat=n={n}:v=0:a=1[{voice}]"));
+    let takes = crate::voiceover::audible_from(&project.voiceovers, t);
+    // Clips' sound, then voiceovers over it, then the music under both.
+    let clip_audio = if takes.is_empty() { voice } else { "ca" };
+    g.push_str(&format!("{concat}concat=n={n}:v=0:a=1[{clip_audio}]"));
     if let Some(m) = &project.music {
-        let total = project.duration();
         a.extend(m.input_args(t));
         g.push_str(&format!(
             ";[{n}:a]{}[mus];{}",
             m.level_chain(t, total, total - t),
             mix(voice, "mus", m.duck, "out")
+        ));
+    }
+    if !takes.is_empty() {
+        let first = n + project.music.is_some() as usize;
+        a.extend(crate::voiceover::input_args(&takes, t));
+        g.push(';');
+        g.push_str(&crate::voiceover::mix(
+            &takes,
+            first,
+            "ca",
+            voice,
+            t,
+            total - t,
+            project.voiceover_duck,
         ));
     }
     a.extend(["-filter_complex".into(), g, "-map".into(), "[out]".into()]);
@@ -128,6 +145,8 @@ struct Inputs {
     captions: Option<usize>,
     titles: usize,
     music: Option<usize>,
+    /// First voiceover input (they come last).
+    voiceovers: usize,
 }
 
 fn inputs(project: &Project, n_titles: usize) -> Inputs {
@@ -135,10 +154,12 @@ fn inputs(project: &Project, n_titles: usize) -> Inputs {
     let captions = project.has_captions().then_some(n);
     let titles = n + captions.is_some() as usize;
     let music = project.music.as_ref().map(|_| titles + n_titles);
+    let voiceovers = titles + n_titles + music.is_some() as usize;
     Inputs {
         captions,
         titles,
         music,
+        voiceovers,
     }
 }
 
@@ -208,6 +229,10 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
     } else {
         "outa"
     };
+    // Voiceovers are mixed over the joined clip sound before the music.
+    let takes = crate::voiceover::audible_from(&project.voiceovers, 0.0);
+    let final_voice = voice;
+    let voice = if takes.is_empty() { voice } else { "ca" };
     let overlays = layout.captions.is_some() || !titles.is_empty();
     let mut video = if overlays { "vj" } else { "outv" }.to_string();
     if transitions {
@@ -242,6 +267,19 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
     } else {
         g.push_str(&format!("{concat}concat=n={n}:v=1:a=1[{video}][{voice}]"));
     }
+    if !takes.is_empty() {
+        g.push(';');
+        g.push_str(&crate::voiceover::mix(
+            &takes,
+            layout.voiceovers,
+            "ca",
+            final_voice,
+            0.0,
+            project.duration(),
+            project.voiceover_duck,
+        ));
+    }
+    let voice = final_voice;
     if let Some(ci) = layout.captions {
         // Captions arrive as an extra RGBA input, streamed by
         // `write_caption_frames`, and are laid over the video.
@@ -316,11 +354,11 @@ pub fn write_caption_frames(project: &Project, out: &mut impl Write) -> std::io:
     let mut last_key = None;
     let mut current = blank.clone();
     for n in 0..frames {
-        let key = project.caption_at(n as f64 / fps);
+        let shown = project.caption_shown(n as f64 / fps);
+        let key = shown.map(|(k, _, word)| (k, word));
         if key != last_key {
-            current = match key {
-                Some((ci, cap, word)) => {
-                    let caption = &project.clips[ci].captions[cap];
+            current = match shown {
+                Some((_, caption, word)) => {
                     render(caption, Some(word), &project.caption_style, w, h).rgba
                 }
                 None => blank.clone(),
@@ -378,6 +416,8 @@ pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<Strin
     if let Some(m) = &project.music {
         a.extend(m.input_args(0.0));
     }
+    let takes = crate::voiceover::audible_from(&project.voiceovers, 0.0);
+    a.extend(crate::voiceover::input_args(&takes, 0.0));
     a.extend([
         "-filter_complex".into(),
         build_filter_graph(project, &titles),

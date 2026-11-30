@@ -57,8 +57,12 @@ impl EditorApp {
             music,
             titles,
             media,
+            voiceovers,
+            voiceover_duck,
         } = snapshot;
         self.project.media = media;
+        self.project.set_voiceovers(voiceovers);
+        self.project.voiceover_duck = voiceover_duck;
         self.project.music = music;
         self.project.set_titles(titles);
         if self

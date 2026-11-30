@@ -32,6 +32,7 @@ impl EditorApp {
     }
 
     pub(crate) fn music_panel(&mut self, ui: &mut egui::Ui) {
+        self.voiceover_panel(ui);
         let weak = ui.visuals().weak_text_color();
         ui.label(RichText::new(l("Arka plan müziği", "Background music")).strong());
         let Some(m) = &mut self.project.music else {

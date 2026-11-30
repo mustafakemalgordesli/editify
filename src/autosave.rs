@@ -84,6 +84,10 @@ pub struct Settings {
     pub language: crate::i18n::UiLanguage,
     /// Light, dark or follow the system.
     pub theme: crate::ui::theme::ThemeChoice,
+    /// Microphone for voiceovers (`None` = the system default).
+    pub microphone: Option<String>,
+    /// Silence playback while recording, so speakers aren't recorded.
+    pub mute_while_recording: bool,
     /// Recently opened or saved projects, newest first.
     pub recent: Vec<PathBuf>,
 }
@@ -94,6 +98,8 @@ impl Default for Settings {
             autosave_project: true,
             language: crate::i18n::UiLanguage::Auto,
             recent: Vec::new(),
+            microphone: None,
+            mute_while_recording: true,
             theme: crate::ui::theme::ThemeChoice::System,
         }
     }

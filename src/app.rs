@@ -132,6 +132,15 @@ pub struct EditorApp {
     pub(crate) file_confirm: Option<FileConfirm>,
     pub(crate) projects_open: bool,
 
+    /// The voiceover being recorded.
+    pub(crate) recorder: Option<crate::media::recorder::Recorder>,
+    pub(crate) selected_voiceover: Option<u64>,
+    /// Microphone names, listed when the audio tab is first shown.
+    pub(crate) mic_names: Option<Vec<String>>,
+    vo_tx: Sender<(PathBuf, Result<Analysis, String>)>,
+    vo_rx: Receiver<(PathBuf, Result<Analysis, String>)>,
+    vo_pending: std::collections::HashSet<PathBuf>,
+
     pub(crate) settings: crate::autosave::Settings,
     /// When the last autosave check wrote something.
     pub(crate) autosave_at: Instant,
@@ -207,6 +216,7 @@ impl EditorApp {
 
         let (analysis_tx, analysis_rx) = unbounded();
         let (wave_tx, wave_rx) = unbounded();
+        let (vo_tx, vo_rx) = unbounded();
         Self {
             project: Project::default(),
             selected: None,
@@ -260,6 +270,12 @@ impl EditorApp {
             media_selection: Vec::new(),
             file_confirm: None,
             projects_open: false,
+            recorder: None,
+            selected_voiceover: None,
+            mic_names: None,
+            vo_tx,
+            vo_rx,
+            vo_pending: Default::default(),
             settings: crate::autosave::Settings::load(),
             autosave_at: Instant::now(),
             autosaved: Default::default(),
@@ -506,6 +522,9 @@ impl EditorApp {
     // ---------- transport ----------
 
     pub(crate) fn seek(&mut self, t: f64) {
+        if self.recorder.is_some() {
+            self.pause(); // moving the playhead ends the take
+        }
         self.playhead = t.clamp(0.0, self.project.duration());
         if self.playing {
             self.play_anchor = (Instant::now(), self.playhead);
@@ -535,6 +554,10 @@ impl EditorApp {
     }
 
     pub(crate) fn pause(&mut self) {
+        // Stopping playback ends a recording.
+        if let Some(r) = self.recorder.take() {
+            self.finish_take(r);
+        }
         self.playing = false;
         self.stop_audio();
         self.video = None;
@@ -899,6 +922,112 @@ impl EditorApp {
     // ---------- audio enhancement ----------
 
     /// Collects finished analyses and starts new ones for clips that need them.
+    // ---------- voiceover ----------
+
+    /// Starts recording a voiceover at the playhead while the timeline plays.
+    pub(crate) fn start_recording(&mut self) {
+        if self.recorder.is_some() || self.project.clips.is_empty() {
+            return;
+        }
+        if self.playing {
+            self.pause();
+        }
+        if self.playhead >= self.project.duration() - 0.1 {
+            self.error(l(
+                "Playhead videonun sonunda; kayda başlamak için geri alın",
+                "The playhead is at the end; move it back to record",
+            ));
+            return;
+        }
+        let path = crate::media::recorder::new_take_path();
+        match crate::media::recorder::Recorder::start(
+            self.settings.microphone.as_deref(),
+            path,
+            self.playhead,
+        ) {
+            Ok(r) => {
+                self.recorder = Some(r);
+                // Without headphones the speakers would be recorded too.
+                if self.settings.mute_while_recording
+                    && let Some((_, p)) = &self.audio_out
+                {
+                    p.set_volume(0.0);
+                }
+                self.toggle_play();
+                self.inspector_tab = InspectorTab::Music;
+            }
+            Err(e) => self.error(format!("{e:#}")),
+        }
+    }
+
+    /// Writes the take and places it on the timeline.
+    fn finish_take(&mut self, r: crate::media::recorder::Recorder) {
+        if let Some((_, p)) = &self.audio_out {
+            p.set_volume(1.0);
+        }
+        let t_start = r.t_start;
+        match r.stop() {
+            Ok(take) if take.duration >= 0.2 => {
+                self.project.add_media(&[take.path.clone()]);
+                let id = self.project.add_voiceover(crate::voiceover::Voiceover {
+                    path: take.path,
+                    start: t_start,
+                    duration: take.duration,
+                    ..Default::default()
+                });
+                self.selected_voiceover = Some(id);
+                self.info(t!(
+                    "Seslendirme eklendi ({:.1} sn)",
+                    "Voiceover added ({:.1} s)",
+                    take.duration
+                ));
+            }
+            Ok(take) => {
+                let _ = std::fs::remove_file(&take.path);
+            }
+            Err(e) => self.error(format!("{e:#}")),
+        }
+    }
+
+    /// Analyses takes for the enhancement chain in the background.
+    fn update_voiceovers(&mut self, ctx: &egui::Context) {
+        let mut changed = false;
+        while let Ok((path, result)) = self.vo_rx.try_recv() {
+            self.vo_pending.remove(&path);
+            match result {
+                Ok(a) => {
+                    for v in self
+                        .project
+                        .voiceovers
+                        .iter_mut()
+                        .filter(|v| v.path == path)
+                    {
+                        v.analysis = Some(a.clone());
+                        changed = true;
+                    }
+                }
+                Err(e) => self.error(t!("Seslendirme analizi: {e}", "Voiceover analysis: {e}")),
+            }
+        }
+        if changed {
+            self.project.touch();
+        }
+        for v in &self.project.voiceovers {
+            if v.enhance && v.analysis.is_none() && !self.vo_pending.contains(&v.path) {
+                self.vo_pending.insert(v.path.clone());
+                let (path, tx, ctx) = (v.path.clone(), self.vo_tx.clone(), ctx.clone());
+                std::thread::spawn(move || {
+                    let r = enhance::analyze(&path, None).map_err(|e| e.to_string());
+                    let _ = tx.send((path, r));
+                    ctx.request_repaint();
+                });
+            }
+        }
+        if self.recorder.is_some() {
+            ctx.request_repaint();
+        }
+    }
+
     fn update_enhance(&mut self, ctx: &egui::Context) {
         let mut changed = false;
         while let Ok((id, path, range, result)) = self.analysis_rx.try_recv() {
@@ -1033,6 +1162,14 @@ impl EditorApp {
                 i.key_pressed(Key::Home),
             )
         });
+        let (key_r, esc) = ctx.input(|i| (i.key_pressed(Key::R), i.key_pressed(Key::Escape)));
+        if self.recorder.is_some() && (space || key_r || esc) {
+            self.pause();
+            return;
+        }
+        if key_r {
+            self.start_recording();
+        }
         if space {
             self.toggle_play();
         }
@@ -1044,12 +1181,21 @@ impl EditorApp {
                 .selected_title
                 .filter(|_| self.inspector_tab == InspectorTab::Text)
                 .and_then(|id| self.project.title_index(id));
-            match title {
-                Some(i) => {
+            let take = self
+                .selected_voiceover
+                .filter(|_| self.inspector_tab == InspectorTab::Music)
+                .and_then(|id| self.project.voiceover_index(id));
+            match (title, take) {
+                (Some(i), _) => {
                     self.project.titles.remove(i);
                     self.selected_title = None;
                 }
-                None => self.delete_selected(),
+                (None, Some(i)) => {
+                    self.project.voiceovers.remove(i);
+                    self.project.touch();
+                    self.selected_voiceover = None;
+                }
+                _ => self.delete_selected(),
             }
         }
         if key_i {
@@ -1239,6 +1385,7 @@ impl eframe::App for EditorApp {
         self.window_housekeeping(&ctx);
         self.handle_input(&ctx);
         self.update_enhance(&ctx);
+        self.update_voiceovers(&ctx);
         self.update_captions(&ctx);
         self.update_autocut();
         self.update_waveforms();

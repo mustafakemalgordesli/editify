@@ -7,6 +7,7 @@ mod subtitles_panel;
 pub mod theme;
 pub mod timeline;
 mod titles_panel;
+pub mod voiceover_panel;
 
 use eframe::egui::Color32;
 

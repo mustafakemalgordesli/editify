@@ -21,6 +21,7 @@ mod testing;
 mod titles;
 mod ui;
 mod util;
+mod voiceover;
 
 use eframe::egui;
 

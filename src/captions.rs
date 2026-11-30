@@ -115,7 +115,32 @@ fn run_batch(
     ));
 }
 
+/// Job ids with this bit set belong to voiceover takes, not clips.
+const VOICEOVER_JOB: u64 = 1 << 62;
+
 impl EditorApp {
+    /// Transcribes a voiceover take into subtitles (in the take's own time).
+    pub(crate) fn transcribe_voiceover(&mut self, id: u64) {
+        if self.caption_run.is_some() || self.autocut.is_some() {
+            self.error(l(
+                "Önce süren işin bitmesini bekleyin",
+                "Wait for the running job to finish first",
+            ));
+            return;
+        }
+        let Some(v) = self.project.voiceovers.iter_mut().find(|v| v.id == id) else {
+            return;
+        };
+        v.caption_job = CaptionJob::Transcribing { progress: 0.0 };
+        let jobs = vec![Job {
+            id: VOICEOVER_JOB | id,
+            path: v.path.clone(),
+            range: (0.0, v.duration),
+            verbatim: false,
+        }];
+        self.run_caption_jobs(&self.ctx.clone(), jobs);
+    }
+
     /// Starts transcribing the given clips (only those with audio).
     pub(crate) fn start_captions(&mut self, ctx: &egui::Context, ids: &[u64], verbatim: bool) {
         if self.caption_run.is_some() {
@@ -144,6 +169,10 @@ impl EditorApp {
         if jobs.is_empty() {
             return;
         }
+        self.run_caption_jobs(ctx, jobs);
+    }
+
+    fn run_caption_jobs(&mut self, ctx: &egui::Context, jobs: Vec<Job>) {
         let (tx, rx) = unbounded();
         let cancel = Arc::new(AtomicBool::new(false));
         let language = self.project.caption_style.language;
@@ -183,6 +212,30 @@ impl EditorApp {
         while let Ok(ev) = run.rx.try_recv() {
             match ev {
                 CaptionEvent::Download(done, total) => run.download = Some((done, total)),
+                CaptionEvent::Progress(id, p) if id & VOICEOVER_JOB != 0 => {
+                    run.download = None;
+                    let id = id & !VOICEOVER_JOB;
+                    if let Some(v) = self.project.voiceovers.iter_mut().find(|v| v.id == id) {
+                        v.caption_job = CaptionJob::Transcribing { progress: p };
+                    }
+                }
+                CaptionEvent::Done(id, path, result) if id & VOICEOVER_JOB != 0 => {
+                    let id = id & !VOICEOVER_JOB;
+                    if let Some(v) = self
+                        .project
+                        .voiceovers
+                        .iter_mut()
+                        .find(|v| v.id == id && v.path == path)
+                    {
+                        match result {
+                            Ok(caps) => {
+                                v.captions = caps;
+                                v.caption_job = CaptionJob::Idle;
+                            }
+                            Err(e) => v.caption_job = CaptionJob::Failed(e),
+                        }
+                    }
+                }
                 CaptionEvent::Progress(id, p) => {
                     run.download = None;
                     if let Some(c) = self.project.clips.iter_mut().find(|c| c.id == id) {
@@ -226,9 +279,20 @@ impl EditorApp {
                 a.transcribing.clear();
                 true
             });
-            for c in &mut self.project.clips {
-                if matches!(c.caption_job, CaptionJob::Transcribing { .. }) {
-                    c.caption_job = match &err {
+            let jobs = self
+                .project
+                .clips
+                .iter_mut()
+                .map(|c| &mut c.caption_job)
+                .chain(
+                    self.project
+                        .voiceovers
+                        .iter_mut()
+                        .map(|v| &mut v.caption_job),
+                );
+            for job in jobs {
+                if matches!(job, CaptionJob::Transcribing { .. }) {
+                    *job = match &err {
                         Some(e) => CaptionJob::Failed(e.clone()),
                         None => CaptionJob::Idle,
                     };
@@ -238,7 +302,18 @@ impl EditorApp {
                 Some(e) => self.error(t!("Altyazı: {e}", "Subtitles: {e}")),
                 None if for_autocut => {} // reported when the cut is done
                 None => {
-                    let n: usize = self.project.clips.iter().map(|c| c.captions.len()).sum();
+                    let n: usize = self
+                        .project
+                        .clips
+                        .iter()
+                        .map(|c| c.captions.len())
+                        .sum::<usize>()
+                        + self
+                            .project
+                            .voiceovers
+                            .iter()
+                            .map(|v| v.captions.len())
+                            .sum::<usize>();
                     self.info(t!(
                         "Altyazı hazır ({n} satır)",
                         "Subtitles ready ({n} lines)"
@@ -388,13 +463,12 @@ impl EditorApp {
 
     /// Re-renders the preview's caption image when what should be shown changes.
     pub(crate) fn update_caption_overlay(&mut self, ctx: &egui::Context) {
-        let Some((ci, cap, word)) = self.project.caption_at(self.playhead) else {
+        let Some((which, caption, word)) = self.project.caption_shown(self.playhead) else {
             self.caption_overlay = None;
             return;
         };
-        let caption = &self.project.clips[ci].captions[cap];
         let style = &self.project.caption_style;
-        let key = format!("{ci}/{cap}/{word}/{}/{style:?}", caption.text());
+        let key = format!("{which:?}/{word}/{}/{style:?}", caption.text());
         if self.caption_overlay.as_ref().is_some_and(|o| o.key == key) {
             return;
         }
