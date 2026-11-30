@@ -50,6 +50,46 @@ struct FileClip {
     effects: Vec<crate::media::effects::Effect>,
 }
 
+/// A picture-in-picture as stored: the clip's edits plus placement.
+#[derive(Serialize, Deserialize, Debug)]
+struct FilePip {
+    clip: FileClip,
+    start: f64,
+    pos: (f32, f32),
+    size: f32,
+    #[serde(default)]
+    shape: crate::pip::Shape,
+    #[serde(default)]
+    border: f32,
+    #[serde(default = "white")]
+    border_color: [u8; 4],
+    #[serde(default)]
+    volume_db: f32,
+}
+
+fn white() -> [u8; 4] {
+    [255, 255, 255, 255]
+}
+
+fn file_clip(c: &crate::project::Clip) -> FileClip {
+    FileClip {
+        path: c.path.clone(),
+        in_s: c.in_s,
+        out_s: c.out_s,
+        speed: c.speed,
+        muted: c.muted,
+        rotation: c.rotation.degrees(),
+        enhance: c.enhance,
+        captions: c.captions.clone(),
+        framing: c.framing,
+        transition: c.transition,
+        key: c.key.clone(),
+        grade: c.grade,
+        motion: c.motion,
+        effects: c.effects.clone(),
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 struct ProjectFile {
     version: u32,
@@ -72,6 +112,8 @@ struct ProjectFile {
     voiceovers: Vec<crate::voiceover::Voiceover>,
     #[serde(default)]
     voiceover_duck: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pips: Vec<FilePip>,
     /// In a recovery file: the project file this autosave belongs to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     autosave_of: Option<PathBuf>,
@@ -81,26 +123,7 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
     let file = ProjectFile {
         autosave_of: autosave_of.map(Path::to_path_buf),
         version: VERSION,
-        clips: project
-            .clips
-            .iter()
-            .map(|c| FileClip {
-                path: c.path.clone(),
-                in_s: c.in_s,
-                out_s: c.out_s,
-                speed: c.speed,
-                muted: c.muted,
-                rotation: c.rotation.degrees(),
-                enhance: c.enhance,
-                captions: c.captions.clone(),
-                framing: c.framing,
-                transition: c.transition,
-                key: c.key.clone(),
-                grade: c.grade,
-                motion: c.motion,
-                effects: c.effects.clone(),
-            })
-            .collect(),
+        clips: project.clips.iter().map(file_clip).collect(),
         caption_style: project.caption_style.clone(),
         format: project.format,
         fill: project.fill,
@@ -110,6 +133,20 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
         media: project.media.clone(),
         voiceovers: project.voiceovers.clone(),
         voiceover_duck: project.voiceover_duck,
+        pips: project
+            .pips
+            .iter()
+            .map(|p| FilePip {
+                clip: file_clip(&p.clip),
+                start: p.start,
+                pos: p.pos,
+                size: p.size,
+                shape: p.shape,
+                border: p.border,
+                border_color: p.border_color,
+                volume_db: p.volume_db,
+            })
+            .collect(),
     };
     Ok(serde_json::to_string_pretty(&file)?)
 }
@@ -265,6 +302,52 @@ fn from_json(
         .into_iter()
         .map(|p| resolve(&p, project_dir).unwrap_or(p))
         .collect();
+    // PiPs: the media is found like clips; missing ones are reported and dropped.
+    for fp in file.pips {
+        let name = fp.clip.path.display().to_string();
+        let Some((path, info)) =
+            resolve(&fp.clip.path, project_dir).and_then(|p| probe(&p).ok().map(|i| (p, i)))
+        else {
+            missing.push(name);
+            continue;
+        };
+        if !(fp.start.is_finite() && fp.size.is_finite()) {
+            continue;
+        }
+        let dur = info.duration;
+        let id = project.add_pip(path, info, fp.start.max(0.0));
+        let i = project.pip_index(id).expect("just added");
+        let p = &mut project.pips[i];
+        let c = &mut p.clip;
+        c.in_s = fp.clip.in_s.clamp(0.0, (dur - MIN_LEN).max(0.0));
+        c.out_s = fp
+            .clip
+            .out_s
+            .clamp(c.in_s + MIN_LEN, dur.max(c.in_s + MIN_LEN));
+        c.speed = if fp.clip.speed.is_finite() {
+            fp.clip.speed.clamp(0.25, 4.0)
+        } else {
+            1.0
+        };
+        c.muted = fp.clip.muted;
+        c.rotation = Rotation::from_degrees(fp.clip.rotation);
+        c.grade = fp.clip.grade;
+        c.effects = fp.clip.effects;
+        p.pos = (fp.pos.0.clamp(0.0, 1.0), fp.pos.1.clamp(0.0, 1.0));
+        p.size = fp.size.clamp(0.05, 1.0);
+        p.shape = fp.shape;
+        p.border = if fp.border.is_finite() {
+            fp.border.clamp(0.0, 0.2)
+        } else {
+            0.0
+        };
+        p.border_color = fp.border_color;
+        p.volume_db = if fp.volume_db.is_finite() {
+            fp.volume_db.clamp(-30.0, 12.0)
+        } else {
+            0.0
+        };
+    }
     // Takes are found like clips; a missing recording is reported and dropped.
     for mut v in file.voiceovers {
         match resolve(&v.path, project_dir) {
@@ -400,6 +483,17 @@ mod tests {
             ..Default::default()
         });
         p.voiceover_duck = 0.4;
+        let pid = p.add_pip(media.clone(), info(10.0), 1.5);
+        {
+            let pi = p.pip_index(pid).unwrap();
+            let pp = &mut p.pips[pi];
+            pp.clip.in_s = 2.0;
+            pp.clip.out_s = 4.0;
+            pp.shape = crate::pip::Shape::Circle;
+            pp.border = 0.04;
+            pp.pos = (0.2, 0.3);
+            pp.volume_db = -6.0;
+        }
         let unused = dir.join("broll.mp4");
         std::fs::write(&unused, b"x").unwrap();
         p.add_media(&[media.clone(), unused.clone(), media.clone()]);
@@ -468,6 +562,12 @@ mod tests {
             (take.as_path(), 1.25, 3.5, -2.0)
         );
         assert_eq!(loaded.project.voiceover_duck, 0.4);
+        let pp = &loaded.project.pips[0];
+        assert_eq!((pp.start, pp.clip.in_s, pp.clip.out_s), (1.5, 2.0, 4.0));
+        assert_eq!(
+            (pp.shape, pp.border, pp.pos, pp.volume_db),
+            (crate::pip::Shape::Circle, 0.04, (0.2, 0.3), -6.0)
+        );
         assert_eq!(c.effects[0].kind, crate::media::effects::EffectKind::Vhs);
         assert_eq!(c.effects[0].amount, 0.8);
         assert_eq!(c.grade.preset, Preset::Cinematic);

@@ -113,6 +113,10 @@ impl EditorApp {
                     egui::ScrollArea::vertical().show(ui, |ui| self.music_panel(ui));
                     return;
                 }
+                if let Some(i) = self.selected_pip.and_then(|id| self.project.pip_index(id)) {
+                    egui::ScrollArea::vertical().show(ui, |ui| self.pip_inspector(ui, i));
+                    return;
+                }
                 let Some(idx) = self.selected_index() else {
                     ui.label(
                         RichText::new(l("Klip seçilmedi", "No clip selected"))

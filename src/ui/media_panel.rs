@@ -17,6 +17,7 @@ enum RowAction {
     Timeline(Vec<PathBuf>),
     Music(PathBuf),
     Overlay(PathBuf),
+    Pip(Vec<PathBuf>),
     ToProject(Vec<PathBuf>),
     ToLibrary(Vec<PathBuf>),
     RemoveFromProject(Vec<PathBuf>),
@@ -364,6 +365,21 @@ impl EditorApp {
                 action = Some(RowAction::Timeline(targets.clone()));
                 ui.close();
             }
+            if kind == Some(Kind::Video)
+                && ui
+                    .button(l(
+                        "Resim içinde resim olarak ekle",
+                        "Add as picture-in-picture",
+                    ))
+                    .on_hover_text(l(
+                        "Playhead'den başlayarak videonun üzerine küçük pencere olarak ekler",
+                        "Adds it as a small window over the video, from the playhead",
+                    ))
+                    .clicked()
+            {
+                action = Some(RowAction::Pip(targets.clone()));
+                ui.close();
+            }
             if kind == Some(Kind::Image)
                 && ui
                     .button(l("Logo / filigran olarak ekle", "Add as logo / watermark"))
@@ -434,6 +450,7 @@ impl EditorApp {
         match a {
             RowAction::Timeline(files) => self.add_to_timeline(&files, None),
             RowAction::Overlay(p) => self.add_image_overlay(p),
+            RowAction::Pip(files) => self.add_pips(&files, self.playhead),
             RowAction::Music(p) => {
                 self.set_music(p);
                 self.inspector_tab = crate::app::InspectorTab::Music;

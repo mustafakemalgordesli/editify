@@ -110,9 +110,24 @@ pub fn timeline_audio_args(project: &Project, t: f64) -> Option<Vec<String>> {
     let total = project.duration();
     let voice = if project.music.is_some() { "va" } else { "out" };
     let takes = crate::voiceover::audible_from(&project.voiceovers, t);
-    // Clips' sound, then voiceovers over it, then the music under both.
+    let pips: Vec<&crate::pip::Pip> = crate::pip::in_export(&project.pips, total)
+        .into_iter()
+        .filter(|p| p.end() > t)
+        .collect();
+    // Clips' sound (+ PiPs), then voiceovers over it, then the music under both.
     let clip_audio = if takes.is_empty() { voice } else { "ca" };
-    g.push_str(&format!("{concat}concat=n={n}:v=0:a=1[{clip_audio}]"));
+    let first_pip = n + project.music.is_some() as usize + takes.len();
+    let pip_audio = crate::pip::audio_filters(&pips, first_pip, "c0", clip_audio, t, total - t);
+    let joined = if pip_audio.is_some() {
+        "c0"
+    } else {
+        clip_audio
+    };
+    g.push_str(&format!("{concat}concat=n={n}:v=0:a=1[{joined}]"));
+    if let Some(pa) = &pip_audio {
+        g.push(';');
+        g.push_str(pa);
+    }
     if let Some(m) = &project.music {
         a.extend(m.input_args(t));
         g.push_str(&format!(
@@ -135,6 +150,9 @@ pub fn timeline_audio_args(project: &Project, t: f64) -> Option<Vec<String>> {
             project.voiceover_duck,
         ));
     }
+    if pip_audio.is_some() {
+        a.extend(crate::pip::input_args(&pips, t));
+    }
     a.extend(["-filter_complex".into(), g, "-map".into(), "[out]".into()]);
     Some(a)
 }
@@ -145,8 +163,10 @@ struct Inputs {
     captions: Option<usize>,
     titles: usize,
     music: Option<usize>,
-    /// First voiceover input (they come last).
+    /// First voiceover input.
     voiceovers: usize,
+    /// First picture-in-picture input (they come last).
+    pips: usize,
 }
 
 fn inputs(project: &Project, n_titles: usize) -> Inputs {
@@ -155,11 +175,13 @@ fn inputs(project: &Project, n_titles: usize) -> Inputs {
     let titles = n + captions.is_some() as usize;
     let music = project.music.as_ref().map(|_| titles + n_titles);
     let voiceovers = titles + n_titles + music.is_some() as usize;
+    let pips = voiceovers + crate::voiceover::audible_from(&project.voiceovers, 0.0).len();
     Inputs {
         captions,
         titles,
         music,
         voiceovers,
+        pips,
     }
 }
 
@@ -233,7 +255,12 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
     let takes = crate::voiceover::audible_from(&project.voiceovers, 0.0);
     let final_voice = voice;
     let voice = if takes.is_empty() { voice } else { "ca" };
-    let overlays = layout.captions.is_some() || !titles.is_empty();
+    // PiPs: their pictures go over the joined video, their sound into the clips' sound.
+    let pips = crate::pip::in_export(&project.pips, project.duration());
+    let pip_audio =
+        crate::pip::audio_filters(&pips, layout.pips, "c0", voice, 0.0, project.duration());
+    let voice = if pip_audio.is_some() { "c0" } else { voice };
+    let overlays = layout.captions.is_some() || !titles.is_empty() || !pips.is_empty();
     let mut video = if overlays { "vj" } else { "outv" }.to_string();
     if transitions {
         // Video: clips joined pairwise, with xfade where a transition is set.
@@ -266,6 +293,15 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
         g.push_str(&format!("{audio}concat=n={n}:v=0:a=1[{voice}]"));
     } else {
         g.push_str(&format!("{concat}concat=n={n}:v=1:a=1[{video}][{voice}]"));
+    }
+    if let Some(pa) = &pip_audio {
+        g.push(';');
+        g.push_str(pa);
+    }
+    if !pips.is_empty() {
+        let (pg, last) = crate::pip::overlay_filters(&pips, layout.pips, &video, (w, h, fps));
+        g.push_str(&pg);
+        video = last;
     }
     if !takes.is_empty() {
         g.push(';');
@@ -418,6 +454,8 @@ pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<Strin
     }
     let takes = crate::voiceover::audible_from(&project.voiceovers, 0.0);
     a.extend(crate::voiceover::input_args(&takes, 0.0));
+    let pips = crate::pip::in_export(&project.pips, project.duration());
+    a.extend(crate::pip::input_args(&pips, 0.0));
     a.extend([
         "-filter_complex".into(),
         build_filter_graph(project, &titles),

@@ -59,7 +59,15 @@ impl EditorApp {
             media,
             voiceovers,
             voiceover_duck,
+            pips,
         } = snapshot;
+        self.project.set_pips(pips);
+        if self
+            .selected_pip
+            .is_some_and(|id| self.project.pip_index(id).is_none())
+        {
+            self.selected_pip = None;
+        }
         self.project.media = media;
         self.project.set_voiceovers(voiceovers);
         self.project.voiceover_duck = voiceover_duck;

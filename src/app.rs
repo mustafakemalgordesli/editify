@@ -46,6 +46,19 @@ struct TransitionStills {
     b_stream: Option<VideoStream>,
 }
 
+/// A picture-in-picture's preview decoder and its latest picture.
+pub(crate) struct PipPlayer {
+    stream: Option<VideoStream>,
+    revision: u64,
+    single: bool,
+    started: Instant,
+    pending: Option<Frame>,
+    /// Timeline time of the picture shown, and the playhead a still was made for.
+    shown_t: f64,
+    still_for: f64,
+    pub texture: Option<TextureHandle>,
+}
+
 /// A title drawn to a texture, at output resolution.
 pub(crate) struct TitleTexture {
     key: u64,
@@ -135,6 +148,10 @@ pub struct EditorApp {
     /// The voiceover being recorded.
     pub(crate) recorder: Option<crate::media::recorder::Recorder>,
     pub(crate) selected_voiceover: Option<u64>,
+    pub(crate) selected_pip: Option<u64>,
+    pub(crate) pip_players: HashMap<u64, PipPlayer>,
+    /// PiP being dragged in the preview.
+    pub(crate) pip_drag: Option<u64>,
     /// Microphone names, listed when the audio tab is first shown.
     pub(crate) mic_names: Option<Vec<String>>,
     vo_tx: Sender<(PathBuf, Result<Analysis, String>)>,
@@ -170,6 +187,18 @@ pub enum FileConfirm {
 
 /// Files being dragged from the media panel onto the timeline.
 pub struct MediaDrag(pub Vec<PathBuf>);
+
+fn set_texture(
+    ctx: &egui::Context,
+    slot: &mut Option<TextureHandle>,
+    id: u64,
+    image: egui::ColorImage,
+) {
+    match slot {
+        Some(t) => t.set(image, TextureOptions::LINEAR),
+        None => *slot = Some(ctx.load_texture(format!("pip{id}"), image, TextureOptions::LINEAR)),
+    }
+}
 
 pub enum Waveform {
     Loading,
@@ -272,6 +301,9 @@ impl EditorApp {
             projects_open: false,
             recorder: None,
             selected_voiceover: None,
+            selected_pip: None,
+            pip_players: HashMap::new(),
+            pip_drag: None,
             mic_names: None,
             vo_tx,
             vo_rx,
@@ -382,6 +414,38 @@ impl EditorApp {
             self.info(t!("{added} klip eklendi", "{added} clip(s) added"));
             self.seek(self.playhead);
             self.still_needed = true;
+        }
+    }
+
+    /// Adds video files as picture-in-picture from timeline time `start`
+    /// (one after another).
+    pub(crate) fn add_pips(&mut self, files: &[PathBuf], start: f64) {
+        let mut t = start.clamp(
+            0.0,
+            (self.project.duration() - crate::project::MIN_LEN).max(0.0),
+        );
+        let mut last = None;
+        for path in files {
+            let info = match self.media_cache.video_info(path) {
+                Some(i) => Ok(i),
+                None => probe(path),
+            };
+            match info {
+                Ok(info) => {
+                    let id = self.project.add_pip(path.clone(), info, t);
+                    if let Some(i) = self.project.pip_index(id) {
+                        t = self.project.pips[i].end();
+                    }
+                    last = Some(id);
+                }
+                Err(e) => self.error(format!("{e}")),
+            }
+        }
+        if let Some(id) = last {
+            self.selected_pip = Some(id);
+            self.inspector_tab = InspectorTab::Clip;
+            self.info(l("Resim içinde resim eklendi", "Picture-in-picture added"));
+            self.seek(self.playhead);
         }
     }
 
@@ -696,6 +760,92 @@ impl EditorApp {
         if arrived && !self.playing {
             self.still_needed = true;
         }
+    }
+
+    /// Keeps each picture-in-picture's decoder in step with the playhead:
+    /// streaming while playing (started [`PREFETCH`] ahead), single frames
+    /// when paused or scrubbing.
+    fn update_pips(&mut self, ctx: &egui::Context) {
+        let (w, h, _) = crate::media::export::output_format(&self.project);
+        let size = crate::media::decoder::preview_size(w, h);
+        let t = self.playhead;
+        let rev = self.project.revision;
+        let busy = ctx.input(|i| i.pointer.any_down());
+        let mut keep = Vec::new();
+        for pip in &self.project.pips {
+            let id = pip.id();
+            let soon = self.playing && pip.start > t && pip.start - t <= PREFETCH;
+            if !(pip.visible_at(t) || soon) {
+                continue;
+            }
+            keep.push(id);
+            let fps = pip.clip.info.fps.min(30.0);
+            let player = self.pip_players.entry(id).or_insert_with(|| PipPlayer {
+                stream: None,
+                revision: u64::MAX,
+                single: false,
+                started: Instant::now(),
+                pending: None,
+                shown_t: f64::NEG_INFINITY,
+                still_for: f64::NAN,
+                texture: None,
+            });
+            let src = pip.source_at(t.max(pip.start));
+            if self.playing {
+                let lagging = player.started.elapsed().as_secs_f64() > MAX_LAG
+                    && pip.visible_at(t)
+                    && t - player.shown_t > MAX_LAG;
+                if player.stream.is_none() || player.revision != rev || player.single || lagging {
+                    player.stream =
+                        VideoStream::start_pip(pip, src, rev, false, size, ctx.clone()).ok();
+                    player.revision = rev;
+                    player.single = false;
+                    player.started = Instant::now();
+                    player.pending = None;
+                }
+                loop {
+                    let next = match player.pending.take() {
+                        Some(f) => Poll::Frame(f),
+                        None => match &player.stream {
+                            Some(s) => s.poll(),
+                            None => Poll::Empty,
+                        },
+                    };
+                    match next {
+                        Poll::Frame(f) if f.t <= t + 0.5 / fps => {
+                            player.shown_t = f.t;
+                            set_texture(ctx, &mut player.texture, id, f.image);
+                        }
+                        Poll::Frame(f) => {
+                            player.pending = Some(f);
+                            break;
+                        }
+                        _ => break,
+                    }
+                }
+            } else {
+                // A new still when the playhead or the edit changed (throttled while dragging).
+                let stale = player.still_for != t || player.revision != rev || !player.single;
+                if stale && !(busy && player.started.elapsed() < STILL_THROTTLE) {
+                    player.stream =
+                        VideoStream::start_pip(pip, src, rev, true, size, ctx.clone()).ok();
+                    player.revision = rev;
+                    player.single = true;
+                    player.still_for = t;
+                    player.started = Instant::now();
+                    player.pending = None;
+                } else if stale {
+                    ctx.request_repaint_after(STILL_THROTTLE);
+                }
+                if let Some(s) = &player.stream
+                    && let Poll::Frame(f) = s.poll()
+                {
+                    player.shown_t = f.t;
+                    set_texture(ctx, &mut player.texture, id, f.image);
+                }
+            }
+        }
+        self.pip_players.retain(|id, _| keep.contains(id));
     }
 
     /// Keeps a texture for every title on screen (and the selected one).
@@ -1195,7 +1345,18 @@ impl EditorApp {
                     self.project.touch();
                     self.selected_voiceover = None;
                 }
-                _ => self.delete_selected(),
+                _ => match self
+                    .selected_pip
+                    .filter(|_| self.inspector_tab == InspectorTab::Clip)
+                    .and_then(|id| self.project.pip_index(id))
+                {
+                    Some(i) => {
+                        self.project.pips.remove(i);
+                        self.project.touch();
+                        self.selected_pip = None;
+                    }
+                    None => self.delete_selected(),
+                },
             }
         }
         if key_i {
@@ -1393,6 +1554,7 @@ impl eframe::App for EditorApp {
         self.tick(&ctx);
         self.update_caption_overlay(&ctx);
         self.update_titles(&ctx);
+        self.update_pips(&ctx);
 
         self.top_bar(ui);
         self.inspector(ui);

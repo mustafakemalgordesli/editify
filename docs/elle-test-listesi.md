@@ -49,6 +49,11 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Geçiş türünü "Daire" ya da "Kaydırma" yap; duraklatıp playhead'i geçişin içinde gezdir: önizleme karışık kareyi gösterir.
 - [ ] Dışa aktarılan videoda yazılar ve geçişler önizlemedeki gibi; toplam süre değişmemiş.
 
+## 4a. Resim içinde resim
+- [ ] Medyada bir videoya sağ tık → "Resim içinde resim olarak ekle": önizlemede sağ altta küçük pencere; oynatınca ana videoyla birlikte akıcı oynar.
+- [ ] PiP'yi önizlemede sürükle; Klip sekmesinde boyut, "Daire", kenarlık ve ses seviyesini değiştir.
+- [ ] Bir videoyu timeline'daki PiP şeridine sürükle: bıraktığın anda başlar. Dışa aktarılan videoda PiP önizlemedeki gibi.
+
 ## 4b. Seslendirme
 - [ ] ● düğmesine bas: (macOS'ta ilk seferde mikrofon izni sorulur) video oynar, Ses sekmesinde süre ve seviye göstergesi hareket eder. Space ile durdur: turuncu şeritte kayıt görünür.
 - [ ] Oynat: seslendirme duyulur, videonun kendi sesi kısılır. Ses seviyesi ve "Video sesini kıs" kaydırıcıları çalışır.

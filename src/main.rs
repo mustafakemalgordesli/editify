@@ -13,6 +13,7 @@ mod history;
 mod library;
 mod media;
 mod media_bin;
+mod pip;
 mod project;
 mod project_file;
 mod subtitles;

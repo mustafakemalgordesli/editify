@@ -173,6 +173,7 @@ impl EditorApp {
                 Sense::click_and_drag(),
             );
             let mut shown = None;
+            let mut pip_hits = Vec::new();
             let painter = ui.painter_at(rect);
             painter.rect_filled(rect, 4.0, Color32::BLACK);
 
@@ -188,6 +189,8 @@ impl EditorApp {
                         Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                         Color32::WHITE,
                     );
+                    // PiPs sit on the video, under subtitles and text (as in the export).
+                    pip_hits = self.paint_pips(&painter, img);
                     if let Some(o) = &self.caption_overlay {
                         let band = Rect::from_min_size(
                             pos2(img.left(), img.top() + o.top * img.height()),
@@ -214,8 +217,16 @@ impl EditorApp {
 
             if let Some(img) = shown {
                 let hits = self.paint_titles(&painter, img);
+                let on_title = |p: Option<egui::Pos2>| {
+                    p.is_some_and(|p| hits.iter().any(|(_, r)| r.contains(p)))
+                };
+                let press = resp.interact_pointer_pos();
                 self.title_interaction(&resp, img, &hits);
-                if self.title_drag.is_none() {
+                // Texts are on top; a press elsewhere may hit a PiP.
+                if self.title_drag.is_none() && !on_title(press) {
+                    self.pip_interaction(&resp, img, &pip_hits);
+                }
+                if self.title_drag.is_none() && self.pip_drag.is_none() {
                     self.drag_framing(&resp, img);
                 }
             }
@@ -274,6 +285,89 @@ impl EditorApp {
             }
         }
         hits
+    }
+
+    /// Draws the PiPs showing at the playhead; returns their rectangles.
+    fn paint_pips(&self, painter: &egui::Painter, img: Rect) -> Vec<(u64, Rect)> {
+        let (w, h, _) = output_format(&self.project);
+        let k = img.width() / w as f32;
+        let mut hits = Vec::new();
+        for p in &self.project.pips {
+            if !p.visible_at(self.playhead) {
+                continue;
+            }
+            let (x, y) = p.overlay_xy(w, h);
+            let (bw, bh) = p.box_size(w, h);
+            let r = Rect::from_min_size(
+                pos2(img.left() + x as f32 * k, img.top() + y as f32 * k),
+                vec2(bw as f32 * k, bh as f32 * k),
+            );
+            if let Some(tex) = self
+                .pip_players
+                .get(&p.id())
+                .and_then(|pl| pl.texture.as_ref())
+            {
+                painter.image(
+                    tex.id(),
+                    r,
+                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+            }
+            if self.selected_pip == Some(p.id()) && !self.playing {
+                painter.rect_stroke(
+                    r.expand(2.0),
+                    2.0,
+                    egui::Stroke::new(1.0, Color32::from_white_alpha(170)),
+                    egui::StrokeKind::Outside,
+                );
+            }
+            hits.push((p.id(), r));
+        }
+        hits
+    }
+
+    /// Clicking a PiP selects it (Clip tab); dragging moves it.
+    fn pip_interaction(&mut self, resp: &egui::Response, img: Rect, hits: &[(u64, Rect)]) {
+        let hit = |p: Option<egui::Pos2>| {
+            p.and_then(|p| {
+                hits.iter()
+                    .rev()
+                    .find(|(_, r)| r.contains(p))
+                    .map(|(id, _)| *id)
+            })
+        };
+        let press = resp.interact_pointer_pos();
+        if resp.clicked() {
+            self.selected_pip = hit(press);
+            if self.selected_pip.is_some() {
+                self.inspector_tab = crate::app::InspectorTab::Clip;
+            }
+        }
+        if resp.drag_started()
+            && let Some(id) = hit(press)
+        {
+            self.pip_drag = Some(id);
+            self.selected_pip = Some(id);
+            self.inspector_tab = crate::app::InspectorTab::Clip;
+        }
+        if resp.hovered() && hit(resp.hover_pos()).is_some() && self.pip_drag.is_none() {
+            resp.ctx.set_cursor_icon(egui::CursorIcon::Move);
+        }
+        if let Some(id) = self.pip_drag {
+            if resp.dragged()
+                && let Some(i) = self.project.pip_index(id)
+            {
+                let d = resp.drag_delta();
+                let p = &mut self.project.pips[i];
+                p.pos.0 = (p.pos.0 + d.x / img.width()).clamp(0.0, 1.0);
+                p.pos.1 = (p.pos.1 + d.y / img.height()).clamp(0.0, 1.0);
+                resp.ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
+            if !resp.dragged() {
+                self.pip_drag = None;
+            }
+        }
     }
 
     /// Clicking a title selects it; dragging it moves it around the frame.

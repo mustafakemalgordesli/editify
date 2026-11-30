@@ -72,7 +72,6 @@ impl VideoStream {
         let (pw, ph) = preview_size(look.width, look.height);
         let fps = clip.info.fps.min(MAX_PREVIEW_FPS);
         let src = src.clamp(clip.in_s, clip.out_s);
-        let remaining = (clip.out_s - src).max(0.05);
 
         let mut vf = format!("setpts=(PTS-STARTPTS)/{}", num(clip.speed));
         if let Some(sdr) = to_sdr_filter(clip.info.hdr) {
@@ -87,7 +86,51 @@ impl VideoStream {
         let offset = (src - clip.in_s) / clip.speed;
         let chain = video_chain(clip, pw, ph, look.format, look.fill, "p", fps, offset);
         vf.push_str(&format!(",{chain},fps={}", num(fps)));
+        Self::spawn(
+            clip,
+            clip_start,
+            src,
+            revision,
+            single,
+            (pw, ph),
+            vf,
+            fps,
+            ctx,
+        )
+    }
 
+    /// Starts decoding a picture-in-picture for a `w`x`h` preview frame: its
+    /// own chain (mask, border) at its box size. Frames carry timeline times.
+    pub fn start_pip(
+        pip: &crate::pip::Pip,
+        src: f64,
+        revision: u64,
+        single: bool,
+        (w, h): (u32, u32),
+        ctx: egui::Context,
+    ) -> Result<Self> {
+        let clip = &pip.clip;
+        let fps = clip.info.fps.min(MAX_PREVIEW_FPS);
+        let src = src.clamp(clip.in_s, clip.out_s);
+        let offset = (src - clip.in_s) / clip.speed;
+        let size = pip.box_size(w, h);
+        let vf = pip.chain(w, h, fps, offset, "q");
+        Self::spawn(clip, pip.start, src, revision, single, size, vf, fps, ctx)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn(
+        clip: &Clip,
+        clip_start: f64,
+        src: f64,
+        revision: u64,
+        single: bool,
+        (pw, ph): (u32, u32),
+        vf: String,
+        fps: f64,
+        ctx: egui::Context,
+    ) -> Result<Self> {
+        let remaining = (clip.out_s - src).max(0.05);
         let mut cmd = ffmpeg();
         cmd.args(super::clip_input(clip, src, remaining)).args([
             "-an", "-sn", "-vf", &vf, "-f", "rawvideo", "-pix_fmt", "rgba",

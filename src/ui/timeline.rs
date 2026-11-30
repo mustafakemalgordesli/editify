@@ -13,6 +13,8 @@ const RULER_H: f32 = 20.0;
 const PAD: f32 = 10.0;
 const MUSIC_LANE: f32 = 18.0;
 const VO_LANE: f32 = 18.0;
+const PIP_LANE: f32 = 18.0;
+const PIP_COLOR: Color32 = Color32::from_rgb(0x2F, 0x8C, 0x8C);
 const VO_COLOR: Color32 = Color32::from_rgb(0xC2, 0x5A, 0x3A);
 const TITLE_LANE: f32 = 18.0;
 const TITLE_COLOR: Color32 = Color32::from_rgb(0x9B, 0x6B, 0xD8);
@@ -237,8 +239,20 @@ impl EditorApp {
         } else {
             VO_LANE + 3.0
         };
+        // PiPs get a lane above the clips; it also appears as a drop target
+        // while files are dragged from the media panel.
+        let dragging_media =
+            egui::DragAndDrop::has_payload_of_type::<crate::app::MediaDrag>(ui.ctx());
+        let pip_lane = if self.project.pips.is_empty() && !dragging_media {
+            0.0
+        } else {
+            PIP_LANE + 3.0
+        };
         let track = Rect::from_min_max(
-            pos2(rect.left(), rect.top() + RULER_H + 4.0 + title_lane),
+            pos2(
+                rect.left(),
+                rect.top() + RULER_H + 4.0 + title_lane + pip_lane,
+            ),
             pos2(rect.right(), rect.bottom() - 6.0 - music_lane - vo_lane),
         );
         let track_painter = painter.with_clip_rect(Rect::from_min_max(
@@ -267,6 +281,91 @@ impl EditorApp {
         }
 
         let mut seek_to = None;
+
+        // Picture-in-picture lane.
+        let pip_rect = Rect::from_min_max(
+            pos2(rect.left(), track.top() - pip_lane),
+            pos2(rect.right(), track.top() - 3.0),
+        );
+        if pip_lane > 0.0 {
+            let mut pip_move: Option<(usize, f64)> = None;
+            for (pi, p) in self.project.pips.iter().enumerate() {
+                let r = Rect::from_min_max(
+                    pos2(x_of(p.start) + 1.0, pip_rect.top()),
+                    pos2(
+                        x_of(p.end()).max(x_of(p.start) + 6.0) - 1.0,
+                        pip_rect.bottom(),
+                    ),
+                );
+                if r.right() < rect.left() || r.left() > rect.right() {
+                    continue;
+                }
+                let resp = ui.interact(
+                    r,
+                    ui.scope_id().with(("pip", p.id())),
+                    Sense::click_and_drag(),
+                );
+                let fill = if resp.hovered() || resp.dragged() {
+                    PIP_COLOR.gamma_multiply(1.2)
+                } else {
+                    PIP_COLOR
+                };
+                track_painter.rect_filled(r, CornerRadius::same(3), fill);
+                track_painter.with_clip_rect(r.shrink(2.0)).text(
+                    pos2(r.left().max(rect.left() + PAD) + 4.0, r.center().y),
+                    Align2::LEFT_CENTER,
+                    format!("⧉  {}", p.clip.name()),
+                    FontId::proportional(10.5),
+                    Color32::WHITE,
+                );
+                if self.selected_pip == Some(p.id()) {
+                    track_painter.rect_stroke(
+                        r,
+                        CornerRadius::same(3),
+                        Stroke::new(1.5, Color32::WHITE),
+                        StrokeKind::Inside,
+                    );
+                }
+                if resp.clicked() || resp.drag_started() {
+                    self.selected_pip = Some(p.id());
+                    self.inspector_tab = crate::app::InspectorTab::Clip;
+                    if resp.clicked() && !p.visible_at(self.playhead) {
+                        seek_to = Some(p.start);
+                    }
+                }
+                if resp.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    pip_move = Some((pi, (resp.drag_delta().x / pps) as f64));
+                } else if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                }
+            }
+            if let Some((pi, dt)) = pip_move {
+                let p = &mut self.project.pips[pi];
+                p.start = (p.start + dt).max(0.0);
+                self.project.touch();
+            }
+            if dragging_media {
+                track_painter.rect_stroke(
+                    pip_rect,
+                    CornerRadius::same(3),
+                    Stroke::new(1.0, PIP_COLOR),
+                    StrokeKind::Inside,
+                );
+                if self.project.pips.is_empty() {
+                    track_painter.text(
+                        pip_rect.center(),
+                        Align2::CENTER_CENTER,
+                        l(
+                            "Resim içinde resim için buraya bırakın",
+                            "Drop here for picture-in-picture",
+                        ),
+                        FontId::proportional(10.0),
+                        ui.visuals().weak_text_color(),
+                    );
+                }
+            }
+        }
 
         // Voiceover takes.
         if vo_lane > 0.0 {
@@ -756,6 +855,27 @@ impl EditorApp {
         // Files dragged from the media panel: show where they'd go, insert on release.
         if let Some(drag) = egui::DragAndDrop::payload::<crate::app::MediaDrag>(ui.ctx())
             && let Some(p) = ui.input(|i| i.pointer.hover_pos())
+            && pip_lane > 0.0
+            && pip_rect.contains(p)
+        {
+            let at = t_of(p.x).min(dur);
+            let x = x_of(at);
+            painter.line_segment(
+                [pos2(x, pip_rect.top()), pos2(x, pip_rect.bottom())],
+                Stroke::new(3.0, PIP_COLOR),
+            );
+            if ui.input(|i| i.pointer.any_released()) {
+                egui::DragAndDrop::clear_payload(ui.ctx());
+                let files: Vec<_> = drag
+                    .0
+                    .iter()
+                    .filter(|f| crate::media_bin::kind_of(f) == Some(crate::media_bin::Kind::Video))
+                    .cloned()
+                    .collect();
+                self.add_pips(&files, at);
+            }
+        } else if let Some(drag) = egui::DragAndDrop::payload::<crate::app::MediaDrag>(ui.ctx())
+            && let Some(p) = ui.input(|i| i.pointer.hover_pos())
             && rect.contains(p)
         {
             // Insert before the first clip whose middle is right of the pointer.
@@ -792,6 +912,7 @@ impl EditorApp {
 
         if let Some(id) = select {
             self.selected = Some(id);
+            self.selected_pip = None;
         }
         if let Some((i, new_in, new_out)) = trim_update {
             let c = &mut self.project.clips[i];

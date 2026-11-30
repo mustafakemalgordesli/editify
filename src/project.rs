@@ -213,6 +213,8 @@ pub struct Project {
     pub media: Vec<PathBuf>,
     /// Export resolution, quality and frame rate.
     pub export: crate::media::export_settings::ExportSettings,
+    /// Picture-in-picture videos over the main timeline.
+    pub pips: Vec<crate::pip::Pip>,
     /// Recorded narration, in timeline time.
     pub voiceovers: Vec<crate::voiceover::Voiceover>,
     next_voiceover_id: u64,
@@ -341,8 +343,37 @@ impl Project {
             titles: self.titles.clone(),
             media: self.media.clone(),
             voiceovers: self.voiceovers.clone(),
+            pips: self.pips.clone(),
             voiceover_duck: self.voiceover_duck,
         }
+    }
+
+    /// Adds a picture-in-picture at timeline time `start` and returns its id.
+    /// It lasts until the end of the timeline at most.
+    pub fn add_pip(&mut self, path: PathBuf, info: MediaInfo, start: f64) -> u64 {
+        self.next_id += 1;
+        let id = self.next_id;
+        let mut tmp = Project::default();
+        tmp.add(path, info);
+        let mut clip = tmp.clips.remove(0);
+        clip.id = id;
+        let room = (self.duration() - start).max(crate::project::MIN_LEN);
+        clip.out_s = clip.out_s.min(clip.in_s + room);
+        self.pips.push(crate::pip::Pip::new(clip, start));
+        self.touch();
+        id
+    }
+
+    pub fn pip_index(&self, id: u64) -> Option<usize> {
+        self.pips.iter().position(|p| p.id() == id)
+    }
+
+    /// Replaces all PiPs (undo, opening a project); ids stay unique.
+    pub fn set_pips(&mut self, pips: Vec<crate::pip::Pip>) {
+        let max = pips.iter().map(|p| p.id()).max().unwrap_or(0);
+        self.next_id = self.next_id.max(max);
+        self.pips = pips;
+        self.touch();
     }
 
     /// Adds a take and returns its id. The first take turns on ducking.
