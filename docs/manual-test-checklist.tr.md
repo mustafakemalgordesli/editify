@@ -66,6 +66,10 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Bir yazı ekle; playhead başta iken "Yatay"da ◇, sonra playhead'i 2 sn ileri alıp yazıyı önizlemede sürükle: oynatınca yazı iki konum arasında yumuşakça kayar. Timeline'da elmaslar görünür; elması sürükleyince zamanlama değişir.
 - [ ] Bir klipte "Ses (dB)" için iki keyframe (-40 ve 0): ses yavaşça açılır. Dışa aktarımda da aynı.
 
+- [ ] Eşleme: kendi sesinde konuşma olan bir kamera videosu (müzikli ya da müziksiz) + aynı konuşmanın ayrı kaydı, 0'a konuşma olarak eklenmiş → "Video sesiyle eşle": kayıt konuşmanın olduğu yere taşınır (mesaj ne kadar kaydığını yazar); oynatınca iki ses üst üste oturur (yankı/çiftlenme yok).
+- [ ] İlgisiz bir kayıtla eşleme: konuşmayı bulamadığını söyler, kaydı yerinde bırakır.
+- [ ] Kaydın kenarlarını sürükle: kalan kısmın dalga formu kaymaz; "Playhead'de böl" (ve S) önceki gibi çalan iki kayıt yapar.
+
 ## 4a. Resim içinde resim
 - [ ] Medyada bir videoya sağ tık → "Resim içinde resim olarak ekle": önizlemede sağ altta küçük pencere; oynatınca ana videoyla birlikte akıcı oynar.
 - [ ] PiP'yi önizlemede sürükle; Klip sekmesinde boyut, "Daire", kenarlık ve ses seviyesini değiştir.

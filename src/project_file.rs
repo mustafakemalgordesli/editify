@@ -383,6 +383,13 @@ fn from_json(
             Some(p) if v.start.is_finite() && v.duration.is_finite() && v.duration > 0.0 => {
                 v.path = p;
                 v.start = v.start.max(0.0);
+                // Offsets from a damaged file fall back to the untrimmed take.
+                if !(v.offset.is_finite() && v.offset >= 0.0) {
+                    v.offset = 0.0;
+                }
+                if !(v.file_len.is_finite() && v.file_len >= 0.0) {
+                    v.file_len = 0.0;
+                }
                 v.volume_db = if v.volume_db.is_finite() {
                     v.volume_db.clamp(-30.0, 12.0)
                 } else {

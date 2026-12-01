@@ -332,12 +332,13 @@ impl EditorApp {
                 for (vi, v) in self.project.voiceovers.iter_mut().enumerate() {
                     // Edit ids for takes are kept apart from clip ids.
                     let edit_id = SPEECH_EDIT | v.id;
-                    let (start, len) = (v.start, v.duration);
+                    let (start, a, b) = (v.start, v.offset, v.offset + v.duration);
                     for (ci, cap) in v.captions.iter_mut().enumerate() {
-                        if cap.words.is_empty() || cap.start() >= len {
+                        // Lines trimmed away (outside the played window) are hidden.
+                        if cap.words.is_empty() || cap.end() <= a || cap.start() >= b {
                             continue;
                         }
-                        let t = start + cap.start();
+                        let t = start + cap.start().max(a) - a;
                         ui.horizontal(|ui| {
                             let label = RichText::new(fmt_time(t)).monospace().small();
                             let label = if active == Some((vi, ci)) { label.color(super::ACCENT) } else { label };

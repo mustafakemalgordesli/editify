@@ -76,6 +76,10 @@ impl EditorApp {
                     // wider than this panel, which pushes it under the preview.
                     ui.spacing_mut().slider_width = 90.0;
                     ui.horizontal(|ui| {
+                        // Tight enough that the four tabs fit the panel in English
+                        // too; a wider row would widen everything below it.
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        ui.spacing_mut().button_padding.x = 5.0;
                         ui.selectable_value(
                             &mut self.inspector_tab,
                             InspectorTab::Clip,
@@ -99,19 +103,19 @@ impl EditorApp {
                     });
                     ui.separator();
                     if self.inspector_tab == InspectorTab::Subtitles {
-                        egui::ScrollArea::vertical().show(ui, |ui| self.subtitles_panel(ui));
+                        fitted_scroll(ui).show(ui, |ui| self.subtitles_panel(ui));
                         return;
                     }
                     if self.inspector_tab == InspectorTab::Text {
-                        egui::ScrollArea::vertical().show(ui, |ui| self.titles_panel(ui));
+                        fitted_scroll(ui).show(ui, |ui| self.titles_panel(ui));
                         return;
                     }
                     if self.inspector_tab == InspectorTab::Music {
-                        egui::ScrollArea::vertical().show(ui, |ui| self.music_panel(ui));
+                    fitted_scroll(ui).show(ui, |ui| self.music_panel(ui));
                         return;
                     }
                     if let Some(i) = self.selected_pip.and_then(|id| self.project.pip_index(id)) {
-                        egui::ScrollArea::vertical().show(ui, |ui| self.pip_inspector(ui, i));
+                        fitted_scroll(ui).show(ui, |ui| self.pip_inspector(ui, i));
                         return;
                     }
                     let Some(idx) = self.selected_index() else {
@@ -130,7 +134,7 @@ impl EditorApp {
                         );
                         return;
                     };
-                    egui::ScrollArea::vertical().show(ui, |ui| self.clip_inspector(ui, idx));
+                    fitted_scroll(ui).show(ui, |ui| self.clip_inspector(ui, idx));
                 });
             });
     }
@@ -1029,4 +1033,15 @@ fn clamped(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     child.shrink_clip_rect(rect);
     add(&mut child);
     ui.allocate_rect(rect, egui::Sense::hover());
+}
+
+/// A vertical scroll area exactly as wide as the panel. Without the cap it
+/// ends up a few pixels wider than the panel (its scroll bar), so rows wrap
+/// past the visible edge and get clipped.
+fn fitted_scroll(ui: &egui::Ui) -> egui::ScrollArea {
+    let w = ui.available_width();
+    egui::ScrollArea::vertical()
+        .min_scrolled_width(w)
+        .max_width(w)
+        .auto_shrink([false, true])
 }

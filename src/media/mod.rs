@@ -13,6 +13,7 @@ pub mod music;
 pub mod probe;
 pub mod recorder;
 pub mod reverse;
+pub mod sync;
 pub mod transition;
 pub mod waveform;
 

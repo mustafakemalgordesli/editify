@@ -139,6 +139,8 @@ pub struct EditorApp {
     pub(crate) caption_run: Option<crate::captions::CaptionRun>,
     /// Where "Create subtitles" takes the speech from.
     pub(crate) caption_source: crate::project::CaptionSource,
+    /// A running audio sync: the take's id and the result.
+    pub(crate) sync_job: Option<(u64, Receiver<Result<crate::media::sync::Placement, String>>)>,
     /// Audio files waiting for the user to say whether they're speech or music.
     pub(crate) audio_choice: Option<Vec<PathBuf>>,
     pub(crate) caption_overlay: Option<crate::captions::CaptionOverlay>,
@@ -346,6 +348,7 @@ impl EditorApp {
             caption_run: None,
             caption_source: Default::default(),
             audio_choice: None,
+            sync_job: None,
             caption_overlay: None,
             caption_edit: None,
             autocut_opts: Default::default(),
@@ -529,6 +532,77 @@ impl EditorApp {
         self.probe_then(videos, ProbeTarget::Timeline(at));
     }
 
+    /// Lines a take up with the clips' own sound, in the background.
+    pub(crate) fn sync_take(&mut self, id: u64) {
+        if self.sync_job.is_some() {
+            return;
+        }
+        let Some(take) = self.project.voiceovers.iter().find(|v| v.id == id).cloned() else {
+            return;
+        };
+        let project = self.project.clone();
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let r = crate::media::sync::find(&project, &take).map_err(|e| format!("{e:#}"));
+            let _ = tx.send(r);
+            ctx.request_repaint();
+        });
+        self.sync_job = Some((id, rx));
+    }
+
+    fn update_sync(&mut self) {
+        let Some((id, rx)) = &self.sync_job else { return };
+        let Ok(result) = rx.try_recv() else { return };
+        let id = *id;
+        self.sync_job = None;
+        match result {
+            Ok(p) => {
+                let Some(v) = self.project.voiceovers.iter_mut().find(|v| v.id == id) else {
+                    return; // removed meanwhile
+                };
+                let moved = p.start - v.start;
+                v.start = p.start;
+                v.offset = p.offset;
+                v.duration = p.duration;
+                self.project.touch();
+                self.selected_voiceover = Some(id);
+                crate::logs::info(&format!("Synced take {id}: start {:.3}, peak {:.1}", p.start, p.score));
+                self.info(t!(
+                    "Eşlendi: kayıt {} konumuna taşındı ({:+.2} sn)",
+                    "Synced: the take now starts at {} ({:+.2} s)",
+                    crate::util::fmt_time(p.start),
+                    moved
+                ));
+            }
+            Err(e) => self.error(t!("Eşleme: {e}", "Sync: {e}")),
+        }
+    }
+
+    /// Splits the selected take at the playhead. Returns false if no take
+    /// is selected under the playhead.
+    pub(crate) fn split_take_at_playhead(&mut self) -> bool {
+        let Some(i) = self.selected_voiceover.and_then(|id| self.project.voiceover_index(id)) else {
+            return false;
+        };
+        let t = self.playhead;
+        let v = &mut self.project.voiceovers[i];
+        if t <= v.start || t >= v.end() {
+            return false;
+        }
+        match v.split_at(t) {
+            Some(after) => {
+                let id = self.project.add_voiceover(after);
+                self.selected_voiceover = Some(id);
+            }
+            None => self.error(l(
+                "Burada bölünemez (kaydın kenarına çok yakın)",
+                "Can't split here (too close to the take's edge)",
+            )),
+        }
+        true
+    }
+
     /// Places audio files as speech tracks (voiceovers), one after another
     /// from timeline time `start`, once their lengths are read.
     pub(crate) fn add_speech(&mut self, paths: Vec<PathBuf>, start: f64) {
@@ -697,6 +771,7 @@ impl EditorApp {
                                     path,
                                     start: t,
                                     duration,
+                                    file_len: duration,
                                     ..Default::default()
                                 });
                                 self.selected_voiceover = Some(id);
@@ -1558,6 +1633,7 @@ impl EditorApp {
                     path: take.path,
                     start: t_start,
                     duration: take.duration,
+                    file_len: take.duration,
                     ..Default::default()
                 });
                 self.selected_voiceover = Some(id);
@@ -1760,7 +1836,11 @@ impl EditorApp {
             self.toggle_play();
         }
         if s {
-            self.split_at_playhead();
+            // With a take selected in the Audio tab, S splits the take.
+            let take_first = self.inspector_tab == InspectorTab::Music;
+            if !(take_first && self.split_take_at_playhead()) {
+                self.split_at_playhead();
+            }
         }
         if del {
             let title = self
@@ -1994,6 +2074,7 @@ impl eframe::App for EditorApp {
         self.update_titles(&ctx);
         self.update_pips(&ctx);
         self.update_update_check();
+        self.update_sync();
 
         self.top_bar(ui);
         self.inspector(ui);

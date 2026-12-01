@@ -190,6 +190,8 @@ The red **●** button in the transport bar (or the **R** key, or **Audio** tab 
 - **Duck video sound:** the video's own sound is turned down under a voiceover (about -12 dB by default); music ducks under narration too.
 - **Create subtitles:** transcribes the take; the subtitles use the same style as clip subtitles and go into the SRT. A voiceover's subtitle replaces a clip subtitle at the same moment. Its lines can be edited in the Subtitles tab (**Speech track lines**).
 - **Audio files as speech:** an audio file added as **Speech / narration** is a take like a recording (same lane, ducking, enhancement, subtitles); deleting it from the timeline never deletes the file.
+- **Sync with video sound:** for speech recorded separately (a phone or a lav mic next to the camera), this button finds where the same speech is in the clips' own sound and moves the take there, to the millisecond. No clap needed; it works with music under the camera's sound too. If the recorder started before the camera, the extra part is trimmed off. If the speech isn't in the video's sound, it says so instead of guessing. Then turn **Duck video sound** up to keep the camera's sound low.
+- **Trimming and splitting:** drag a take's left or right edge on the timeline (or set **Trim start** / **Length** in the Audio tab); the rest of the take stays where it is, and subtitles stay on their words. **Split at playhead** (or **S** with the take selected in the Audio tab) makes two takes. Nothing is cut from the file: trimmed parts can be brought back.
 - **Microphone** choice and **Mute the video while recording** (keep it on without headphones, or the speakers get recorded too).
 - Takes are saved as WAV files in Editify's recordings folder and added to the project media. macOS asks for microphone permission on the first recording.
 
@@ -287,6 +289,7 @@ src/
   i18n.rs            interface language: each text is an English/Turkish pair (l(), t!())
   keyframes.rs       keyframe tracks: eased value curves, conversion to ffmpeg expressions
   media/reverse.rs   reversed copies (chunked) and freeze-frame grabs
+  media/sync.rs      lining a separate speech recording up with the clips' sound
   pip.rs             picture-in-picture: shape mask, border, placement, sound
   voiceover.rs       voiceover takes: mixing, ducking the video's sound
   titles.rs          texts and logos: model, drawing, animation, templates, export filter

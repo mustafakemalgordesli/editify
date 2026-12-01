@@ -33,6 +33,10 @@ pub fn clip_color(id: u64) -> Color32 {
 /// Keeps rows inside narrow panels like the inspector.
 pub(crate) fn fit_slider(ui: &mut egui::Ui, slider: egui::Slider<'_>) -> egui::Response {
     let value_box = 74.0;
+    // Only for this slider: later sliders keep the normal width.
+    let before = ui.spacing().slider_width;
     ui.spacing_mut().slider_width = (ui.available_width() - value_box).max(60.0);
-    ui.add(slider)
+    let r = ui.add(slider);
+    ui.spacing_mut().slider_width = before;
+    r
 }

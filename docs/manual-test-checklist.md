@@ -64,6 +64,10 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 - [ ] "Create subtitles": the voiceover is transcribed and shows in the preview. The export has the voiceover and its subtitles.
 - [ ] On Windows: recording works with Settings → Privacy → Microphone allowing desktop apps.
 
+- [ ] Sync: a camera video whose own sound has the speech (with or without music) + the same speech recorded separately, added as speech at 0 → "Sync with video sound": the take moves to where the speech is (the message says by how much); playing back, the two sounds line up (no echo/doubling).
+- [ ] Sync with an unrelated recording: says it couldn't find the speech and leaves the take where it was.
+- [ ] Drag a take's edges: the waveform under the remaining part doesn't move; "Split at playhead" (and S) makes two takes that play exactly like the one before.
+
 ## 9. Auto-cut, audio, music, format
 - [ ] Clip tab → "✂ Cut this clip": silences are cut and a summary appears; Ctrl/⌘+Z undoes it.
 - [ ] "Enhance automatically" cleans up the sound (listen in the preview).
