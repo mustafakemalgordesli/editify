@@ -20,6 +20,7 @@
     "cta.win": "Windows için indir",
     "cta.win.sub": "64 bit · kurulum .exe",
     "cta.other": "Taşınabilir .zip ve diğer indirmeler",
+    "hero.support": "Editify ücretsiz ve açık kaynak. İşine yaradıysa destek olabilirsin:",
     "meta.loading": "Son sürüm",
     "meta.version": "Sürüm {v}",
     "shot.alt": "Editify penceresi: solda medya, ortada başlık ve altyazılı video önizlemesi, sağda ayarlar, altta klipler, başlık, konuşma kaydı ve müzik olan timeline.",
