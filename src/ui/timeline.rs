@@ -577,8 +577,11 @@ impl EditorApp {
                         for x in x_from..x_to {
                             let t0 = t_of(x as f32) - clip_start;
                             let t1 = t_of(x as f32 + 1.0) - clip_start;
-                            let s0 = c.in_s + t0 * c.speed;
-                            let s1 = c.in_s + t1 * c.speed;
+                            let (mut s0, mut s1) = (c.src_at(t0), c.src_at(t1));
+                            if c.reversed {
+                                // Played backwards: the sound runs from the out point.
+                                (s0, s1) = (c.in_s + c.out_s - s1, c.in_s + c.out_s - s0);
+                            }
                             // sqrt makes quiet speech visible without clipping loud parts.
                             let h = peak_between(peaks, s0, s1).sqrt() * half;
                             if h > 0.5 {
@@ -598,7 +601,7 @@ impl EditorApp {
             for cap in &c.captions {
                 let s = cap.start();
                 if s >= c.in_s && s < c.out_s {
-                    let x = x_of(clip_start + (s - c.in_s) / c.speed);
+                    let x = x_of(clip_start + c.tau_at(s));
                     track_painter.line_segment(
                         [pos2(x, r.top() + 1.0), pos2(x, r.top() + 6.0)],
                         Stroke::new(1.5, Color32::from_rgb(255, 214, 10)),
@@ -625,8 +628,13 @@ impl EditorApp {
                 Color32::WHITE,
             );
             let mut tags = vec![fmt_time(len)];
-            if (c.speed - 1.0).abs() > 1e-6 {
+            if c.is_ramped() {
+                tags.push(l("hız rampası", "speed ramp").into());
+            } else if (c.speed - 1.0).abs() > 1e-6 {
                 tags.push(format!("{}x", crate::util::num(c.speed)));
+            }
+            if c.reversed {
+                tags.push(l("ters", "reversed").into());
             }
             if c.muted {
                 tags.push(l("sessiz", "muted").into());
@@ -723,13 +731,13 @@ impl EditorApp {
                         let (mut new_in, mut new_out) = trim(
                             &d,
                             ((p.x - d.press_x) / pps) as f64,
-                            c.speed,
+                            c.avg_speed(),
                             c.info.duration,
                         );
                         // Snap to word boundaries (hold Alt to trim freely).
                         if !alt {
                             let words = c.captions.iter().flat_map(|cap| &cap.words);
-                            let tol = (SNAP_PX / pps) as f64 * c.speed;
+                            let tol = (SNAP_PX / pps) as f64 * c.avg_speed();
                             if d.left {
                                 let cands = words
                                     .flat_map(|w| [w.start, w.end])
@@ -946,6 +954,8 @@ impl EditorApp {
                 Title(usize),
                 Pip(usize),
                 Volume(usize),
+                /// Speed ramp keys live in source time; marks use timeline time.
+                Speed(usize),
             }
             // (owner, key time inside the item, item start, item length, y)
             let mut marks: Vec<(Owner, f64, f64, f64, f32)> = Vec::new();
@@ -977,6 +987,16 @@ impl EditorApp {
                         acc,
                         c.timeline_len(),
                         track.bottom() - 7.0,
+                    ));
+                }
+                for k in c.speed_ramp.keys() {
+                    let tau = c.tau_at(c.in_s + k.t);
+                    marks.push((
+                        Owner::Speed(i),
+                        tau,
+                        acc,
+                        c.timeline_len(),
+                        track.top() + 7.0,
                     ));
                 }
                 acc += c.timeline_len();
@@ -1041,6 +1061,25 @@ impl EditorApp {
                     (Owner::Title(i), None) => self.project.titles[i].anim.remove_keys_at(from),
                     (Owner::Pip(i), Some(to)) => self.project.pips[i].anim.move_keys_at(from, to),
                     (Owner::Pip(i), None) => self.project.pips[i].anim.remove_keys_at(from),
+                    (Owner::Speed(i), to) => {
+                        let c = &self.project.clips[i];
+                        let from_src = c.src_at(from) - c.in_s;
+                        let to_src = to.map(|t| c.src_at(t) - c.in_s);
+                        let r = &mut self.project.clips[i].speed_ramp;
+                        // The key closest to the mark (mapping round-off aside).
+                        let k = (0..r.keys().len()).min_by(|&a, &b| {
+                            (r.keys()[a].t - from_src)
+                                .abs()
+                                .total_cmp(&(r.keys()[b].t - from_src).abs())
+                        });
+                        if let Some(k) = k {
+                            match to_src {
+                                Some(t) => r.move_key(k, t),
+                                None => r.remove(k),
+                            }
+                        }
+                        self.project.touch();
+                    }
                     (Owner::Volume(i), to) => {
                         let v = &mut self.project.clips[i].volume;
                         if let Some(k) = v.key_near(from) {

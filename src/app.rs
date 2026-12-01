@@ -28,6 +28,8 @@ const MAX_LAG: f64 = 0.6;
 /// start measured ~0.6 s on a slow Windows CI machine (and can exceed 1 s),
 /// so leave plenty of margin.
 pub(crate) const PREFETCH: f64 = 2.0;
+/// How long a freeze frame lasts when it's made.
+const FREEZE_LEN: f64 = 2.0;
 /// Minimum time between single-frame decodes while the mouse is held.
 const STILL_THROTTLE: std::time::Duration = std::time::Duration::from_millis(40);
 
@@ -44,6 +46,13 @@ struct TransitionStills {
     b_first: Option<egui::ColorImage>,
     a_stream: Option<VideoStream>,
     b_stream: Option<VideoStream>,
+}
+
+/// A clip's reversed copy, being made or ready.
+pub(crate) enum Reversing {
+    Making(f32),
+    Ready(PathBuf),
+    Failed(String),
 }
 
 /// A picture-in-picture's preview decoder and its latest picture.
@@ -128,6 +137,10 @@ pub struct EditorApp {
 
     pub(crate) inspector_tab: InspectorTab,
     pub(crate) caption_run: Option<crate::captions::CaptionRun>,
+    /// Where "Create subtitles" takes the speech from.
+    pub(crate) caption_source: crate::project::CaptionSource,
+    /// Audio files waiting for the user to say whether they're speech or music.
+    pub(crate) audio_choice: Option<Vec<PathBuf>>,
     pub(crate) caption_overlay: Option<crate::captions::CaptionOverlay>,
     /// Caption row being edited: (clip id, caption index, text buffer).
     pub(crate) caption_edit: Option<(u64, usize, String)>,
@@ -160,6 +173,18 @@ pub struct EditorApp {
     pub(crate) selected_voiceover: Option<u64>,
     pub(crate) selected_pip: Option<u64>,
     pub(crate) pip_players: HashMap<u64, PipPlayer>,
+    /// Reversed copies of clips set to play backwards.
+    pub(crate) reversing: HashMap<crate::media::reverse::Key, Reversing>,
+    rev_tx: Sender<(
+        crate::media::reverse::Key,
+        Option<f32>,
+        Option<Result<PathBuf, String>>,
+    )>,
+    rev_rx: Receiver<(
+        crate::media::reverse::Key,
+        Option<f32>,
+        Option<Result<PathBuf, String>>,
+    )>,
     /// PiP being dragged in the preview.
     pub(crate) pip_drag: Option<u64>,
     /// Microphone names, listed when the audio tab is first shown.
@@ -176,6 +201,10 @@ pub struct EditorApp {
     pub(crate) last_autosave: Option<std::time::SystemTime>,
     /// A recovery file from an earlier session, offered at start.
     pub(crate) recovery_offer: Option<crate::autosave::Recovery>,
+    /// A newer release found by the update check (hidden once dismissed).
+    pub(crate) update_available: Option<crate::update::Release>,
+    /// A running update check: (started by the user, result).
+    update_rx: Option<Receiver<(bool, Result<Option<crate::update::Release>, String>)>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -223,6 +252,8 @@ type ProbeResult = Result<crate::media::probe::MediaInfo, String>;
 pub(crate) enum Loaded {
     Files(Vec<PathBuf>, Vec<ProbeResult>, ProbeTarget),
     Music(PathBuf, Result<f64, String>),
+    /// Speech files with their lengths, to place from a timeline time.
+    Speech(Vec<(PathBuf, Result<f64, String>)>, f64),
     KeyVideo(u64, PathBuf, ProbeResult),
 }
 
@@ -273,6 +304,7 @@ impl EditorApp {
         let (wave_tx, wave_rx) = unbounded();
         let (vo_tx, vo_rx) = unbounded();
         let (load_tx, load_rx) = unbounded();
+        let (rev_tx, rev_rx) = unbounded();
         Self {
             project: Project::default(),
             selected: None,
@@ -312,6 +344,8 @@ impl EditorApp {
             quit_requested: false,
             inspector_tab: InspectorTab::Clip,
             caption_run: None,
+            caption_source: Default::default(),
+            audio_choice: None,
             caption_overlay: None,
             caption_edit: None,
             autocut_opts: Default::default(),
@@ -336,6 +370,9 @@ impl EditorApp {
             selected_voiceover: None,
             selected_pip: None,
             pip_players: HashMap::new(),
+            reversing: HashMap::new(),
+            rev_tx,
+            rev_rx,
             pip_drag: None,
             mic_names: None,
             vo_tx,
@@ -346,17 +383,76 @@ impl EditorApp {
             autosaved: Default::default(),
             last_autosave: None,
             recovery_offer: crate::autosave::find_recovery(),
+            update_available: None,
+            update_rx: None,
+        }
+        .with_startup_update_check()
+    }
+
+    fn with_startup_update_check(mut self) -> Self {
+        let s = &self.settings;
+        if s.check_updates && crate::update::due(s.last_update_check, crate::update::now_secs()) {
+            self.check_for_updates(false);
+        }
+        self
+    }
+
+    /// Looks for a newer release in the background. `manual` reports the
+    /// outcome either way; the automatic check only speaks up for a new version.
+    pub(crate) fn check_for_updates(&mut self, manual: bool) {
+        if self.update_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let r = crate::update::check(env!("CARGO_PKG_VERSION")).map_err(|e| format!("{e:#}"));
+            let _ = tx.send((manual, r));
+            ctx.request_repaint();
+        });
+        self.update_rx = Some(rx);
+        self.settings.last_update_check = crate::update::now_secs();
+        self.settings.save();
+    }
+
+    fn update_update_check(&mut self) {
+        let Some(rx) = &self.update_rx else { return };
+        let Ok((manual, result)) = rx.try_recv() else { return };
+        self.update_rx = None;
+        match result {
+            Ok(Some(r)) => {
+                crate::logs::info(&format!("Update available: {}", r.version));
+                let skipped = self.settings.skipped_version.as_deref() == Some(r.version.as_str());
+                if manual || !skipped {
+                    self.update_available = Some(r);
+                }
+            }
+            Ok(None) if manual => self.info(t!(
+                "Editify güncel (sürüm {})",
+                "Editify is up to date (version {})",
+                env!("CARGO_PKG_VERSION")
+            )),
+            Ok(None) => {}
+            Err(e) if manual => self.error(t!(
+                "Güncelleme kontrol edilemedi: {e}",
+                "Couldn't check for updates: {e}"
+            )),
+            Err(e) => crate::logs::info(&format!("Update check failed: {e}")),
         }
     }
 
     // ---------- project actions ----------
 
     pub(crate) fn info(&mut self, msg: impl Into<String>) {
-        self.message = Some((msg.into(), false));
+        let msg = msg.into();
+        crate::logs::info(&msg);
+        self.message = Some((msg, false));
     }
 
     pub(crate) fn error(&mut self, msg: impl Into<String>) {
-        self.message = Some((msg.into(), true));
+        let msg = msg.into();
+        crate::logs::error(&msg);
+        self.message = Some((msg, true));
     }
 
     /// Picks any number of video/audio files into the project's media area.
@@ -414,18 +510,40 @@ impl EditorApp {
     }
 
     /// Adds files to the timeline (at clip position `at`, or the end).
-    /// Audio files become the background music. Files whose details aren't
-    /// known yet are read in the background, then placed.
+    /// For audio files the user picks speech (a voiceover track, which gets
+    /// subtitles) or background music. Files whose details aren't known yet
+    /// are read in the background, then placed.
     pub(crate) fn add_to_timeline(&mut self, files: &[PathBuf], at: Option<usize>) {
         let mut videos = Vec::new();
+        let mut audio = Vec::new();
         for path in files {
             if crate::media_bin::kind_of(path) == Some(crate::media_bin::Kind::Audio) {
-                self.set_music(path.clone());
+                audio.push(path.clone());
             } else {
                 videos.push(path.clone());
             }
         }
+        if !audio.is_empty() {
+            self.audio_choice = Some(audio);
+        }
         self.probe_then(videos, ProbeTarget::Timeline(at));
+    }
+
+    /// Places audio files as speech tracks (voiceovers), one after another
+    /// from timeline time `start`, once their lengths are read.
+    pub(crate) fn add_speech(&mut self, paths: Vec<PathBuf>, start: f64) {
+        let (tx, ctx) = (self.load_tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let read = paths
+                .into_iter()
+                .map(|p| {
+                    let r = crate::media::music::probe_audio(&p).map_err(|e| e.to_string());
+                    (p, r)
+                })
+                .collect();
+            let _ = tx.send(Loaded::Speech(read, start));
+            ctx.request_repaint();
+        });
     }
 
     /// Adds video files as picture-in-picture from timeline time `start`
@@ -568,6 +686,38 @@ impl EditorApp {
                 Loaded::Music(_, Err(e)) => {
                     self.error(t!("Müzik eklenemedi: {e}", "Couldn't add the music: {e}"))
                 }
+                Loaded::Speech(files, start) => {
+                    let mut t = start;
+                    let mut added = 0;
+                    for (path, r) in files {
+                        match r {
+                            Ok(duration) => {
+                                self.project.add_media(&[path.clone()]);
+                                let id = self.project.add_voiceover(crate::voiceover::Voiceover {
+                                    path,
+                                    start: t,
+                                    duration,
+                                    ..Default::default()
+                                });
+                                self.selected_voiceover = Some(id);
+                                t += duration;
+                                added += 1;
+                            }
+                            Err(e) => self.error(t!(
+                                "Ses eklenemedi: {}: {e}",
+                                "Couldn't add the audio: {}: {e}",
+                                path.display()
+                            )),
+                        }
+                    }
+                    if added > 0 {
+                        self.inspector_tab = InspectorTab::Music;
+                        self.info(t!(
+                            "{added} konuşma kaydı eklendi. Altyazı için: Altyazı sekmesi → Altyazı oluştur",
+                            "Added {added} speech track(s). For subtitles: Subtitles tab → Create subtitles"
+                        ));
+                    }
+                }
                 Loaded::KeyVideo(id, path, Ok(info)) => {
                     let key = self
                         .project
@@ -692,6 +842,19 @@ impl EditorApp {
             ));
             return;
         }
+        if self.project.clips.iter().any(|c| {
+            c.reversed
+                && !matches!(
+                    self.reversing.get(&crate::media::reverse::key(c)),
+                    Some(Reversing::Ready(_))
+                )
+        }) {
+            self.error(l(
+                "Ters oynatılan klip hâlâ hazırlanıyor; birkaç saniye sonra tekrar deneyin",
+                "A reversed clip is still being prepared; try again in a few seconds",
+            ));
+            return;
+        }
         if self.project.clips.iter().any(|c| c.enhance_pending()) {
             self.error(l(
                 "Ses analizi henüz bitmedi; birkaç saniye sonra tekrar deneyin",
@@ -712,7 +875,7 @@ impl EditorApp {
             return;
         };
         self.pause();
-        match ExportJob::start(&self.project, out, ctx.clone()) {
+        match ExportJob::start(&self.playable_project(), out, ctx.clone()) {
             Ok(job) => self.export = Some(job),
             Err(e) => self.error(t!(
                 "Dışa aktarma başlatılamadı: {e}",
@@ -861,7 +1024,8 @@ impl EditorApp {
         } else if self.trans_stills.as_ref().is_none_or(|s| s.key != key) {
             let a = &self.project.clips[i];
             // A frame or two before the out point, so the decoder surely has one.
-            let a_src = (a.out_s - 1.5 * a.speed / a.info.fps.clamp(1.0, 120.0)).max(a.in_s);
+            let a_src =
+                (a.out_s - 1.5 * a.speed_at(a.out_s) / a.info.fps.clamp(1.0, 120.0)).max(a.in_s);
             let b_src = self.project.clips[i + 1].in_s;
             let a_stream = self.start_video(ctx, i, a_src, true).map(|v| v.stream);
             let b_stream = self.start_video(ctx, i + 1, b_src, true).map(|v| v.stream);
@@ -1169,7 +1333,7 @@ impl EditorApp {
         src: f64,
         single: bool,
     ) -> Option<ActiveVideo> {
-        let clip = &self.project.clips[idx];
+        let clip = &self.playable_clip(idx);
         let start = self.project.clip_start(idx);
         let (width, height, _) = crate::media::export::output_format(&self.project);
         let look = crate::media::decoder::Look {
@@ -1206,7 +1370,7 @@ impl EditorApp {
         let Some((_, player)) = &self.audio_out else {
             return; // no audio device: the wall clock drives playback
         };
-        match AudioStream::start(&self.project, self.playhead, player.clone()) {
+        match AudioStream::start(&self.playable_project(), self.playhead, player.clone()) {
             Ok(a) => self.audio = Some(a),
             Err(e) => self.message = Some((t!("Ses hatası: {e}", "Audio error: {e}"), true)),
         }
@@ -1217,6 +1381,132 @@ impl EditorApp {
     // ---------- audio enhancement ----------
 
     /// Collects finished analyses and starts new ones for clips that need them.
+    // ---------- reverse ----------
+
+    /// Clip `idx` as it plays: from its reversed copy when it's set to play
+    /// backwards and the copy is ready.
+    pub(crate) fn playable_clip(&self, idx: usize) -> crate::project::Clip {
+        let c = &self.project.clips[idx];
+        if c.reversed
+            && let Some(Reversing::Ready(copy)) = self.reversing.get(&crate::media::reverse::key(c))
+        {
+            return crate::media::reverse::playable(c, copy);
+        }
+        c.clone()
+    }
+
+    /// The project as it plays (reversed clips from their copies).
+    pub(crate) fn playable_project(&self) -> Project {
+        let mut p = self.project.clone();
+        for i in 0..p.clips.len() {
+            p.clips[i] = self.playable_clip(i);
+        }
+        p
+    }
+
+    /// Starts making reversed copies that are needed; collects finished ones.
+    fn update_reverse(&mut self, ctx: &egui::Context) {
+        let mut ready = false;
+        while let Ok((key, progress, done)) = self.rev_rx.try_recv() {
+            match (progress, done) {
+                (Some(p), _) => {
+                    self.reversing.insert(key, Reversing::Making(p));
+                }
+                (_, Some(Ok(path))) => {
+                    self.reversing.insert(key, Reversing::Ready(path));
+                    ready = true;
+                }
+                (_, Some(Err(e))) => {
+                    self.error(t!("Ters çevirme: {e}", "Reversing: {e}"));
+                    self.reversing.insert(key, Reversing::Failed(e));
+                }
+                _ => {}
+            }
+        }
+        if ready {
+            self.project.touch(); // play from the copy now
+        }
+        for c in self.project.clips.iter().filter(|c| c.reversed) {
+            let key = crate::media::reverse::key(c);
+            if self.reversing.contains_key(&key) {
+                continue;
+            }
+            self.reversing.insert(key.clone(), Reversing::Making(0.0));
+            let (clip, tx, ctx) = (c.clone(), self.rev_tx.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let cancel = std::sync::atomic::AtomicBool::new(false);
+                let r = crate::media::reverse::make(
+                    &clip,
+                    |f| {
+                        let _ = tx.send((key.clone(), Some(f), None));
+                        ctx.request_repaint();
+                    },
+                    &cancel,
+                )
+                .map_err(|e| format!("{e:#}"));
+                let _ = tx.send((key, None, Some(r)));
+                ctx.request_repaint();
+            });
+        }
+    }
+
+    // ---------- freeze frame ----------
+
+    /// Holds the frame at the playhead: the clip is split there and a still
+    /// of that frame (looking exactly like the clip) is put in between.
+    pub(crate) fn freeze_frame(&mut self) {
+        let Some((idx, src)) = self.project.locate(self.playhead) else {
+            return;
+        };
+        let c = self.project.clips[idx].clone();
+        // A reversed clip shows the original from its out point backwards.
+        let at = if c.reversed {
+            c.in_s + c.out_s - src
+        } else {
+            src
+        };
+        let path = match crate::media::reverse::extract_frame(&c, at) {
+            Ok(p) => p,
+            Err(e) => {
+                self.error(format!("{e:#}"));
+                return;
+            }
+        };
+        let info = match probe(&path) {
+            Ok(i) => i,
+            Err(e) => {
+                self.error(format!("{e:#}"));
+                return;
+            }
+        };
+        let start = self.project.clip_start(idx);
+        let pos = if self.project.split_at(self.playhead) {
+            idx + 1
+        } else if self.playhead - start < crate::project::MIN_LEN {
+            idx
+        } else {
+            idx + 1
+        };
+        self.project.insert(pos, path, info);
+        let f = &mut self.project.clips[pos];
+        f.out_s = f.in_s + FREEZE_LEN;
+        // The still looks like the clip it came from.
+        f.rotation = c.rotation;
+        f.framing = c.framing;
+        f.grade = c.grade;
+        f.effects = c.effects.clone();
+        f.key = c.key.clone();
+        self.selected = Some(f.id);
+        self.selected_pip = None;
+        self.project.touch();
+        self.info(t!(
+            "Kare donduruldu ({} sn)",
+            "Frame frozen ({} s)",
+            crate::util::num(FREEZE_LEN)
+        ));
+        self.seek(self.project.clip_start(pos) + 0.01);
+    }
+
     // ---------- voiceover ----------
 
     /// Starts recording a voiceover at the playhead while the timeline plays.
@@ -1693,6 +1983,7 @@ impl eframe::App for EditorApp {
         self.handle_input(&ctx);
         self.update_enhance(&ctx);
         self.update_voiceovers(&ctx);
+        self.update_reverse(&ctx);
         self.update_captions(&ctx);
         self.update_autocut();
         self.update_waveforms();
@@ -1702,6 +1993,7 @@ impl eframe::App for EditorApp {
         self.update_caption_overlay(&ctx);
         self.update_titles(&ctx);
         self.update_pips(&ctx);
+        self.update_update_check();
 
         self.top_bar(ui);
         self.inspector(ui);
@@ -1711,6 +2003,7 @@ impl eframe::App for EditorApp {
         self.projects_modal(&ctx);
         self.relink_modal(&ctx);
         self.file_confirm_modal(&ctx);
+        self.audio_choice_modal(&ctx);
         self.export_settings_modal(&ctx);
         self.export_modal(&ctx);
         self.confirm_modal(&ctx);

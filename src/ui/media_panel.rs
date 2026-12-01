@@ -16,6 +16,7 @@ const THUMB: egui::Vec2 = egui::Vec2::new(64.0, 36.0);
 enum RowAction {
     Timeline(Vec<PathBuf>),
     Music(PathBuf),
+    Speech(PathBuf),
     Overlay(PathBuf),
     Pip(Vec<PathBuf>),
     ToProject(Vec<PathBuf>),
@@ -390,6 +391,14 @@ impl EditorApp {
             }
             if kind == Some(Kind::Audio)
                 && ui
+                    .button(l("Konuşma olarak ekle (altyazı alır)", "Add as speech (gets subtitles)"))
+                    .clicked()
+            {
+                action = Some(RowAction::Speech(path.to_path_buf()));
+                ui.close();
+            }
+            if kind == Some(Kind::Audio)
+                && ui
                     .button(l("Müzik olarak kullan", "Use as music"))
                     .clicked()
             {
@@ -455,6 +464,7 @@ impl EditorApp {
                 self.set_music(p);
                 self.inspector_tab = crate::app::InspectorTab::Music;
             }
+            RowAction::Speech(p) => self.add_speech(vec![p], self.playhead),
             RowAction::ToProject(files) => {
                 let n = self.project.add_media(&files);
                 self.info(t!(
@@ -477,6 +487,73 @@ impl EditorApp {
     }
 
     /// Confirmations for moving files into the library and deleting files.
+    /// Asks whether newly added audio files are speech or music.
+    pub(crate) fn audio_choice_modal(&mut self, ctx: &egui::Context) {
+        let Some(files) = self.audio_choice.clone() else {
+            return;
+        };
+        // Some(true) speech, Some(false) music; `cancel` drops the files.
+        let mut choice = None;
+        let mut cancel = false;
+        egui::Modal::new(egui::Id::unique("audio_choice")).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.heading(l("Bu ses ne?", "What is this audio?"));
+            ui.add_space(4.0);
+            for f in files.iter().take(4) {
+                let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                ui.label(RichText::new(name).small().monospace());
+            }
+            if files.len() > 4 {
+                ui.label(RichText::new(t!("…ve {} dosya daha", "…and {} more", files.len() - 4)).small());
+            }
+            ui.add_space(8.0);
+            if ui
+                .button(RichText::new(l("Konuşma / anlatım", "Speech / narration")).strong())
+                .clicked()
+            {
+                choice = Some(true);
+            }
+            ui.label(
+                RichText::new(l(
+                    "Playhead'den itibaren konuşma kaydı olarak eklenir: altyazı bundan oluşturulur ve videonun sesi altında kısılır.",
+                    "Added as a speech track from the playhead: subtitles are made from it, and the video's own sound is turned down under it.",
+                ))
+                .small()
+                .color(ui.visuals().weak_text_color()),
+            );
+            ui.add_space(6.0);
+            if ui.button(l("Arka plan müziği", "Background music")).clicked() {
+                choice = Some(false);
+            }
+            ui.label(
+                RichText::new(l(
+                    "Videonun altında çalar, konuşma olunca kısılır. Tek müzik olur (ilk dosya).",
+                    "Plays under the video and dips while someone speaks. One song (the first file).",
+                ))
+                .small()
+                .color(ui.visuals().weak_text_color()),
+            );
+            ui.add_space(8.0);
+            cancel = ui.button(l("İptal", "Cancel")).clicked();
+        });
+        if cancel {
+            self.audio_choice = None;
+        }
+        match choice {
+            Some(true) => {
+                let files = self.audio_choice.take().unwrap_or_default();
+                self.add_speech(files, self.playhead);
+            }
+            Some(false) => {
+                if let Some(first) = self.audio_choice.take().and_then(|f| f.into_iter().next()) {
+                    self.set_music(first);
+                    self.inspector_tab = crate::app::InspectorTab::Music;
+                }
+            }
+            None => {}
+        }
+    }
+
     pub(crate) fn file_confirm_modal(&mut self, ctx: &egui::Context) {
         let Some(confirm) = &self.file_confirm else {
             return;

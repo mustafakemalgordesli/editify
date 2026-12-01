@@ -19,14 +19,12 @@ impl EditorApp {
             let (elapsed, level) = (r.elapsed(), r.level());
             ui.horizontal(|ui| {
                 if ui
-                    .button(
-                        RichText::new(l("■ Kaydı durdur", "■ Stop recording")).color(RECORD_RED),
-                    )
+                    .add(super::icons::IconButton::with_text(super::icons::Icon::Stop, l("Kaydı durdur", "Stop recording")).color(RECORD_RED))
                     .clicked()
                 {
                     self.pause();
                 }
-                ui.label(RichText::new(format!("● {}", fmt_time(elapsed))).color(RECORD_RED));
+                ui.label(RichText::new(fmt_time(elapsed)).color(RECORD_RED));
             });
             // Level meter: green, yellow near clipping, red when clipping.
             let (rect, _) =
@@ -58,7 +56,7 @@ impl EditorApp {
             if ui
                 .add_enabled(
                     !self.project.clips.is_empty(),
-                    egui::Button::new(RichText::new(l("● Kaydet", "● Record")).color(RECORD_RED)),
+                    super::icons::IconButton::with_text(super::icons::Icon::Record, l("Kaydet", "Record")).color(RECORD_RED),
                 )
                 .on_hover_text(l(
                     "Playhead'den oynatarak mikrofondan kaydeder (R)",
@@ -113,7 +111,7 @@ impl EditorApp {
                     }
                 });
             if ui
-                .small_button("⟳")
+                .add(super::icons::IconButton::new(super::icons::Icon::Refresh).small())
                 .on_hover_text(l(
                     "Mikrofon listesini yenile",
                     "Refresh the microphone list",
@@ -148,15 +146,15 @@ impl EditorApp {
             ui.separator();
             return;
         }
-        ui.horizontal(|ui| {
+        {
             ui.label(l("Video sesini kıs", "Duck video sound"));
             let mut pct = self.project.voiceover_duck * 100.0;
-            if ui
-                .add(
-                    egui::Slider::new(&mut pct, 0.0..=100.0)
-                        .max_decimals(0)
-                        .suffix("%"),
-                )
+            if super::fit_slider(
+                ui,
+                egui::Slider::new(&mut pct, 0.0..=100.0)
+                    .max_decimals(0)
+                    .suffix("%"),
+            )
                 .on_hover_text(l(
                     "Seslendirme sırasında videonun kendi sesi ne kadar kısılsın",
                     "How much the video's own sound is turned down under a voiceover",
@@ -166,14 +164,15 @@ impl EditorApp {
                 self.project.voiceover_duck = pct / 100.0;
                 self.project.touch();
             }
-        });
+        }
 
         // ---- takes ----
         ui.add_space(4.0);
         let mut seek = None;
         for v in &self.project.voiceovers {
             let selected = self.selected_voiceover == Some(v.id);
-            let label = format!("{}  🎙 {}", fmt_time(v.start), fmt_time(v.duration));
+            let name = v.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let label = format!("{}  {name} ({})", fmt_time(v.start), fmt_time(v.duration));
             if ui.selectable_label(selected, label).clicked() {
                 self.selected_voiceover = Some(v.id);
                 seek = Some(v.start);

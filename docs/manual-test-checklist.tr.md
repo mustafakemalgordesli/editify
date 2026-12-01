@@ -12,6 +12,9 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] **macOS:** `.dmg` açılır, Uygulamalar'a sürüklenir; ilk açılışta "Yine de Aç" adımı çalışır.
 - [ ] Uygulama İngilizce açılır; başlıkta "Untitled — Editify", üstte hata mesajı yok (özellikle "ffmpeg bulunamadı" çıkmamalı).
 
+- [ ] Proje → Yardım sürümü gösterir; "Güncellemeleri kontrol et" güncel olduğunu (ya da yeni sürümü) söyler; "Günlük klasörünü aç" içinde editify.log olan klasörü açar.
+- [ ] macOS: DMG'yi başka bir Mac'e tarayıcıyla indir (karantinaya alınsın): uyarı "hasarlı" değil, Sistem Ayarları'nda "Yine de Aç" seçeneği sunar.
+
 ## 2. Video ekleme ve oynatma
 - [ ] "+ Medya Ekle" ile video medyaya eklenir (sürükle-bırak da çalışır); çift tıklayınca timeline'a gelir.
 - [ ] Önizleme görüntüsü gelir; **renkler doğal** (soluk/gri değil — HDR videoda özellikle bak).
@@ -33,10 +36,13 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Ctrl/⌘+Z geri al, Ctrl/⌘+Shift+Z yinele.
 
 ## 4. Altyazı
-- [ ] Altyazı sekmesi → "Bu klibe oluştur": ilk seferde model indirme çubuğu görünür (~550 MB), sonra yazıya dökme ilerler.
+- [ ] Altyazı sekmesi → "Altyazı oluştur": ilk seferde model indirme çubuğu görünür (~550 MB), sonra yazıya dökme ilerler.
 - [ ] **Süreyi not et:** 1 dakikalık video kaç saniyede yazıya döküldü? (Windows'ta özellikle önemli.)
 - [ ] Türkçe karakterler (ğ, ş, ı, İ, ö, ü, ç) doğru; altyazı önizlemede renkli kelime vurgusuyla görünür.
 - [ ] Satıra tıklayıp metin düzeltme, stil değiştirme (renk, boyut, konum).
+
+- [ ] Ayrı konuşma: sadece müzik olan bir video ekle, sonra bir konuşma kaydı (m4a/wav) → "Konuşma / anlatım"ı seç. "Altyazı oluştur" (Kaynak: Otomatik) altyazıyı sadece konuşmadan yapar; videonun müziği yazıya dönmez. Satırlar "Konuşma kaydı satırları" altında görünür ve düzenlenebilir.
+- [ ] Müzik olarak eklenmiş bir ses → Ses sekmesi → "Bu müzik değil, konuşma": turuncu şeride geçer ve "Altyazı oluştur" onu kullanır.
 
 ## 5. Otomatik kesme, ses, müzik, format
 - [ ] Klip sekmesi → "✂ Bu klibi kes": sessizlikler kesilir, özet mesajı çıkar; Ctrl/⌘+Z geri alır.
@@ -50,6 +56,11 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] İki klip arasındaki "+" işaretine tıkla: çapraz geçiş eklenir. Oynatırken geçiş akıcı görünür, ses kesilmez.
 - [ ] Geçiş türünü "Daire" ya da "Kaydırma" yap; duraklatıp playhead'i geçişin içinde gezdir: önizleme karışık kareyi gösterir.
 - [ ] Dışa aktarılan videoda yazılar ve geçişler önizlemedeki gibi; toplam süre değişmemiş.
+
+## 3a. Hız rampası, ters oynatma, kare dondurma
+- [ ] Klip sekmesi → Hız rampası → "Kahraman": klip ortada yavaşlar, timeline uzar, ses perdesi değişmez.
+- [ ] "Ters oynat": hazırlanma notu çıkar, sonra klip sesiyle birlikte tersten oynar; dışa aktarım da öyle.
+- [ ] Klibin ortasında "❄ Kareyi dondur": klip bölünür ve araya o karenin 2 sn'lik durağanı gelir.
 
 ## 3b. Keyframe
 - [ ] Bir yazı ekle; playhead başta iken "Yatay"da ◇, sonra playhead'i 2 sn ileri alıp yazıyı önizlemede sürükle: oynatınca yazı iki konum arasında yumuşakça kayar. Timeline'da elmaslar görünür; elması sürükleyince zamanlama değişir.
@@ -99,7 +110,7 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Çıkan MP4 telefonda ve bilgisayarda oynar; altyazı, müzik ve renkler önizlemedeki gibi.
 
 ## 6b. Sağlamlık
-- [ ] Altyazı modeli inerken interneti kes, sonra tekrar "Bu klibe oluştur": indirme baştan değil kaldığı yerden sürer.
+- [ ] Altyazı modeli inerken interneti kes, sonra tekrar "Altyazı oluştur": indirme baştan değil kaldığı yerden sürer.
 - [ ] Bir projenin kullandığı videoyu başka klasöre taşı, projeyi aç: "Bulunamayan dosyalar" penceresi çıkar; "Klasörde ara…" ile bulup "Uygula": klip geri gelir.
 
 ## 7. Kaydetme ve kurtarma

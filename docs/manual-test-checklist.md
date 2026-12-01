@@ -12,6 +12,9 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 - [ ] **macOS:** the `.dmg` opens and Editify drags into Applications; on first launch the "Open Anyway" step works.
 - [ ] The app opens in English; the title reads "Untitled — Editify"; no error at the top (especially not "ffmpeg is missing").
 
+- [ ] Project → Help shows the version; "Check for updates" reports up to date (or a new version); "Open log folder" opens a folder with editify.log.
+- [ ] macOS: download the DMG on another Mac (or with a browser, so it's quarantined): the warning offers "Open Anyway" in System Settings, not "damaged".
+
 ## 2. Adding and playing video
 - [ ] "+ Add Media" adds a video to the media panel (drag and drop works too); double-clicking it puts it on the timeline.
 - [ ] The preview shows a picture with **natural colours** (not washed out or grey — check an HDR video especially).
@@ -32,15 +35,23 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 - [ ] Ctrl (⌘ on macOS) + wheel zooms the timeline; "Fit" works.
 - [ ] Ctrl/⌘+Z undoes, Ctrl/⌘+Shift+Z redoes.
 
-## 5. Keyframes
+## 5. Speed ramps, reverse, freeze frame
+- [ ] Clip tab → Speed ramp → "Hero": the clip slows down in the middle; the timeline gets longer; the sound keeps its pitch. Diamonds appear at the top of the clip.
+- [ ] "Play backwards": a progress note appears, then the clip plays backwards with its sound reversed. The export matches.
+- [ ] "❄ Freeze frame" in the middle of a clip: the clip splits and a 2 s still of that frame appears between the halves.
+
+## 5b. Keyframes
 - [ ] Add a text; with the playhead at its start press ◇ next to "X", then move the playhead 2 s on and drag the text in the preview: on playback the text glides smoothly between the two places. Diamonds appear on the timeline; dragging one changes the timing.
 - [ ] On a clip, two "Volume (dB)" keyframes (-40 and 0): the sound fades up. The export sounds the same.
 
 ## 6. Subtitles
-- [ ] Subtitles tab → "Create for this clip": the first time, a model download bar appears (~550 MB), then transcription progresses.
+- [ ] Subtitles tab → "Create subtitles": the first time, a model download bar appears (~550 MB), then transcription progresses.
 - [ ] **Note the time:** how many seconds did a 1-minute video take to transcribe? (Especially important on Windows.)
 - [ ] Turkish characters (ğ, ş, ı, İ, ö, ü, ç) are right when the language is Turkish; the subtitle shows in the preview with the coloured word highlight.
 - [ ] Click a line to fix its text; change the style (colour, size, position).
+
+- [ ] Separate speech: add a video that has only music, then a speech recording (m4a/wav) → choose "Speech / narration". "Create subtitles" (Source: Automatic) makes subtitles from the speech only; the video's music gets none. The lines show under "Speech track lines" and can be edited.
+- [ ] An audio file added as music → Audio tab → "This is speech, not music": it moves to the orange lane, and "Create subtitles" uses it.
 
 ## 7. Picture-in-picture
 - [ ] Right-click a video in the media → "Add as picture-in-picture": a small window appears bottom right in the preview and plays smoothly with the main video.
@@ -84,7 +95,7 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 - [ ] The MP4 plays on a phone and a computer; subtitles, music and colours look like the preview.
 
 ## 14. Robustness
-- [ ] Cut the internet while the subtitle model downloads, then "Create for this clip" again: the download continues where it stopped instead of starting over.
+- [ ] Cut the internet while the subtitle model downloads, then "Create subtitles" again: the download continues where it stopped instead of starting over.
 - [ ] Move a video a project uses to another folder and open the project: a "Files not found" dialog appears; "Search a folder…" finds it and "Apply" brings the clip back.
 
 ## 15. Saving and recovery

@@ -71,62 +71,67 @@ impl EditorApp {
                     .inner_margin(12.0),
             )
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.selectable_value(
-                        &mut self.inspector_tab,
-                        InspectorTab::Clip,
-                        l("Klip", "Clip"),
-                    );
-                    ui.selectable_value(
-                        &mut self.inspector_tab,
-                        InspectorTab::Subtitles,
-                        l("Altyazı", "Subtitles"),
-                    );
-                    ui.selectable_value(
-                        &mut self.inspector_tab,
-                        InspectorTab::Text,
-                        l("Yazı/Logo", "Text/Logo"),
-                    );
-                    ui.selectable_value(
-                        &mut self.inspector_tab,
-                        InspectorTab::Music,
-                        l("Ses", "Audio"),
-                    );
-                });
-                ui.separator();
-                if self.inspector_tab == InspectorTab::Subtitles {
-                    egui::ScrollArea::vertical().show(ui, |ui| self.subtitles_panel(ui));
-                    return;
-                }
-                if self.inspector_tab == InspectorTab::Text {
-                    egui::ScrollArea::vertical().show(ui, |ui| self.titles_panel(ui));
-                    return;
-                }
-                if self.inspector_tab == InspectorTab::Music {
-                    egui::ScrollArea::vertical().show(ui, |ui| self.music_panel(ui));
-                    return;
-                }
-                if let Some(i) = self.selected_pip.and_then(|id| self.project.pip_index(id)) {
-                    egui::ScrollArea::vertical().show(ui, |ui| self.pip_inspector(ui, i));
-                    return;
-                }
-                let Some(idx) = self.selected_index() else {
-                    ui.label(
-                        RichText::new(l("Klip seçilmedi", "No clip selected"))
+                clamped(ui, |ui| {
+                    // egui's default 100 px sliders make label + slider + value rows
+                    // wider than this panel, which pushes it under the preview.
+                    ui.spacing_mut().slider_width = 90.0;
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(
+                            &mut self.inspector_tab,
+                            InspectorTab::Clip,
+                            l("Klip", "Clip"),
+                        );
+                        ui.selectable_value(
+                            &mut self.inspector_tab,
+                            InspectorTab::Subtitles,
+                            l("Altyazı", "Subtitles"),
+                        );
+                        ui.selectable_value(
+                            &mut self.inspector_tab,
+                            InspectorTab::Text,
+                            l("Yazı/Logo", "Text/Logo"),
+                        );
+                        ui.selectable_value(
+                            &mut self.inspector_tab,
+                            InspectorTab::Music,
+                            l("Ses", "Audio"),
+                        );
+                    });
+                    ui.separator();
+                    if self.inspector_tab == InspectorTab::Subtitles {
+                        egui::ScrollArea::vertical().show(ui, |ui| self.subtitles_panel(ui));
+                        return;
+                    }
+                    if self.inspector_tab == InspectorTab::Text {
+                        egui::ScrollArea::vertical().show(ui, |ui| self.titles_panel(ui));
+                        return;
+                    }
+                    if self.inspector_tab == InspectorTab::Music {
+                        egui::ScrollArea::vertical().show(ui, |ui| self.music_panel(ui));
+                        return;
+                    }
+                    if let Some(i) = self.selected_pip.and_then(|id| self.project.pip_index(id)) {
+                        egui::ScrollArea::vertical().show(ui, |ui| self.pip_inspector(ui, i));
+                        return;
+                    }
+                    let Some(idx) = self.selected_index() else {
+                        ui.label(
+                            RichText::new(l("Klip seçilmedi", "No clip selected"))
+                                .color(ui.visuals().weak_text_color()),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new(l(
+                                "Düzenlemek için timeline'dan bir klibe tıklayın.",
+                                "Click a clip on the timeline to edit it.",
+                            ))
+                            .small()
                             .color(ui.visuals().weak_text_color()),
-                    );
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new(l(
-                            "Düzenlemek için timeline'dan bir klibe tıklayın.",
-                            "Click a clip on the timeline to edit it.",
-                        ))
-                        .small()
-                        .color(ui.visuals().weak_text_color()),
-                    );
-                    return;
-                };
-                egui::ScrollArea::vertical().show(ui, |ui| self.clip_inspector(ui, idx));
+                        );
+                        return;
+                    };
+                    egui::ScrollArea::vertical().show(ui, |ui| self.clip_inspector(ui, idx));
+                });
             });
     }
 
@@ -139,6 +144,8 @@ impl EditorApp {
         let n = self.project.clips.len();
         let mut changed = false;
         let mut action: Option<&str> = None;
+        let reverse_key = crate::media::reverse::key(&self.project.clips[idx]);
+        let reverse_state = self.reversing.get(&reverse_key);
 
         {
             let c = &mut self.project.clips[idx];
@@ -282,8 +289,10 @@ impl EditorApp {
                 ui.separator();
 
                 ui.label(RichText::new(l("Hız", "Speed")).strong());
+                let ramped = c.is_ramped();
                 changed |= ui
-                    .add(
+                    .add_enabled(
+                        !ramped,
                         egui::Slider::new(&mut c.speed, 0.25..=4.0)
                             .logarithmic(true)
                             .suffix("x")
@@ -293,7 +302,13 @@ impl EditorApp {
                 ui.horizontal(|ui| {
                     for s in [0.5, 1.0, 1.5, 2.0] {
                         if ui
-                            .selectable_label((c.speed - s).abs() < 1e-6, format!("{s}x"))
+                            .add_enabled(
+                                !ramped,
+                                egui::Button::selectable(
+                                    (c.speed - s).abs() < 1e-6,
+                                    format!("{s}x"),
+                                ),
+                            )
                             .clicked()
                         {
                             c.speed = s;
@@ -301,11 +316,86 @@ impl EditorApp {
                         }
                     }
                 });
+                // ---- speed ramp ----
+                ui.label(RichText::new(l("Hız rampası", "Speed ramp")))
+                    .on_hover_text(l(
+                        "Hız klip içinde yumuşakça değişir (örneğin önemli anda ağır çekim). \
+                         Keyframe'ler kaynak videonun zamanına bağlıdır.",
+                        "Speed changes smoothly within the clip (e.g. slow motion on the key moment). \
+                         Keyframes are tied to the source video's time.",
+                    ));
+                ui.horizontal_wrapped(|ui| {
+                    if ui.selectable_label(!ramped, l("Yok", "None")).clicked() && ramped {
+                        c.speed_ramp.clear();
+                        changed = true;
+                    }
+                    let len = c.source_len();
+                    for (name, keys) in crate::project::ramp_presets() {
+                        if ui.button(name).clicked() {
+                            c.speed_ramp.clear();
+                            for (f, v) in keys {
+                                c.speed_ramp.set(f * len, v);
+                            }
+                            changed = true;
+                        }
+                    }
+                });
+                let at = under_playhead.map(|s| s - c.in_s);
+                let base = c.speed as f32;
+                changed |= super::keyframe_ui::key_row(
+                    ui,
+                    l("Hız (x)", "Speed (x)"),
+                    &mut c.speed_ramp,
+                    base,
+                    at,
+                    0.1..=8.0,
+                    false,
+                );
+                if ramped {
+                    ui.label(
+                        RichText::new(t!(
+                            "Timeline'daki süre: {}",
+                            "Length on the timeline: {}",
+                            fmt_time(c.timeline_len())
+                        ))
+                        .small()
+                        .color(ui.visuals().weak_text_color()),
+                    );
+                }
                 ui.separator();
             }
 
             ui.label(RichText::new(l("Ses ve görüntü", "Audio and picture")).strong());
             if !still {
+                changed |= ui
+                    .checkbox(&mut c.reversed, l("Ters oynat", "Play backwards"))
+                    .on_hover_text(l(
+                        "Klibi sondan başa oynatır (ses dahil). İlk seferde arka planda ters bir kopya hazırlanır.",
+                        "Plays the clip from end to start (sound too). A reversed copy is prepared in the background the first time.",
+                    ))
+                    .changed();
+                if c.reversed {
+                    match reverse_state {
+                        Some(crate::app::Reversing::Making(p)) => {
+                            let p = *p;
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(
+                                    RichText::new(t!(
+                                        "Ters kopya hazırlanıyor… %{:.0}",
+                                        "Preparing the reversed copy… {:.0}%",
+                                        p * 100.0
+                                    ))
+                                    .small(),
+                                );
+                            });
+                        }
+                        Some(crate::app::Reversing::Failed(e)) => {
+                            ui.label(RichText::new(e.as_str()).small().color(super::ACCENT));
+                        }
+                        _ => {}
+                    }
+                }
                 changed |= ui
                     .add_enabled(
                         c.info.has_audio,
@@ -313,7 +403,7 @@ impl EditorApp {
                     )
                     .changed();
                 if c.info.has_audio && !c.muted {
-                    let at = under_playhead.map(|s| (s - c.in_s) / c.speed);
+                    let at = under_playhead.map(|s| c.tau_at(s));
                     changed |= super::keyframe_ui::key_row(
                         ui,
                         l("Ses (dB)", "Volume (dB)"),
@@ -337,11 +427,11 @@ impl EditorApp {
                 }
             }
             if ui
-                .button(t!(
-                    "↻ 90° döndür  (şu an {}°)",
-                    "↻ Rotate 90°  (now {}°)",
+                .add(super::icons::IconButton::with_text(super::icons::Icon::Rotate, t!(
+                    "90° döndür  (şu an {}°)",
+                    "Rotate 90°  (now {}°)",
                     c.rotation.degrees()
-                ))
+                )))
                 .clicked()
             {
                 c.rotation = c.rotation.next();
@@ -479,7 +569,7 @@ impl EditorApp {
                     ui.label(e.kind.label());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .small_button("✕")
+                            .add(super::icons::IconButton::new(super::icons::Icon::Close).small())
                             .on_hover_text(l("Kaldır", "Remove"))
                             .clicked()
                         {
@@ -811,7 +901,7 @@ impl EditorApp {
             if ui
                 .add_enabled(
                     has_audio && !busy,
-                    egui::Button::new(l("✂ Bu klibi kes", "✂ Cut this clip")),
+                    super::icons::IconButton::with_text(super::icons::Icon::Scissors, l("Bu klibi kes", "Cut this clip")),
                 )
                 .clicked()
             {
@@ -860,9 +950,19 @@ impl EditorApp {
                 action = Some("right");
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui
-                .button(l("✂ Playhead'de böl", "✂ Split at playhead"))
+                .add(super::icons::IconButton::with_text(super::icons::Icon::Snowflake, l("Kareyi dondur", "Freeze frame")))
+                .on_hover_text(l(
+                    "Playhead'deki kareyi 2 saniyelik durağan bir klip olarak ekler",
+                    "Inserts the frame at the playhead as a 2-second still",
+                ))
+                .clicked()
+            {
+                action = Some("freeze");
+            }
+            if ui
+                .add(super::icons::IconButton::with_text(super::icons::Icon::Scissors, l("Playhead'de böl", "Split at playhead")))
                 .on_hover_text("S")
                 .clicked()
             {
@@ -893,6 +993,7 @@ impl EditorApp {
                 self.seek(self.playhead);
             }
             Some("split") => self.split_at_playhead(),
+            Some("freeze") => self.freeze_frame(),
             Some("delete") => self.delete_selected(),
             Some("autocut_one") => {
                 let id = self.project.clips[idx].id;
@@ -917,4 +1018,15 @@ impl EditorApp {
             _ => {}
         }
     }
+}
+
+/// Lays out `add` in exactly the space left in `ui`, clipped to it. A row
+/// wider than the panel would otherwise widen the panel's frame, which egui
+/// then shifts sideways under the preview.
+fn clamped(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let rect = ui.available_rect_before_wrap();
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    child.shrink_clip_rect(rect);
+    add(&mut child);
+    ui.allocate_rect(rect, egui::Sense::hover());
 }

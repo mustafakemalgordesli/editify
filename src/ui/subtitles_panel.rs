@@ -39,29 +39,49 @@ impl EditorApp {
             });
 
         let running = self.caption_run.is_some();
-        let selected = self.selected;
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(
-                    !running && selected.is_some(),
-                    egui::Button::new(l("Bu klibe oluştur", "Create for this clip")),
-                )
-                .clicked()
-                && let Some(id) = selected
-            {
-                self.start_captions(&ctx, &[id], false);
-            }
-            let all: Vec<u64> = self.project.clips.iter().map(|c| c.id).collect();
-            if ui
-                .add_enabled(
-                    !running && !all.is_empty(),
-                    egui::Button::new(l("Tüm kliplere", "For all clips")),
-                )
-                .clicked()
-            {
-                self.start_captions(&ctx, &all, false);
-            }
-        });
+        // The speech can be in the video, or in separate speech tracks
+        // (voiceovers and imported speech audio): pick it once for the project.
+        egui::ComboBox::from_label(l("Kaynak", "Source"))
+            .selected_text(self.caption_source.label())
+            .show_ui(ui, |ui| {
+                for s in crate::project::CaptionSource::ALL {
+                    ui.selectable_value(&mut self.caption_source, s, s.label());
+                }
+            });
+        let (clips, takes) = self.project.caption_sources(self.caption_source);
+        let what = match (clips.len(), takes.len()) {
+            (0, 0) => l(
+                "Yazıya dökülecek ses yok. Konuşma ayrı bir ses dosyasındaysa onu \"Konuşma\" olarak ekleyin.",
+                "Nothing to transcribe. If the speech is in a separate audio file, add it as \"Speech\".",
+            )
+            .to_string(),
+            (c, 0) => t!(
+                "{c} klibin kendi sesinden. Konuşma ayrı bir ses dosyasındaysa onu \"Konuşma\" olarak ekleyin.",
+                "From the sound of {c} clip(s). If the speech is in a separate audio file, add it as \"Speech\"."
+            ),
+            (0, v) => t!(
+                "{v} konuşma kaydından (videonun sesi kullanılmaz).",
+                "From {v} speech track(s) (the video's sound isn't used)."
+            ),
+            (c, v) => t!(
+                "{v} konuşma kaydından ve {c} klibin sesinden.",
+                "From {v} speech track(s) and the sound of {c} clip(s)."
+            ),
+        };
+        ui.label(RichText::new(what).small().color(weak));
+        if ui
+            .add_enabled(
+                !running && !(clips.is_empty() && takes.is_empty()),
+                egui::Button::new(RichText::new(l("Altyazı oluştur", "Create subtitles")).strong()),
+            )
+            .on_hover_text(l(
+                "Tüm projeyi yazıya döker; seçilmeyen kaynağın eski altyazıları kaldırılır",
+                "Transcribes the whole project; old subtitles from the source not picked are removed",
+            ))
+            .clicked()
+        {
+            self.start_project_captions(&ctx);
+        }
         if !model::is_installed() && !running {
             ui.label(
                 RichText::new(l("İlk kullanımda konuşma tanıma modeli bir kez indirilir (~550 MB), sonra internetsiz çalışır.", "On first use the speech recognition model is downloaded once (~550 MB); after that it works offline."))
@@ -83,6 +103,16 @@ impl EditorApp {
                 if let CaptionJob::Transcribing { progress } = c.caption_job {
                     ui.label(
                         RichText::new(t!("Yazıya dökülüyor: {}", "Transcribing: {}", c.name()))
+                            .small(),
+                    );
+                    ui.add(egui::ProgressBar::new(progress).show_percentage());
+                }
+            }
+            for v in &self.project.voiceovers {
+                if let CaptionJob::Transcribing { progress } = v.caption_job {
+                    let name = v.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    ui.label(
+                        RichText::new(t!("Yazıya dökülüyor: {}", "Transcribing: {}", name))
                             .small(),
                     );
                     ui.add(egui::ProgressBar::new(progress).show_percentage());
@@ -169,20 +199,25 @@ impl EditorApp {
         ui.separator();
 
         // ---- caption list ----
+        // Speech-track lines first: they're the ones shown where both exist.
+        let had_speech_lines = self.speech_lines(ui);
         let Some(idx) = self.selected_index() else {
-            ui.label(
-                RichText::new(l(
-                    "Satırları görmek için bir klip seçin.",
-                    "Select a clip to see its lines.",
-                ))
-                .small()
-                .color(weak),
-            );
+            if !had_speech_lines {
+                ui.label(
+                    RichText::new(l(
+                        "Satırları görmek için bir klip seçin.",
+                        "Select a clip to see its lines.",
+                    ))
+                    .small()
+                    .color(weak),
+                );
+            }
             return;
         };
         let clip_id = self.project.clips[idx].id;
         ui.horizontal(|ui| {
-            ui.label(RichText::new(l("Satırlar", "Lines")).strong());
+            let title = if had_speech_lines { l("Klip satırları", "Clip lines") } else { l("Satırlar", "Lines") };
+            ui.label(RichText::new(title).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .small_button(l("SRT kaydet", "Save SRT"))
@@ -220,12 +255,13 @@ impl EditorApp {
         let mut remove = None;
         egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
             let c = &mut self.project.clips[idx];
-            let (in_s, out_s, speed) = (c.in_s, c.out_s, c.speed);
+            let (in_s, out_s) = (c.in_s, c.out_s);
+            let timing = c.clone();
             for (ci, cap) in c.captions.iter_mut().enumerate() {
                 if cap.end() <= in_s || cap.start() >= out_s {
                     continue; // trimmed away
                 }
-                let t = clip_start + (cap.start().max(in_s) - in_s) / speed;
+                let t = clip_start + timing.tau_at(cap.start().max(in_s));
                 ui.horizontal(|ui| {
                     let label = RichText::new(fmt_time(t)).monospace().small();
                     let label = if active == Some(ci) { label.color(super::ACCENT) } else { label };
@@ -249,7 +285,7 @@ impl EditorApp {
                     {
                         self.caption_edit = Some((clip_id, ci, cap.text()));
                     }
-                    if ui.small_button("✕").on_hover_text(l("Satırı sil", "Delete line")).clicked() {
+                    if ui.add(super::icons::IconButton::new(super::icons::Icon::Close).small()).on_hover_text(l("Satırı sil", "Delete line")).clicked() {
                         remove = Some(ci);
                     }
                 });
@@ -263,4 +299,91 @@ impl EditorApp {
             self.seek(t);
         }
     }
+
+    /// Lines from speech tracks (voiceovers, imported speech), editable like
+    /// clip lines. Returns whether there were any.
+    fn speech_lines(&mut self, ui: &mut egui::Ui) -> bool {
+        if self.project.voiceovers.iter().all(|v| v.captions.is_empty()) {
+            return false;
+        }
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(l("Konuşma kaydı satırları", "Speech track lines")).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .small_button(l("SRT kaydet", "Save SRT"))
+                    .on_hover_text(l("Tüm timeline'ın altyazısı", "Subtitles for the whole timeline"))
+                    .clicked()
+                {
+                    self.save_srt();
+                }
+            });
+        });
+        let active = match self.project.caption_shown(self.playhead) {
+            Some((crate::project::CaptionKey::Voiceover(vi, ci), ..)) => Some((vi, ci)),
+            _ => None,
+        };
+        let mut seek_to = None;
+        let mut remove = None;
+        egui::ScrollArea::vertical()
+            .id_salt("speech_lines")
+            .max_height(220.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for (vi, v) in self.project.voiceovers.iter_mut().enumerate() {
+                    // Edit ids for takes are kept apart from clip ids.
+                    let edit_id = SPEECH_EDIT | v.id;
+                    let (start, len) = (v.start, v.duration);
+                    for (ci, cap) in v.captions.iter_mut().enumerate() {
+                        if cap.words.is_empty() || cap.start() >= len {
+                            continue;
+                        }
+                        let t = start + cap.start();
+                        ui.horizontal(|ui| {
+                            let label = RichText::new(fmt_time(t)).monospace().small();
+                            let label = if active == Some((vi, ci)) { label.color(super::ACCENT) } else { label };
+                            if ui.link(label).on_hover_text(l("Bu satıra git", "Go to this line")).clicked() {
+                                seek_to = Some(t + 0.01);
+                            }
+                            let editing = matches!(&self.caption_edit, Some((id, i, _)) if *id == edit_id && *i == ci);
+                            if editing {
+                                let (_, _, buf) = self.caption_edit.as_mut().unwrap();
+                                let r = ui.add(egui::TextEdit::singleline(buf).desired_width(ui.available_width() - 24.0));
+                                r.request_focus();
+                                if r.lost_focus() {
+                                    let text = std::mem::take(buf);
+                                    cap.set_text(&text);
+                                    self.caption_edit = None;
+                                }
+                            } else if ui
+                                .add(egui::Label::new(cap.text()).wrap().sense(egui::Sense::click()))
+                                .on_hover_text(l("Düzenlemek için tıklayın", "Click to edit"))
+                                .clicked()
+                            {
+                                self.caption_edit = Some((edit_id, ci, cap.text()));
+                            }
+                            if ui
+                                .add(super::icons::IconButton::new(super::icons::Icon::Close).small())
+                                .on_hover_text(l("Satırı sil", "Delete line"))
+                                .clicked()
+                            {
+                                remove = Some((vi, ci));
+                            }
+                        });
+                    }
+                }
+            });
+        if let Some((vi, ci)) = remove {
+            self.project.voiceovers[vi].captions.remove(ci);
+            self.project.touch();
+            self.caption_edit = None;
+        }
+        if let Some(t) = seek_to {
+            self.seek(t);
+        }
+        ui.separator();
+        true
+    }
 }
+
+/// Marks a caption edit as belonging to a speech track rather than a clip.
+const SPEECH_EDIT: u64 = 1 << 61;

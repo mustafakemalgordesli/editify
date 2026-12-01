@@ -50,6 +50,10 @@ struct FileClip {
     effects: Vec<crate::media::effects::Effect>,
     #[serde(default, skip_serializing_if = "is_still")]
     volume: crate::keyframes::Track,
+    #[serde(default, skip_serializing_if = "is_still")]
+    speed_ramp: crate::keyframes::Track,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    reversed: bool,
 }
 
 fn is_still(t: &crate::keyframes::Track) -> bool {
@@ -96,6 +100,8 @@ fn file_clip(c: &crate::project::Clip) -> FileClip {
         motion: c.motion,
         effects: c.effects.clone(),
         volume: c.volume.clone(),
+        speed_ramp: c.speed_ramp.clone(),
+        reversed: c.reversed,
     }
 }
 
@@ -299,6 +305,8 @@ fn from_json(
             c.grade = g;
             c.motion = fc.motion;
             c.volume = fc.volume.sanitized();
+            c.speed_ramp = fc.speed_ramp.sanitized();
+            c.reversed = fc.reversed;
             c.effects = fc
                 .effects
                 .iter()
@@ -571,6 +579,9 @@ mod tests {
             pp.anim.x.set(0.5, 0.1);
             pp.anim.x.set(1.5, 0.9);
         }
+        p.clips[0].speed_ramp.set(0.0, 2.0);
+        p.clips[0].speed_ramp.set(2.0, 0.5);
+        p.clips[0].reversed = true;
         p.clips[0].volume.set(0.0, -20.0);
         p.clips[0].volume.set(1.0, 0.0);
         let unused = dir.join("broll.mp4");
@@ -649,6 +660,8 @@ mod tests {
         );
         assert_eq!(loaded.project.voiceover_duck, 0.4);
         assert_eq!(loaded.project.clips[0].volume.keys().len(), 2);
+        assert_eq!(loaded.project.clips[0].speed_ramp.keys().len(), 2);
+        assert!(loaded.project.clips[0].reversed);
         let pp = &loaded.project.pips[0];
         assert!((pp.anim.x.value_at(1.0, 0.0) - 0.5).abs() < 1e-5);
         assert_eq!((pp.start, pp.clip.in_s, pp.clip.out_s), (1.5, 2.0, 4.0));

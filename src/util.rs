@@ -104,6 +104,17 @@ pub fn reveal_in_file_manager(path: &std::path::Path) {
     };
 }
 
+/// Opens a web page or folder in the default app (browser, Finder, Explorer).
+pub fn open_in_default_app(target: &str) {
+    let _ = if cfg!(target_os = "macos") {
+        Command::new("open").arg(target).spawn()
+    } else if cfg!(windows) {
+        Command::new("explorer").arg(target).spawn()
+    } else {
+        Command::new("xdg-open").arg(target).spawn()
+    };
+}
+
 /// Modifier symbol for shortcut labels: ⌘ on macOS, Ctrl elsewhere.
 pub fn shortcut(key: &str, shift: bool) -> String {
     match (cfg!(target_os = "macos"), shift) {

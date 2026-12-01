@@ -13,6 +13,7 @@ mod fonts;
 mod history;
 mod keyframes;
 mod library;
+mod logs;
 mod media;
 mod media_bin;
 mod pip;
@@ -23,6 +24,7 @@ mod subtitles;
 mod testing;
 mod titles;
 mod ui;
+mod update;
 mod util;
 mod voiceover;
 
@@ -37,6 +39,9 @@ fn main() -> eframe::Result {
         Some("subtitles") => Some(cli::subtitles),
         _ => None,
     };
+    if command.is_none() {
+        logs::init();
+    }
     if let Some(run) = command {
         attach_console();
         if let Err(e) = run(&args[1..]) {
@@ -58,7 +63,12 @@ fn main() -> eframe::Result {
             .with_title("Editify")
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([900.0, 560.0])
-            .with_drag_and_drop(true),
+            .with_drag_and_drop(true)
+            // Editify's own icon; without it eframe shows egui's logo while running.
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../packaging/icons/icon_256.png"))
+                    .expect("bundled icon is a valid PNG"),
+            ),
         ..Default::default()
     };
     eframe::run_native(

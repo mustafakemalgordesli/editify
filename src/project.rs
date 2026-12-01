@@ -7,6 +7,7 @@ use crate::media::probe::MediaInfo;
 use crate::media::transition::{Transition, TransitionKind};
 use crate::subtitles::style::CaptionStyle;
 use crate::subtitles::{Caption, CaptionJob};
+use crate::util::num;
 
 /// Which caption is showing: `(clip, caption)` or `(voiceover, caption)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,7 +124,70 @@ pub struct Clip {
     pub effects: Vec<crate::media::effects::Effect>,
     /// Keyframed volume in dB (times from the clip's start on the timeline).
     pub volume: crate::keyframes::Track,
+    /// Speed ramp: speed keyframes at source times (seconds from `in_s`).
+    /// When set, it replaces the constant `speed`.
+    pub speed_ramp: crate::keyframes::Track,
+    /// Play backwards (from a reversed copy made in the background).
+    pub reversed: bool,
 }
+
+/// A stretch of a clip played at one speed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seg {
+    /// Source times (absolute).
+    pub s0: f64,
+    pub s1: f64,
+    /// Timeline time (from the clip's start) where it begins.
+    pub t0: f64,
+    pub v: f64,
+}
+
+impl Seg {
+    pub fn t1(&self) -> f64 {
+        self.t0 + (self.s1 - self.s0) / self.v
+    }
+}
+
+/// Ready-made speed ramps, as `(name, [(fraction of the clip, speed)])`.
+pub fn ramp_presets() -> Vec<(&'static str, Vec<(f64, f32)>)> {
+    use crate::i18n::l;
+    vec![
+        (
+            l("Montaj", "Montage"),
+            vec![(0.0, 3.0), (0.35, 3.0), (0.5, 0.4), (0.65, 3.0), (1.0, 3.0)],
+        ),
+        (
+            l("Kahraman", "Hero"),
+            vec![
+                (0.0, 1.0),
+                (0.4, 1.0),
+                (0.5, 0.25),
+                (0.7, 0.25),
+                (0.8, 1.0),
+                (1.0, 1.0),
+            ],
+        ),
+        (
+            l("Mermi", "Bullet"),
+            vec![
+                (0.0, 1.0),
+                (0.45, 1.0),
+                (0.5, 0.15),
+                (0.6, 0.15),
+                (0.7, 2.5),
+                (1.0, 2.5),
+            ],
+        ),
+        (l("Hızlanan", "Speed up"), vec![(0.0, 0.5), (1.0, 3.0)]),
+        (l("Yavaşlayan", "Slow down"), vec![(0.0, 3.0), (1.0, 0.5)]),
+    ]
+}
+
+/// Speed limits for ramps.
+pub const MIN_SPEED: f64 = 0.1;
+pub const MAX_SPEED: f64 = 10.0;
+/// A ramp is cut into at most this many constant-speed pieces.
+const MAX_SEGS: usize = 120;
 
 impl Clip {
     pub fn name(&self) -> String {
@@ -138,7 +202,118 @@ impl Clip {
     }
 
     pub fn timeline_len(&self) -> f64 {
-        self.source_len() / self.speed
+        match self.segments().last() {
+            Some(s) => s.t1(),
+            None => 0.0,
+        }
+    }
+
+    pub fn is_ramped(&self) -> bool {
+        self.speed_ramp.is_animated()
+    }
+
+    /// The clip as constant-speed pieces. A ramp is sampled into short
+    /// pieces (neighbours of almost the same speed merged), so preview and
+    /// export map time identically.
+    pub fn segments(&self) -> Vec<Seg> {
+        let len = self.source_len();
+        if !self.is_ramped() || len <= 0.0 {
+            return vec![Seg {
+                s0: self.in_s,
+                s1: self.out_s,
+                t0: 0.0,
+                v: self.speed,
+            }];
+        }
+        let n = ((len / 0.05).ceil() as usize).clamp(1, MAX_SEGS);
+        let step = len / n as f64;
+        let mut out: Vec<Seg> = Vec::new();
+        let mut t = 0.0;
+        for k in 0..n {
+            let s0 = self.in_s + k as f64 * step;
+            let mid = (k as f64 + 0.5) * step;
+            let v = (self.speed_ramp.value_at(mid, self.speed as f32) as f64)
+                .clamp(MIN_SPEED, MAX_SPEED);
+            match out.last_mut() {
+                // Merge into the previous piece, keeping the total time exact.
+                Some(prev) if (v / prev.v - 1.0).abs() < 0.03 => {
+                    let dt = (prev.s1 - prev.s0) / prev.v + step / v;
+                    prev.s1 = s0 + step;
+                    prev.v = (prev.s1 - prev.s0) / dt;
+                }
+                _ => out.push(Seg {
+                    s0,
+                    s1: s0 + step,
+                    t0: t,
+                    v,
+                }),
+            }
+            t = out.last().map_or(0.0, Seg::t1);
+        }
+        if let Some(l) = out.last_mut() {
+            l.s1 = self.out_s;
+        }
+        out
+    }
+
+    /// Source time shown `tau` seconds into the clip on the timeline.
+    pub fn src_at(&self, tau: f64) -> f64 {
+        let segs = self.segments();
+        let seg = segs
+            .iter()
+            .find(|s| tau < s.t1())
+            .unwrap_or(segs.last().expect("at least one piece"));
+        (seg.s0 + (tau - seg.t0).max(0.0) * seg.v).clamp(self.in_s, self.out_s)
+    }
+
+    /// Timeline time (from the clip's start) at which source time `src` shows.
+    pub fn tau_at(&self, src: f64) -> f64 {
+        let segs = self.segments();
+        let seg = segs
+            .iter()
+            .find(|s| src < s.s1)
+            .unwrap_or(segs.last().expect("at least one piece"));
+        seg.t0 + (src.clamp(self.in_s, self.out_s) - seg.s0).max(0.0) / seg.v
+    }
+
+    /// Speed at source time `src`.
+    pub fn speed_at(&self, src: f64) -> f64 {
+        let segs = self.segments();
+        segs.iter()
+            .find(|s| src < s.s1)
+            .unwrap_or(segs.last().expect("at least one piece"))
+            .v
+    }
+
+    /// Average speed (source length over timeline length).
+    pub fn avg_speed(&self) -> f64 {
+        self.source_len() / self.timeline_len().max(1e-9)
+    }
+
+    /// The video timing filter for a stream that starts at source time `from`:
+    /// output timestamps are timeline time from that point.
+    pub fn setpts(&self, from: f64) -> String {
+        if !self.is_ramped() {
+            return format!("setpts=(PTS-STARTPTS)/{}", num(self.speed));
+        }
+        // S = source seconds from in_s; piecewise-linear map to timeline time.
+        let segs = self.segments();
+        let rel = |s: f64| num(s - self.in_s);
+        let mut e = {
+            let l = segs.last().expect("at least one piece");
+            format!("({}+(S-{})/{})", num(l.t0), rel(l.s0), num(l.v))
+        };
+        for s in segs.iter().rev().skip(1) {
+            e = format!(
+                "if(lt(S,{}),{}+(S-{})/{},{e})",
+                rel(s.s1),
+                num(s.t0),
+                rel(s.s0),
+                num(s.v)
+            );
+        }
+        let e = e.replace('S', &format!("((PTS-STARTPTS)*TB+{})", rel(from)));
+        format!("setpts='({e}-{})/TB'", num(self.tau_at(from)))
     }
 
     /// Displayed size after the clip's rotation.
@@ -189,27 +364,36 @@ impl Clip {
         }
     }
 
-    /// Audio filters for this clip after trimming: enhancement, then speed.
+    /// Audio filters for this clip after trimming: enhancement, then speed,
+    /// then volume. (A ramped clip's speed is applied piecewise by the
+    /// export's audio chain instead; see [`Clip::volume_filter`].)
     pub fn audio_filters(&self) -> Vec<String> {
         let mut f = Vec::new();
         if let Some(a) = self.enhance_ready() {
             f.push(crate::media::enhance::filter_chain(a));
         }
-        if (self.speed - 1.0).abs() > 1e-6 {
-            f.extend(atempo_chain(self.speed));
-        }
-        // After the speed change, the clock is the clip's timeline time.
-        if self.volume.is_animated() {
-            f.push(format!(
-                "volume='pow(10,({})/20)':eval=frame",
-                self.volume.expr("t", 0.0)
-            ));
+        if !self.is_ramped() {
+            if (self.speed - 1.0).abs() > 1e-6 {
+                f.extend(atempo_chain(self.speed));
+            }
+            f.extend(self.volume_filter());
         }
         f
     }
+
+    /// The volume curve, for after the speed change (the clock is then the
+    /// clip's timeline time).
+    pub fn volume_filter(&self) -> Option<String> {
+        self.volume.is_animated().then(|| {
+            format!(
+                "volume='pow(10,({})/20)':eval=frame",
+                self.volume.expr("t", 0.0)
+            )
+        })
+    }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Project {
     pub clips: Vec<Clip>,
     next_id: u64,
@@ -265,6 +449,8 @@ impl Project {
             motion: Default::default(),
             effects: Vec::new(),
             volume: Default::default(),
+            speed_ramp: Default::default(),
+            reversed: false,
         });
         self.touch();
     }
@@ -398,6 +584,40 @@ impl Project {
         self.next_voiceover_id
     }
 
+    /// Turns the background music into a speech track: a voiceover from the
+    /// start of the timeline, which can get subtitles and ducks the video's
+    /// sound. Returns the take's id.
+    pub fn music_to_speech(&mut self) -> Option<u64> {
+        let m = self.music.take()?;
+        Some(self.add_voiceover(crate::voiceover::Voiceover {
+            path: m.path,
+            start: 0.0,
+            duration: m.duration,
+            ..Default::default()
+        }))
+    }
+
+    /// What "Create subtitles" transcribes: `(clip ids, voiceover ids)`.
+    /// Clips without sound and reversed clips (no subtitles) are left out.
+    pub fn caption_sources(&self, source: CaptionSource) -> (Vec<u64>, Vec<u64>) {
+        let (speech, video) = source.resolve(!self.voiceovers.is_empty());
+        let clips = if video {
+            self.clips
+                .iter()
+                .filter(|c| c.info.has_audio && !c.reversed)
+                .map(|c| c.id)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let takes = if speech {
+            self.voiceovers.iter().map(|v| v.id).collect()
+        } else {
+            Vec::new()
+        };
+        (clips, takes)
+    }
+
     /// Replaces all takes (undo, opening a project), keeping finished analyses.
     pub fn set_voiceovers(&mut self, mut takes: Vec<crate::voiceover::Voiceover>) {
         for t in &mut takes {
@@ -480,6 +700,9 @@ impl Project {
     /// The caption showing at timeline time `t`: `(clip index, caption index, word index)`.
     pub fn caption_at(&self, t: f64) -> Option<(usize, usize, usize)> {
         let (i, src) = self.locate(t)?;
+        if self.clips[i].reversed {
+            return None; // reversed speech: no subtitles
+        }
         let (ci, wi) = crate::subtitles::active_at(&self.clips[i].captions, src)?;
         Some((i, ci, wi))
     }
@@ -505,14 +728,14 @@ impl Project {
         let mut out = Vec::new();
         let mut start = 0.0;
         for c in &self.clips {
+            if c.reversed {
+                start += c.timeline_len();
+                continue;
+            }
             for cap in &c.captions {
                 let (s, e) = (cap.start().max(c.in_s), cap.end().min(c.out_s));
                 if e > s && !cap.words.is_empty() {
-                    out.push((
-                        start + (s - c.in_s) / c.speed,
-                        start + (e - c.in_s) / c.speed,
-                        cap.text(),
-                    ));
+                    out.push((start + c.tau_at(s), start + c.tau_at(e), cap.text()));
                 }
             }
             start += c.timeline_len();
@@ -533,7 +756,9 @@ impl Project {
     }
 
     pub fn has_captions(&self) -> bool {
-        self.clips.iter().any(|c| !c.captions.is_empty())
+        self.clips
+            .iter()
+            .any(|c| !c.captions.is_empty() && !c.reversed)
             || self.voiceovers.iter().any(|v| !v.captions.is_empty())
     }
 
@@ -557,9 +782,8 @@ impl Project {
                 self.next_id += 1;
                 piece.id = self.next_id;
             }
-            piece.volume = original
-                .volume
-                .shifted(-(s - original.in_s) / original.speed);
+            piece.volume = original.volume.shifted(-original.tau_at(s));
+            piece.speed_ramp = original.speed_ramp.shifted(-(s - original.in_s));
             piece.in_s = s;
             piece.out_s = e;
             piece.captions.retain(|c| c.end() > s && c.start() < e);
@@ -597,7 +821,7 @@ impl Project {
         for (i, c) in self.clips.iter().enumerate() {
             let len = c.timeline_len();
             if t < start + len {
-                return Some((i, c.in_s + (t - start) * c.speed));
+                return Some((i, c.src_at(t - start)));
             }
             start += len;
         }
@@ -617,7 +841,8 @@ impl Project {
         let mut second = c.clone();
         second.id = self.next_id;
         second.in_s = src;
-        second.volume = second.volume.shifted(-(src - c.in_s) / c.speed);
+        second.volume = second.volume.shifted(-c.tau_at(src));
+        second.speed_ramp = second.speed_ramp.shifted(-(src - c.in_s));
         self.clips[i].out_s = src;
         // The original transition stays at the original end (on the second half).
         self.clips[i].transition.kind = TransitionKind::None;
@@ -642,6 +867,42 @@ impl Project {
         if idx < self.clips.len() {
             self.clips.remove(idx);
             self.touch();
+        }
+    }
+}
+
+/// Where "Create subtitles" takes the speech from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CaptionSource {
+    /// Speech tracks if there are any, otherwise the clips' own sound.
+    #[default]
+    Auto,
+    /// Speech tracks (voiceovers, imported speech audio) only.
+    Speech,
+    /// The video clips' own sound only.
+    Video,
+    Both,
+}
+
+impl CaptionSource {
+    pub const ALL: [CaptionSource; 4] = [Self::Auto, Self::Speech, Self::Video, Self::Both];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => crate::i18n::l("Otomatik", "Automatic"),
+            Self::Speech => crate::i18n::l("Konuşma kayıtları", "Speech tracks"),
+            Self::Video => crate::i18n::l("Videonun kendi sesi", "The video's own sound"),
+            Self::Both => crate::i18n::l("İkisi de", "Both"),
+        }
+    }
+
+    /// `(speech tracks, clip sound)` to transcribe.
+    pub fn resolve(self, has_speech_tracks: bool) -> (bool, bool) {
+        match self {
+            Self::Auto => (has_speech_tracks, !has_speech_tracks),
+            Self::Speech => (true, false),
+            Self::Video => (false, true),
+            Self::Both => (true, true),
         }
     }
 }
@@ -875,5 +1136,319 @@ mod tests {
             p.clips[1].volume.value_at(1.0, 0.0),
             p.clips[0].volume.value_at(5.0, 0.0)
         );
+    }
+
+    #[test]
+    fn speed_ramp_maps_time_consistently() {
+        let mut p = project();
+        let c = &mut p.clips[0]; // 10 s source
+        // 2x for the first 4 s of source, easing to 0.5x by 6 s, then 0.5x.
+        c.speed_ramp.set(0.0, 2.0);
+        c.speed_ramp.set(4.0, 2.0);
+        c.speed_ramp.set(6.0, 0.5);
+        let c = &p.clips[0];
+        let segs = c.segments();
+        assert!(segs.len() > 3 && segs.len() <= MAX_SEGS);
+        // Pieces are contiguous in source and timeline time.
+        for w in segs.windows(2) {
+            assert!((w[0].s1 - w[1].s0).abs() < 1e-9);
+            assert!((w[0].t1() - w[1].t0).abs() < 1e-9);
+        }
+        // Length: 4 s at 2x = 2 s; ~2 s easing; 4 s at 0.5x = 8 s.
+        let len = c.timeline_len();
+        assert!((11.0..12.0).contains(&len), "{len}");
+        // src_at and tau_at are inverses.
+        for k in 0..=20 {
+            let s = k as f64 * 0.5;
+            assert!((c.src_at(c.tau_at(s)) - s).abs() < 1e-6, "at {s}");
+        }
+        assert!((c.tau_at(4.0) - 2.0).abs() < 0.02);
+        // (Pieces within 3 % of each other are merged, so speeds are close, not exact.)
+        assert!((c.speed_at(1.0) - 2.0).abs() < 0.05 && (c.speed_at(8.0) - 0.5).abs() < 0.02);
+        // The timeline follows: the second clip starts after the ramped one.
+        assert!((p.clip_start(1) - len).abs() < 1e-9);
+        assert_eq!(p.locate(len + 1.0), Some((1, 1.0)));
+        // The video timing filter is piecewise over the same pieces.
+        let f = c.setpts(c.in_s);
+        assert!(
+            f.starts_with("setpts='(if(lt(") && f.ends_with("/TB'"),
+            "{f}"
+        );
+    }
+
+    #[test]
+    fn splitting_a_ramped_clip_keeps_the_curve() {
+        let mut p = project();
+        p.clips[0].speed_ramp.set(0.0, 2.0);
+        p.clips[0].speed_ramp.set(10.0, 0.5);
+        let total = p.clips[0].timeline_len();
+        let at = 2.0;
+        let src = p.clips[0].src_at(at);
+        assert!(p.split_at(at));
+        // Same speed at the same source moment, and the same total length.
+        assert!(
+            (p.clips[1].speed_at(src + 0.5) - {
+                let mut whole = p.clips[0].clone();
+                whole.out_s = 10.0;
+                whole.speed_at(src + 0.5)
+            })
+            .abs()
+                < 0.05
+        );
+        let after = p.clips[0].timeline_len() + p.clips[1].timeline_len();
+        assert!((after - total).abs() < 0.05, "{after} vs {total}");
+    }
+
+    /// The source's brightness encodes its own time (Y = 25.5 × seconds), so
+    /// each output frame tells which source moment it shows. A ramped export
+    /// and the preview decoder both follow `src_at`, the length matches, and
+    /// the sound keeps its pitch: `cargo test -- --ignored ramped_clip`.
+    #[test]
+    #[ignore]
+    fn ramped_clip_follows_the_curve_in_export_and_preview() {
+        use crate::media::decoder::{Look, Poll, VideoStream};
+        use crate::media::framing::{Fill, OutputFormat};
+        use crate::media::probe::probe;
+        use crate::util::command;
+        let dir = std::env::temp_dir().join("editify_ramp");
+        std::fs::create_dir_all(&dir).unwrap();
+        let clock = dir.join("clock.mp4");
+        assert!(
+            command("ffmpeg")
+                .args([
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "nullsrc=s=320x180:r=25:d=10,format=gray,geq=lum='25.5*T'",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:duration=10",
+                    "-shortest",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-color_range",
+                    "pc"
+                ])
+                .arg(&clock)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut p = Project::default();
+        p.add(clock.clone(), probe(&clock).unwrap());
+        p.clips[0].speed_ramp.set(0.0, 2.0);
+        p.clips[0].speed_ramp.set(3.0, 2.0);
+        p.clips[0].speed_ramp.set(5.0, 0.5);
+        let c = p.clips[0].clone();
+        let len = c.timeline_len();
+        let out = dir.join("ramped.mp4");
+        let st = command("ffmpeg")
+            .args(crate::media::export::build_args(
+                &p,
+                &out,
+                crate::media::encoder::detect().unwrap(),
+            ))
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let info = probe(&out).unwrap();
+        assert!(
+            (info.duration - len).abs() < 0.15,
+            "length {} vs {len}",
+            info.duration
+        );
+        // Mean luma of a frame. Brightness goes through range conversions
+        // (the export is tagged limited-range), so it is calibrated against
+        // the same pipeline at known times rather than assumed.
+        let mean = |img: &[u8]| img.iter().map(|&v| v as f64).sum::<f64>() / img.len() as f64;
+        let grab = |file: &std::path::Path, t: f64| {
+            command("ffmpeg")
+                .args(["-v", "error", "-ss", &t.to_string(), "-i"])
+                .arg(file)
+                .args([
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    "scale=32:18,format=gray",
+                    "-f",
+                    "rawvideo",
+                    "-",
+                ])
+                .output()
+                .unwrap()
+                .stdout
+        };
+        let fit = |a: (f64, f64), b: (f64, f64)| {
+            let k = (b.1 - a.1) / (b.0 - a.0);
+            move |luma: f64| a.1 + (luma - a.0) * k
+        };
+        // Calibrate the export: the same clip without a ramp (time = source time).
+        let mut plain = Project::default();
+        plain.add(clock.clone(), probe(&clock).unwrap());
+        let plain_out = dir.join("plain.mp4");
+        assert!(
+            command("ffmpeg")
+                .args(crate::media::export::build_args(
+                    &plain,
+                    &plain_out,
+                    crate::media::encoder::detect().unwrap()
+                ))
+                .stdout(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        );
+        let secs = fit(
+            (mean(&grab(&plain_out, 2.0)), 2.0),
+            (mean(&grab(&plain_out, 8.0)), 8.0),
+        );
+        let luma_secs = |img: &[u8]| secs(mean(img));
+        let frame = |t: f64| grab(&out, t);
+        let mut worst: f64 = 0.0;
+        for k in 1..12 {
+            let t = k as f64 * len / 12.0;
+            let got = luma_secs(&frame(t));
+            let want = c.src_at(t);
+            worst = worst.max((got - want).abs());
+            eprintln!("export t={t:.2}: shows {got:.2} s (curve {want:.2})");
+        }
+        // Luma is quantised (0.04 s per step) and frames are 1/25 s apart.
+        assert!(worst < 0.3, "export off by {worst:.2} s");
+
+        // The preview decoder started mid-clip shows the same moments.
+        let look = Look {
+            width: 320,
+            height: 180,
+            format: OutputFormat::Original,
+            fill: Fill::Crop,
+        };
+        // Calibrated on single frames of the unramped clip.
+        let still = |at: f64| {
+            let mut c0 = c.clone();
+            c0.speed_ramp.clear();
+            let s = VideoStream::start(
+                &c0,
+                0.0,
+                at,
+                0,
+                true,
+                look,
+                eframe::egui::Context::default(),
+            )
+            .unwrap();
+            loop {
+                if let Poll::Frame(f) = s.poll() {
+                    return f.image.pixels.iter().map(|p| p.r()).collect::<Vec<u8>>();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        };
+        let preview_secs = fit((mean(&still(2.0)), 2.0), (mean(&still(8.0)), 8.0));
+        let src = c.src_at(len * 0.6);
+        let s = VideoStream::start(
+            &c,
+            0.0,
+            src,
+            0,
+            false,
+            look,
+            eframe::egui::Context::default(),
+        )
+        .unwrap();
+        let t0 = std::time::Instant::now();
+        let mut checked = 0;
+        while checked < 10 {
+            match s.poll() {
+                Poll::Frame(f) => {
+                    let gray: Vec<u8> = f.image.pixels.iter().map(|p| p.r()).collect();
+                    let (got, want) = (preview_secs(mean(&gray)), c.src_at(f.t));
+                    assert!(
+                        (got - want).abs() < 0.3,
+                        "preview at {:.2}: {got:.2} vs {want:.2}",
+                        f.t
+                    );
+                    checked += 1;
+                }
+                Poll::Finished => break,
+                Poll::Empty => std::thread::sleep(std::time::Duration::from_millis(2)),
+            }
+            assert!(t0.elapsed().as_secs() < 20, "preview too slow");
+        }
+        assert!(checked >= 10);
+
+        // Sound: as long as the picture, still 440 Hz (pitch kept).
+        let audio = command("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(&out)
+            .args(["-ac", "1", "-ar", "48000", "-f", "f32le", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        let a: Vec<f32> = audio
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        assert!((a.len() as f64 / 48_000.0 - len).abs() < 0.15);
+        let tone = |f: f64, from: f64| {
+            let s = &a[(from * 48_000.0) as usize..((from + 0.5) * 48_000.0) as usize];
+            let k = 2.0 * (std::f64::consts::TAU * f / 48_000.0).cos();
+            let (mut s1, mut s2) = (0.0, 0.0);
+            for &x in s {
+                let s0 = x as f64 + k * s1 - s2;
+                s2 = s1;
+                s1 = s0;
+            }
+            (s1 * s1 + s2 * s2 - k * s1 * s2).sqrt()
+        };
+        for from in [0.3, len - 1.0] {
+            let (at, half, double) = (tone(440.0, from), tone(220.0, from), tone(880.0, from));
+            eprintln!("audio at {from:.1}s: 440 Hz {at:.0}, 220 Hz {half:.0}, 880 Hz {double:.0}");
+            assert!(at > 5.0 * half.max(double), "pitch should stay at 440 Hz");
+        }
+    }
+
+    #[test]
+    fn music_becomes_a_speech_track() {
+        let mut p = Project::default();
+        p.music = Some(crate::media::music::Music {
+            path: "/a/talk.m4a".into(),
+            duration: 42.0,
+            ..Default::default()
+        });
+        let id = p.music_to_speech().expect("there was music");
+        assert!(p.music.is_none());
+        let v = &p.voiceovers[p.voiceover_index(id).unwrap()];
+        assert_eq!((v.path.to_str().unwrap(), v.start, v.duration), ("/a/talk.m4a", 0.0, 42.0));
+        assert!(p.voiceover_duck > 0.0, "the video's sound dips under the speech");
+        assert!(p.music_to_speech().is_none());
+    }
+
+    #[test]
+    fn subtitles_come_from_speech_tracks_when_there_are_any() {
+        let mut p = Project::default();
+        p.add("/v/a.mp4".into(), info(10.0));
+        let mut silent = info(5.0);
+        silent.has_audio = false;
+        p.add("/v/b.mp4".into(), silent);
+        let a = p.clips[0].id;
+        // No speech tracks: the clips' sound (only clips that have sound).
+        assert_eq!(p.caption_sources(CaptionSource::Auto), (vec![a], vec![]));
+        let v = p.add_voiceover(crate::voiceover::Voiceover {
+            path: "/s/talk.wav".into(),
+            duration: 8.0,
+            ..Default::default()
+        });
+        assert_eq!(p.caption_sources(CaptionSource::Auto), (vec![], vec![v]));
+        assert_eq!(p.caption_sources(CaptionSource::Video), (vec![a], vec![]));
+        assert_eq!(p.caption_sources(CaptionSource::Both), (vec![a], vec![v]));
+        p.clips[0].reversed = true;
+        assert_eq!(p.caption_sources(CaptionSource::Both), (vec![], vec![v]));
     }
 }

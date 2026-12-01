@@ -8,9 +8,13 @@ Rust + egui ile yazılmış minimal bir video editörü. **Kurulum gerektirmez:*
 GitHub Releases sayfasından platformuna uygun dosyayı indir:
 
 - **macOS (Apple Silicon):** `Editify-<sürüm>-macos-arm64.dmg`. Aç, Editify'ı Uygulamalar klasörüne sürükle.
-  Uygulama imzasız olduğu için ilk açılışta macOS engeller. Bir kez şunu yap: Sistem Ayarları → Gizlilik ve Güvenlik → en altta "Editify engellendi" yanındaki **Yine de Aç**.
+  Uygulama Apple Developer ID ile imzalı olmadığı için ilk açılışta macOS engeller. Bir kez şunu yap: Editify'a çift tıkla, uyarıyı kapat, sonra Sistem Ayarları → Gizlilik ve Güvenlik → en altta "Editify engellendi" yanındaki **Yine de Aç** (parolanla onayla).
 - **Windows (x64):** `Editify-<sürüm>-windows-x64-setup.exe` (kurulum) ya da `…-portable.zip` (zip'i aç, `Editify.exe`'yi çalıştır).
   SmartScreen uyarısında **Ek bilgi → Yine de çalıştır**.
+
+**Güncellemeler:** Editify günde bir kez yeni sürüm çıkıp çıkmadığına bakar (GitHub'dan sadece son sürüm numarasını okur) ve üst çubukta **Yeni sürüm: x.y.z** gösterir; tıklayınca indirme sayfası açılır. **Proje → Yardım** menüsünde **Güncellemeleri kontrol et** ve günlük kontrolü kapatma seçeneği var.
+
+**Sorun bildirme:** **Proje → Yardım → Günlük klasörünü aç** ve `editify.log` dosyasını ekle. Dosyada sürüm, işletim sistemi, Editify'ın gösterdiği mesajlar ve çökme ayrıntıları olur; bilgisayarında kalır (dosya adları ve yollar görünebilir, göndermeden önce bir bak).
 
 Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında konuşma tanıma modeli uygulamanın içinden bir kez indirilir (~550 MB); sonrasında internetsiz çalışır.
 
@@ -23,7 +27,7 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Kırpma: klip başına giriş/çıkış noktası
 - Timeline: birden çok klibi sıralama (sürükle ya da ◀/▶), playhead'de bölme, silme
 - Timeline yakınlaştırma, klip kenarını sürükleyerek kırpma, ses dalga formları (aşağıya bakın)
-- Klip başına hız (0.25x–4x), sesi kapatma, 90° döndürme
+- Klip başına hız (0.25x–4x), **hız rampası** (klip içinde yumuşakça değişen hız, hazır ayarlarla), **ters oynatma**, **kare dondurma**, sesi kapatma, 90° döndürme
 - Otomatik ses iyileştirme (klip başına, aşağıya bakın)
 - Renkli otomatik altyazı, Türkçe ve İngilizce (aşağıya bakın)
 - Keyframe animasyonu: yazı, logo ve PiP'lerin konumu, boyutu ve opaklığı; kliplerin ses seviyesi zaman içinde değişebilir (aşağıya bakın)
@@ -68,7 +72,7 @@ cargo run --release -- enhance kayit.wav -o kayit_temiz.wav        # wav / flac 
 ## Otomatik altyazı
 Sağ paneldeki **Altyazı** sekmesi:
 
-1. Dili seç (İngilizce / Türkçe / Otomatik algıla; yeni projelerde varsayılan İngilizce), **Bu klibe oluştur** ya da **Tüm kliplere** tıkla. Konuşma bilgisayarında, Whisper large-v3-turbo modeliyle yazıya dökülür; ses hiçbir sunucuya gönderilmez.
+1. Dili seç (İngilizce / Türkçe / Otomatik algıla; yeni projelerde varsayılan İngilizce) ve **Altyazı oluştur**'a tıkla: tüm proje yazıya dökülür. **Kaynak** konuşmanın nerede olduğunu söyler: **Otomatik**, konuşma kaydı varsa (seslendirmeler ve konuşma olarak eklenen ses dosyaları) onu, yoksa kliplerin kendi sesini kullanır; ya da **Konuşma kayıtları**, **Videonun kendi sesi** veya **İkisi de** seç. Altındaki satır neyin kullanılacağını yazar. Seçilmeyen kaynağın eski altyazıları kaldırılır (geri alınabilir), böylece videodaki müzik yazıya dönüşmez. Konuşma bilgisayarında, Whisper large-v3-turbo modeliyle yazıya dökülür; ses hiçbir sunucuya gönderilmez.
 2. Kelimeler kısa satırlara otomatik bölünür (en fazla 5 kelime / 32 karakter; cümle sonunda ve duraklamalarda yeni satır).
 3. Bir satıra tıklayıp metni düzeltebilir, ✕ ile silebilir, zamanına tıklayıp o ana gidebilirsin. Düzeltmeler de geri alınabilir.
 4. **Stil:** kelime vurgusu (konuşulan kelime renkli ve büyük) ya da düz satır; vurgu, yazı ve kenarlık renkleri; boyut; konum (alt/orta/üst); BÜYÜK HARF (Türkçe i/İ kurallarıyla).
@@ -78,7 +82,9 @@ Model indirmesi yarıda kesilirse (bağlantı koparsa ya da iptal edilirse) bir 
 
 Komut satırından `.srt` üretmek için: `editify subtitles video.mp4 -l tr -o video.srt` (`-l en|tr|auto`, varsayılan `en`).
 
-Altyazılar klibe bağlıdır: klibi kırpar, hızlandırır ya da yerini değiştirirsen senkron kalır.
+Altyazılar klibe ya da konuşma kaydına bağlıdır: kırpar, hızlandırır ya da yerini değiştirirsen senkron kalır.
+
+**Videodan ayrı kaydedilmiş konuşma** (kamera görüntüsünün yanında mikrofon/telefon kaydı ya da sadece müzik olan bir video): ses dosyasını ekle, Editify sorduğunda **Konuşma / anlatım**'ı seç. Playhead'den itibaren konuşma kaydı olur (hizalamak için turuncu şeritte kaydır), altyazı ondan oluşturulur ve videonun kendi sesi altında kısılır. Müzik olarak eklenmiş bir dosya **Ses** sekmesinde **Bu müzik değil, konuşma** ile konuşmaya çevrilebilir.
 
 ## Timeline
 - **Yakınlaştırma:** ⌘ (Windows'ta Ctrl) + kaydırma tekerleği ya da trackpad'de iki parmakla sıkıştırma; fare imlecinin altındaki an yerinde kalır. Sağ üstte yakınlaştırma kaydırıcısı ve **Sığdır** düğmesi var. Tekerlek yakınlaştırılmış timeline'ı yatay kaydırır; oynatırken timeline playhead'i takip eder.
@@ -102,7 +108,7 @@ Yazılar timeline'a bağlıdır (kliplere değil): klipleri değiştirsen de yaz
 ## Medya ve kütüphane
 Soldaki **▤ Medya** paneli iki bölümden oluşur:
 - **Proje medyası:** dosyalar timeline'a girmeden önce burada toplanır. **+ Medya Ekle** / **+ Dosyalar** ile birden çok dosya seç, **+ Klasör** ile bir klasördeki (alt klasörler dahil) tüm video ve ses dosyalarını al ya da dosyaları/klasörleri pencereye sürükleyip bırak. Dosyalar kopyalanmaz; proje yalnızca yerlerini hatırlar. Önizleme resmi, süre ve çözünürlük arka planda hazırlanır, yani yüzlerce dosya eklemek pencereyi dondurmaz.
-  Bir dosyayı timeline'a **sürükle** (istediğin yere bırak) ya da **çift tıkla**. ⌘/Ctrl ile birden çok dosya seçip birlikte ekleyebilirsin. Ses dosyaları müzik olarak eklenir. Sağ tık: timeline'a ekle, müzik olarak kullan, kütüphaneye taşı, listeden kaldır, klasörde göster.
+  Bir dosyayı timeline'a **sürükle** (istediğin yere bırak) ya da **çift tıkla**. ⌘/Ctrl ile birden çok dosya seçip birlikte ekleyebilirsin. Ses dosyalarında Editify konuşma mı (altyazı alan konuşma kaydı) yoksa arka plan müziği mi olduğunu sorar. Sağ tık: timeline'a ekle, konuşma olarak ekle, müzik olarak kullan, kütüphaneye taşı, listeden kaldır, klasörde göster.
 - **Kütüphane:** tüm projelerin ortak dosyaları. Kütüphaneye eklenen dosyalar Editify'ın kütüphane klasörüne **taşınır** (onaydan sonra) ve orada kalır: bir proje silinse de silinmezler, yalnızca kütüphaneden **Kalıcı olarak sil…** ile silinirler. Açık projede kullanılan bir dosya silinemez; başka projelerin kullandığı dosya silinirken uyarı çıkar.
 
 ## Projeler
@@ -149,6 +155,12 @@ Türler: çapraz geçiş, siyahtan / beyazdan / griden geçiş, çözülme, piks
 
 Geçiş kesim noktasının iki yanına eşit yayılır ve **videonun toplam süresini değiştirmez**: ilk yarıda giden klip oynamaya devam eder, gelen klip ilk karesinde bekler; ikinci yarıda tersi. Böylece altyazı, yazı ve müzik zamanlaması kaymaz. Ses geçişte kesintisiz devam eder. Klipler kısaysa geçiş otomatik olarak kısaltılır. Önizleme ve dışa aktarma aynı formülleri kullanır.
 
+## Hız rampası, ters oynatma ve kare dondurma
+Klip sekmesi:
+- **Hız rampası:** hız klip içinde yumuşakça değişir (ör. normal → önemli anda ağır çekim → hızlı). Hazır ayarlar: **Montaj**, **Kahraman**, **Mermi**, **Hızlanan**, **Yavaşlayan**; ya da **Hız (x)** satırıyla kendi keyframe'lerinizi koyun. Keyframe'ler kaynak videonun anlarına bağlıdır; ses perdesi korunur, altyazılar senkron kalır.
+- **Ters oynat:** klip sondan başa oynar (ses dahil). İlk seferde arka planda ters bir kopya hazırlanır; hazır olana kadar önizleme ileri oynatır, dışa aktarma bekler. Ters kliplerde altyazı gösterilmez.
+- **❄ Kareyi dondur:** klibi playhead'de böler ve o kareyi 2 saniyelik durağan klip olarak araya ekler.
+
 ## Keyframe animasyonu
 Yazı, logo ve PiP'lerin **yatay / dikey konumu, ölçeği ve opaklığı**, kliplerin **ses seviyesi** zaman içinde değişebilir.
 - Playhead'i öğenin üzerine getirin; inspector'daki **Animasyon (keyframe)** bölümünde bir özelliğin yanındaki **◇** düğmesi o ana keyframe ekler. Bir özellikte keyframe varken kaydırıcıyı oynatmak ya da öğeyi önizlemede sürüklemek playhead'de keyframe ekler veya günceller. **✕** o anki keyframe'i siler.
@@ -169,7 +181,8 @@ Transport çubuğundaki kırmızı **●** düğmesi (ya da **R** tuşu, ya da *
 - Kayıtlar timeline'da kliplerin altındaki turuncu şeritte görünür (dalga formuyla); sürükleyerek zamanda kaydırın, tıklayıp Ses sekmesinde düzenleyin (başlangıç, ses seviyesi), Delete ile silin.
 - **Sesi otomatik iyileştir** (varsayılan açık): gürültü azaltma, EQ, kompresör, de-esser ve loudness zinciri her kayda uygulanır.
 - **Video sesini kıs:** seslendirme sırasında videonun kendi sesi kısılır (varsayılan yaklaşık -12 dB); müzik de seslendirmenin altında kısılır.
-- **Altyazı oluştur:** kaydı yazıya döker; altyazılar kliplerin altyazılarıyla aynı stilde görünür ve SRT'ye eklenir. Seslendirme altyazısı, aynı andaki klip altyazısının yerine geçer.
+- **Altyazı oluştur:** kaydı yazıya döker; altyazılar kliplerin altyazılarıyla aynı stilde görünür ve SRT'ye eklenir. Seslendirme altyazısı, aynı andaki klip altyazısının yerine geçer. Satırları Altyazı sekmesinde (**Konuşma kaydı satırları**) düzenlenebilir.
+- **Konuşma olarak eklenen ses dosyaları:** **Konuşma / anlatım** olarak eklenen dosya bir kayıt gibidir (aynı şerit, kısma, iyileştirme, altyazı); timeline'dan silmek dosyayı asla silmez.
 - **Mikrofon** seçimi ve **Kayıtta videonun sesini kapat** (kulaklık yoksa açık bırakın, yoksa hoparlör sesi de kaydedilir).
 - Kayıtlar Editify'ın kayıt klasörüne WAV olarak kaydedilir ve proje medyasına eklenir. İlk kayıtta macOS mikrofon izni ister.
 
@@ -242,7 +255,9 @@ cargo run --release
 cargo run --release
 ./scripts/package-windows.ps1        # dist/ altına kurulum .exe ve portable .zip
 ```
-`v*` etiketi push edildiğinde GitHub Actions iki platformu da derleyip test eder ve dosyaları Release'e ekler.
+Branch'ler: geliştirme `dev`'e gider (oraya push CI çalıştırmaz; elle derlemek için Actions → build → Run workflow). `dev`'den `main`'e pull request açın: iki platformda derlenip test edilir, paketler o çalıştırmadan indirilebilir. Merge edildiğinde GitHub Actions yeniden derleyip test eder ve `Cargo.toml`'daki sürüm için (etiket `v<sürüm>`) `docs/release-notes/v<sürüm>.md` notlarıyla bir Release yayınlar. O sürüm zaten yayınlandıysa hiçbir şey yayınlanmaz; önce `Cargo.toml`, `packaging/macos.toml` ve `packaging/windows.toml`'daki sürümü artırın.
+
+İmzalama: sertifikalar depoya secret olarak eklenene kadar macOS'ta ad hoc imzalı, Windows'ta imzasızdır; eklenince CI otomatik imzalar (ve notarize eder). Bkz. `docs/signing.md`.
 
 ## Lisanslar
 Editify MIT lisanslıdır (`LICENSE`). Editify ile birlikte gelen üçüncü taraf bileşenler: FFmpeg (LGPL, GPL bileşen içermez), whisper.cpp (MIT), Whisper modeli (MIT), Montserrat fontu (OFL). Ayrıntılar `LICENSES/THIRD-PARTY.md` dosyasında; paketlerde `licenses/` klasöründe.

@@ -73,7 +73,7 @@ impl VideoStream {
         let fps = clip.info.fps.min(MAX_PREVIEW_FPS);
         let src = src.clamp(clip.in_s, clip.out_s);
 
-        let mut vf = format!("setpts=(PTS-STARTPTS)/{}", num(clip.speed));
+        let mut vf = clip.setpts(src);
         if let Some(sdr) = to_sdr_filter(clip.info.hdr) {
             vf.push(',');
             vf.push_str(&sdr);
@@ -83,7 +83,7 @@ impl VideoStream {
             vf.push_str(r);
         }
         // Same shaping as the export (crop / blur / letterbox), at preview size.
-        let offset = (src - clip.in_s) / clip.speed;
+        let offset = clip.tau_at(src);
         let chain = video_chain(clip, pw, ph, look.format, look.fill, "p", fps, offset);
         vf.push_str(&format!(",{chain},fps={}", num(fps)));
         Self::spawn(
@@ -112,7 +112,7 @@ impl VideoStream {
         let clip = &pip.clip;
         let fps = clip.info.fps.min(MAX_PREVIEW_FPS);
         let src = src.clamp(clip.in_s, clip.out_s);
-        let offset = (src - clip.in_s) / clip.speed;
+        let offset = clip.tau_at(src);
         let size = pip.box_size(w, h);
         let vf = pip.chain(w, h, fps, offset, "q");
         Self::spawn(clip, pip.start, src, revision, single, size, vf, fps, ctx)
@@ -153,7 +153,7 @@ impl VideoStream {
         let child: ChildHandle = Arc::new(Mutex::new(Some(child)));
 
         let (tx, rx) = bounded::<Frame>(6);
-        let base = clip_start + (src - clip.in_s) / clip.speed;
+        let base = clip_start + clip.tau_at(src);
         std::thread::spawn(move || {
             let mut reader = BufReader::with_capacity(1 << 20, stdout);
             let size = [pw as usize, ph as usize];

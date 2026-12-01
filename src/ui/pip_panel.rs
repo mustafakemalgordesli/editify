@@ -215,7 +215,7 @@ impl EditorApp {
                         e.amount = pct / 100.0;
                     }
                 }
-                if ui.small_button("✕").clicked() {
+                if ui.add(super::icons::IconButton::new(super::icons::Icon::Close).small()).clicked() {
                     remove = Some(k);
                 }
             });

@@ -83,7 +83,7 @@ impl Pip {
 
     /// Source time showing at timeline time `t`.
     pub fn source_at(&self, t: f64) -> f64 {
-        self.clip.in_s + (t - self.start).max(0.0) * self.clip.speed
+        self.clip.src_at((t - self.start).max(0.0))
     }
 
     /// Whether two PiPs are the same edit (background state aside).
@@ -128,7 +128,7 @@ impl Pip {
         let (pw, ph) = self.box_size(w, h);
         let bw = ((self.border.clamp(0.0, 0.2) as f64 * pw as f64).round() as u32) & !1;
         let (iw, ih) = (pw - 2 * bw, ph - 2 * bw);
-        let mut g = format!("setpts=(PTS-STARTPTS)/{}", num(c.speed));
+        let mut g = c.setpts(c.src_at(offset));
         if let Some(sdr) = to_sdr_filter(c.info.hdr) {
             g.push(',');
             g.push_str(&sdr);

@@ -8,9 +8,13 @@ A minimal video editor written in Rust with egui. **Nothing to install:** ffmpeg
 Download the file for your platform from the GitHub Releases page:
 
 - **macOS (Apple Silicon):** `Editify-<version>-macos-arm64.dmg`. Open it and drag Editify into Applications.
-  The app isn't signed, so macOS blocks it the first time. Once only: System Settings → Privacy & Security → at the bottom, next to "Editify was blocked", click **Open Anyway**.
+  The app isn't signed with an Apple Developer ID, so macOS blocks it the first time. Once only: double-click Editify, close the warning, then System Settings → Privacy & Security → at the bottom, next to "Editify was blocked", click **Open Anyway** (and confirm with your password).
 - **Windows (x64):** `Editify-<version>-windows-x64-setup.exe` (installer) or `…-portable.zip` (unzip and run `Editify.exe`).
   At the SmartScreen warning, choose **More info → Run anyway**.
+
+**Updates:** Editify checks once a day whether a newer version is out (it only reads the latest version number from GitHub) and shows **New version: x.y.z** in the top bar, which opens the download page. **Project → Help** has **Check for updates** and the switch to turn the daily check off.
+
+**Reporting a problem:** **Project → Help → Open log folder** and attach `editify.log`. It holds the version, your OS, the messages Editify showed and crash details; it stays on your computer (file names and paths can appear in it, so have a look before sending).
 
 You don't need to install anything else. The first time you use automatic subtitles, the speech recognition model is downloaded once from inside the app (~550 MB); after that it works offline.
 
@@ -23,7 +27,7 @@ You don't need to install anything else. The first time you use automatic subtit
 - Trimming: in/out points per clip
 - Timeline: reorder clips (drag, or ◀/▶), split at the playhead, delete
 - Timeline zoom, trim by dragging clip edges, audio waveforms (see below)
-- Per-clip speed (0.25x–4x), mute, 90° rotation
+- Per-clip speed (0.25x–4x), **speed ramps** (speed changing smoothly within a clip, with presets), **reverse** playback, **freeze frame**, mute, 90° rotation (see below)
 - Automatic audio enhancement (per clip, see below)
 - Colourful automatic subtitles in English and Turkish (see below)
 - Keyframe animation: position, size and opacity of texts, logos and PiPs, and clip volume, can change over time (see below)
@@ -68,7 +72,7 @@ cargo run --release -- enhance recording.wav -o clean.wav       # wav / flac / m
 ## Automatic subtitles
 The **Subtitles** tab in the right panel:
 
-1. Choose the language (English / Turkish / Detect automatically; English by default for new projects), then click **Create for this clip** or **For all clips**. Speech is transcribed on your computer with the Whisper large-v3-turbo model; no audio is sent to any server.
+1. Choose the language (English / Turkish / Detect automatically; English by default for new projects) and click **Create subtitles**: the whole project is transcribed. **Source** says where the speech is: **Automatic** uses the speech tracks if there are any (voiceovers and audio files added as speech), otherwise the clips' own sound; or pick **Speech tracks**, **The video's own sound** or **Both**. The line under it says what will be used. Old subtitles from the source not picked are removed (undoable), so music in the video doesn't turn into text. Speech is transcribed on your computer with the Whisper large-v3-turbo model; no audio is sent to any server.
 2. Words are split into short lines automatically (at most 5 words / 32 characters; a new line at sentence ends and pauses).
 3. Click a line to fix its text, ✕ to delete it, or its time to jump there. Edits can be undone too.
 4. **Style:** word highlight (the spoken word in colour and larger) or plain lines; highlight, text and outline colours; size; position (bottom/middle/top); UPPERCASE (with Turkish i/İ rules).
@@ -78,7 +82,9 @@ If the model download is interrupted (lost connection or cancelled), the next tr
 
 To make an `.srt` from the command line: `editify subtitles video.mp4 -l en -o video.srt` (`-l en|tr|auto`, default `en`).
 
-Subtitles belong to their clip: trimming, speeding up or moving the clip keeps them in sync.
+Subtitles belong to their clip or speech track: trimming, speeding up or moving it keeps them in sync.
+
+**Speech recorded separately from the video** (a microphone or phone recording next to camera footage, or a video with only music): add the audio file and choose **Speech / narration** when Editify asks. It becomes a speech track from the playhead (move it on the orange lane to line it up), subtitles come from it, and the video's own sound dips under it. An audio file already added as music can be turned into speech in the **Audio** tab: **This is speech, not music**.
 
 ## Timeline
 - **Zoom:** ⌘ (Ctrl on Windows) + scroll wheel, or pinch on a trackpad; the moment under the pointer stays in place. Top right there's a zoom slider and a **Fit** button. The wheel scrolls a zoomed timeline sideways; during playback the timeline follows the playhead.
@@ -103,7 +109,7 @@ Texts belong to the timeline (not to clips): changing clips leaves a text at the
 ## Media and library
 The **▤ Media** panel on the left has two parts:
 - **Project media:** files gather here before they go on the timeline. Pick many files with **+ Add Media** / **+ Files**, take every video, audio and photo file in a folder (and its subfolders) with **+ Folder**, or drop files and folders on the window. Files aren't copied; the project only remembers where they are. Thumbnails, length and resolution are prepared in the background, so adding hundreds of files doesn't freeze the window.
-  **Drag** a file onto the timeline (drop it anywhere) or **double-click** it. Select several with ⌘/Ctrl and add them together. Audio files become the music. Right-click: add to timeline, use as music, add as picture-in-picture, add as logo / watermark, move to library, remove from list, show in folder.
+  **Drag** a file onto the timeline (drop it anywhere) or **double-click** it. Select several with ⌘/Ctrl and add them together. For audio files Editify asks whether they're speech (a speech track that gets subtitles) or background music. Right-click: add to timeline, add as speech, use as music, add as picture-in-picture, add as logo / watermark, move to library, remove from list, show in folder.
 - **Library:** files shared by all projects. Files added to the library are **moved** into Editify's library folder (after a confirmation) and stay there: deleting a project never deletes them; only **Delete permanently…** in the library does. A file the open project uses can't be deleted, and deleting one other projects use shows a warning.
 
 ## Projects
@@ -150,6 +156,14 @@ Types: crossfade; fade through black / white / grey; dissolve; pixelate; zoom in
 
 A transition spreads evenly around the cut and **doesn't change the video's total length**: in the first half the outgoing clip keeps playing while the incoming one waits on its first frame; in the second half it's the other way round. So subtitle, text and music timing doesn't shift. The sound continues through the transition. With short clips the transition is shortened automatically.
 
+## Speed ramps, reverse and freeze frame
+Clip tab:
+- **Speed ramp:** the speed changes smoothly within the clip — for example normal, slow motion on the key moment, then fast. Pick a preset (**Montage**, **Hero**, **Bullet**, **Speed up**, **Slow down**) or set your own keyframes with the **Speed (x)** row (◇ at the playhead; 0.1x–8x). The keyframes belong to the source video's moments, so changing the speed never moves them; on the timeline they show as diamonds at the top of the clip. The sound keeps its pitch, subtitles stay in sync, and the timeline length follows.
+- **Play backwards:** the clip plays from end to start, sound included. The first time, a reversed copy is prepared in the background (in short chunks, so memory stays low); until it's ready the preview shows the clip forwards and export waits. Subtitles are hidden on reversed clips.
+- **❄ Freeze frame:** splits the clip at the playhead and inserts that exact frame as a 2-second still (with the clip's colour, effects and framing). Change its length like any photo.
+
+Preview and export use the same time mapping; tests check a ramped export frame by frame against the curve, its pitch, a reversed export and a freeze frame.
+
 ## Keyframe animation
 The **horizontal / vertical position, scale and opacity** of texts, logos and PiPs, and the **volume** of clips, can change over time.
 - Put the playhead on the item; in the inspector's **Animation (keyframes)** section, the **◇** button next to a property adds a keyframe at that moment. Once a property has keyframes, moving its slider or dragging the item in the preview adds or updates a keyframe at the playhead. **✕** deletes the keyframe at the playhead.
@@ -170,7 +184,8 @@ The red **●** button in the transport bar (or the **R** key, or **Audio** tab 
 - Takes appear on an orange lane under the clips (with their waveform); drag one to move it in time, click it to edit it in the Audio tab (start, volume), Delete removes it.
 - **Enhance the voice automatically** (on by default): noise reduction, EQ, compressor, de-esser and loudness are applied to each take.
 - **Duck video sound:** the video's own sound is turned down under a voiceover (about -12 dB by default); music ducks under narration too.
-- **Create subtitles:** transcribes the take; the subtitles use the same style as clip subtitles and go into the SRT. A voiceover's subtitle replaces a clip subtitle at the same moment.
+- **Create subtitles:** transcribes the take; the subtitles use the same style as clip subtitles and go into the SRT. A voiceover's subtitle replaces a clip subtitle at the same moment. Its lines can be edited in the Subtitles tab (**Speech track lines**).
+- **Audio files as speech:** an audio file added as **Speech / narration** is a take like a recording (same lane, ducking, enhancement, subtitles); deleting it from the timeline never deletes the file.
 - **Microphone** choice and **Mute the video while recording** (keep it on without headphones, or the speakers get recorded too).
 - Takes are saved as WAV files in Editify's recordings folder and added to the project media. macOS asks for microphone permission on the first recording.
 
@@ -246,7 +261,9 @@ cargo run --release
 cargo run --release
 ./scripts/package-windows.ps1        # installer .exe and portable .zip in dist/
 ```
-When a `v*` tag is pushed, GitHub Actions builds and tests both platforms and attaches the files to a Release.
+Branches: work goes to `dev` (pushes there don't run CI; start a build by hand from the Actions tab → build → Run workflow). Open a pull request from `dev` to `main`: it's built and tested on both platforms, and the packages can be downloaded from the run. When it's merged, GitHub Actions builds and tests again and publishes a Release for the version in `Cargo.toml` (tag `v<version>`), with the notes from `docs/release-notes/v<version>.md`. If that version is already released, nothing is published — bump the version in `Cargo.toml`, `packaging/macos.toml` and `packaging/windows.toml` first.
+
+Signing: builds are signed ad hoc on macOS and unsigned on Windows until certificates are added as repository secrets; then CI signs (and notarizes) automatically. See `docs/signing.md`.
 
 ## Licences
 Editify is MIT-licensed (`LICENSE`). Third-party components shipped with Editify: FFmpeg (LGPL, without GPL parts), whisper.cpp (MIT), the Whisper model (MIT), the Montserrat, Bebas Neue, Anton, Oswald, Playfair Display, Pacifico and Caveat fonts (OFL). Details in `LICENSES/THIRD-PARTY.md`; in the packages, in the `licenses/` folder.
@@ -265,6 +282,7 @@ src/
   media_bin.rs       background details + thumbnails for project media and the library
   i18n.rs            interface language: each text is an English/Turkish pair (l(), t!())
   keyframes.rs       keyframe tracks: eased value curves, conversion to ffmpeg expressions
+  media/reverse.rs   reversed copies (chunked) and freeze-frame grabs
   pip.rs             picture-in-picture: shape mask, border, placement, sound
   voiceover.rs       voiceover takes: mixing, ducking the video's sound
   titles.rs          texts and logos: model, drawing, animation, templates, export filter
@@ -273,6 +291,8 @@ src/
   autocut.rs         auto-cut: sound islands, filler detection, cut plan
   cli.rs             `editify enhance` / `editify subtitles` commands
   util.rs            finding the bundled ffmpeg, platform helpers, time formatting
+  logs.rs            the local log file (editify.log) and crash capture
+  update.rs          the daily check for a newer release on GitHub
   subtitles/         Whisper model and transcription, line splitting, style, renderer
   media/probe.rs     duration, size, fps and audio info via ffprobe
   media/decoder.rs   preview frames (ffmpeg → raw RGBA)

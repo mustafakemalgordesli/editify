@@ -1,9 +1,12 @@
 name: build
 
 on:
+  # Work lands on dev without CI (saves Actions minutes). A dev -> main pull
+  # request builds and tests both platforms; merging it publishes a release
+  # for the version in Cargo.toml (skipped if that version was already released).
+  # Run it by hand on any branch from the Actions tab (workflow_dispatch).
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -43,7 +46,31 @@ jobs:
         with:
           tool: cargo-packager
       - name: Package .dmg
-        run: ./scripts/package-macos.sh
+        # Signed with a Developer ID and notarized once those secrets are set
+        # (docs/signing.md); otherwise signed ad hoc.
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [ -n "$MACOS_CERTIFICATE" ]; then
+            KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+            KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+            echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN"
+            security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+            security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+            security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+            security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+            rm "$RUNNER_TEMP/cert.p12"
+          else
+            unset MACOS_SIGNING_IDENTITY
+          fi
+          ./scripts/package-macos.sh
 
       - uses: actions/upload-artifact@v4
         with:
@@ -79,6 +106,10 @@ jobs:
           tool: cargo-packager
       - name: Package installer and portable zip
         shell: pwsh
+        # Signed once these secrets are set (docs/signing.md).
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: ./scripts/package-windows.ps1
 
       - uses: actions/upload-artifact@v4
@@ -90,7 +121,7 @@ jobs:
 
   release:
     name: GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [macos, windows]
     runs-on: ubuntu-latest
     # Creating a release needs write access (the default token may be read-only).
@@ -98,13 +129,32 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Read the version
+        id: version
+        run: |
+          v="v$(grep -m1 '^version' Cargo.toml | cut -d '"' -f2)"
+          echo "tag=$v" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/$v" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$v is already released; bump the version in Cargo.toml to publish a new one."
+          fi
+          notes="docs/release-notes/$v.md"
+          [ -f "$notes" ] || { echo "Editify $v" > "$notes"; }
+          echo "notes=$notes" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
+        if: steps.version.outputs.exists != 'true'
         with:
           path: artifacts
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
+        if: steps.version.outputs.exists != 'true'
         with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Editify ${{ steps.version.outputs.tag }}
           files: artifacts/*
           # Hand-written notes for the version, followed by GitHub's change list.
-          body_path: docs/release-notes/${{ github.ref_name }}.md
+          body_path: ${{ steps.version.outputs.notes }}
           generate_release_notes: true

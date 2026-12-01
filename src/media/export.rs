@@ -79,6 +79,29 @@ fn clip_audio_chain(c: &crate::project::Clip, i: usize) -> String {
             g.push(',');
             g.push_str(&f);
         }
+        if c.is_ramped() {
+            // Each constant-speed piece gets its own (pitch-keeping) tempo,
+            // then the pieces are joined and the volume curve applied.
+            let segs = c.segments();
+            let n = segs.len();
+            let outs: String = (0..n).map(|k| format!("[r{i}s{k}]")).collect();
+            g.push_str(&format!(",asplit={n}{outs};"));
+            let mut joined = String::new();
+            for (k, s) in segs.iter().enumerate() {
+                g.push_str(&format!(
+                    "[r{i}s{k}]atrim=start={}:end={},asetpts=PTS-STARTPTS,{}[r{i}t{k}];",
+                    num(s.s0 - c.in_s),
+                    num(s.s1 - c.in_s),
+                    atempo_chain(s.v).join(",")
+                ));
+                joined.push_str(&format!("[r{i}t{k}]"));
+            }
+            g.push_str(&format!("{joined}concat=n={n}:v=0:a=1"));
+            if let Some(v) = c.volume_filter() {
+                g.push(',');
+                g.push_str(&v);
+            }
+        }
         g.push_str(",aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo");
     } else {
         g.push_str("anullsrc=r=48000:cl=stereo");
@@ -98,8 +121,9 @@ pub fn timeline_audio_args(project: &Project, t: f64) -> Option<Vec<String>> {
     let (first, src) = project.locate(t)?;
     let mut clips: Vec<crate::project::Clip> = project.clips[first..].to_vec();
     // The stream starts inside the first clip: its keyframes move earlier.
-    let into = (src - clips[0].in_s) / clips[0].speed;
+    let into = clips[0].tau_at(src);
     clips[0].volume = clips[0].volume.shifted(-into);
+    clips[0].speed_ramp = clips[0].speed_ramp.shifted(-(src - clips[0].in_s));
     clips[0].in_s = src;
     let mut a = Vec::new();
     let mut g = String::new();
@@ -212,7 +236,7 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
     for (i, c) in project.clips.iter().enumerate() {
         let len = num(c.timeline_len());
 
-        g.push_str(&format!("[{i}:v]setpts=(PTS-STARTPTS)/{}", num(c.speed)));
+        g.push_str(&format!("[{i}:v]{}", c.setpts(c.in_s)));
         // HDR phone footage is converted to SDR first, before anything else.
         if let Some(sdr) = to_sdr_filter(c.info.hdr) {
             g.push(',');
