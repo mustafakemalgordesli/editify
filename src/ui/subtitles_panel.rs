@@ -132,14 +132,25 @@ impl EditorApp {
         // ---- style ----
         ui.label(RichText::new(l("Stil", "Style")).strong());
         let style = &mut self.project.caption_style;
-        ui.horizontal(|ui| {
-            ui.selectable_value(
-                &mut style.mode,
-                Mode::Highlight,
-                l("Kelime vurgusu", "Word highlight"),
-            );
-            ui.selectable_value(&mut style.mode, Mode::Line, l("Satır", "Line"));
-        });
+        let mut highlight = style.mode == Mode::Highlight;
+        if ui
+            .checkbox(&mut highlight, l("Söylenen kelimeyi renklendir", "Colour the spoken word"))
+            .on_hover_text(l(
+                "O an söylenen kelime vurgu renginde ve biraz büyük görünür",
+                "The word being spoken shows in the highlight colour, a little larger",
+            ))
+            .changed()
+        {
+            style.mode = if highlight { Mode::Highlight } else { Mode::Line };
+        }
+        ui.checkbox(
+            &mut style.reveal,
+            l("Kelimeler söylendikçe yazılsın", "Show words as they're spoken"),
+        )
+        .on_hover_text(l(
+            "Satır kelime kelime belirir; kapalıyken satırın tamamı birden görünür",
+            "The line appears word by word; when off, the whole line shows at once",
+        ));
         if style.mode == Mode::Highlight {
             ui.horizontal_wrapped(|ui| {
                 for (name, col) in PRESETS {

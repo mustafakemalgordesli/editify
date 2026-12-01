@@ -41,6 +41,7 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Türkçe karakterler (ğ, ş, ı, İ, ö, ü, ç) doğru; altyazı önizlemede renkli kelime vurgusuyla görünür.
 - [ ] Satıra tıklayıp metin düzeltme, stil değiştirme (renk, boyut, konum).
 
+- [ ] Stil: iki kutu kapalıyken satır düz görünür. "Söylenen kelimeyi renklendir": o anki kelime renklenir. "Kelimeler söylendikçe yazılsın": kelimeler satır kaymadan tek tek belirir. Dışa aktarım önizlemeyle aynıdır.
 - [ ] Ayrı konuşma: sadece müzik olan bir video ekle, sonra bir konuşma kaydı (m4a/wav) → "Konuşma / anlatım"ı seç. "Altyazı oluştur" (Kaynak: Otomatik) altyazıyı sadece konuşmadan yapar; videonun müziği yazıya dönmez. Satırlar "Konuşma kaydı satırları" altında görünür ve düzenlenebilir.
 - [ ] Müzik olarak eklenmiş bir ses → Ses sekmesi → "Bu müzik değil, konuşma": turuncu şeride geçer ve "Altyazı oluştur" onu kullanır.
 

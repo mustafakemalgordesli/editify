@@ -50,6 +50,7 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 - [ ] Turkish characters (ğ, ş, ı, İ, ö, ü, ç) are right when the language is Turkish; the subtitle shows in the preview with the coloured word highlight.
 - [ ] Click a line to fix its text; change the style (colour, size, position).
 
+- [ ] Style: with both boxes off, the whole line shows plainly. "Colour the spoken word": the current word is coloured. "Show words as they're spoken": words appear one by one without the line shifting. The export looks the same as the preview.
 - [ ] Separate speech: add a video that has only music, then a speech recording (m4a/wav) → choose "Speech / narration". "Create subtitles" (Source: Automatic) makes subtitles from the speech only; the video's music gets none. The lines show under "Speech track lines" and can be edited.
 - [ ] An audio file added as music → Audio tab → "This is speech, not music": it moves to the orange lane, and "Create subtitles" uses it.
 
