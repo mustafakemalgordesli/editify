@@ -248,7 +248,7 @@ cargo run --release
 cargo run --release
 ./scripts/package-windows.ps1        # dist/ altına kurulum .exe ve portable .zip
 ```
-`v*` etiketi push edildiğinde GitHub Actions iki platformu da derleyip test eder ve dosyaları Release'e ekler.
+Branch'ler: geliştirme `dev`'e gider; oraya her push iki platformda derlenip test edilir. `dev`, `main`'e merge edildiğinde GitHub Actions yeniden derleyip test eder ve `Cargo.toml`'daki sürüm için (etiket `v<sürüm>`) `docs/release-notes/v<sürüm>.md` notlarıyla bir Release yayınlar. O sürüm zaten yayınlandıysa hiçbir şey yayınlanmaz; önce `Cargo.toml`, `packaging/macos.toml` ve `packaging/windows.toml`'daki sürümü artırın.
 
 ## Lisanslar
 Editify MIT lisanslıdır (`LICENSE`). Editify ile birlikte gelen üçüncü taraf bileşenler: FFmpeg (LGPL, GPL bileşen içermez), whisper.cpp (MIT), Whisper modeli (MIT), Montserrat fontu (OFL). Ayrıntılar `LICENSES/THIRD-PARTY.md` dosyasında; paketlerde `licenses/` klasöründe.
