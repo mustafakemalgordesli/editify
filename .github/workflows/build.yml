@@ -93,7 +93,11 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [macos, windows]
     runs-on: ubuntu-latest
+    # Creating a release needs write access (the default token may be read-only).
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -101,4 +105,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
+          # Hand-written notes for the version, followed by GitHub's change list.
+          body_path: docs/release-notes/${{ github.ref_name }}.md
           generate_release_notes: true
