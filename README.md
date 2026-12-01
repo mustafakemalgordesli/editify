@@ -1,5 +1,9 @@
 # Editify
 
+<a href="https://buymeacoffee.com/mustafakemalgordesli"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="41" width="174"></a>
+
+If Editify is useful to you, you can support its development: [buymeacoffee.com/mustafakemalgordesli](https://buymeacoffee.com/mustafakemalgordesli)
+
 **English** · [Türkçe](README.tr.md)
 
 A minimal video editor written in Rust with egui. **Nothing to install:** ffmpeg and speech recognition (Whisper) ship inside the app.

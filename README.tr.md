@@ -1,5 +1,9 @@
 # Editify
 
+<a href="https://buymeacoffee.com/mustafakemalgordesli"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="41" width="174"></a>
+
+Editify işine yaradıysa geliştirilmesine destek olabilirsin: [buymeacoffee.com/mustafakemalgordesli](https://buymeacoffee.com/mustafakemalgordesli)
+
 [English](README.md) · **Türkçe**
 
 Rust + egui ile yazılmış minimal bir video editörü. **Kurulum gerektirmez:** ffmpeg ve konuşma tanıma (Whisper) uygulamanın içinde gelir.
