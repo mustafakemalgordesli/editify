@@ -10,7 +10,7 @@ Editify işine yaradıysa geliştirilmesine destek olabilirsin: [buymeacoffee.co
 
 [English](README.md) · **Türkçe**
 
-Rust + egui ile yazılmış minimal bir video editörü. **Kurulum gerektirmez:** ffmpeg ve konuşma tanıma (Whisper) uygulamanın içinde gelir.
+Rust + egui ile yazılmış minimal bir video editörü. **Hepsi bir arada:** ffmpeg ve konuşma tanıma (Whisper) uygulamanın içinde gelir; Editify'ı kurduktan sonra ayrıca bir şey kurman gerekmez.
 
 ## İndirme ve ilk açılış
 [GitHub Releases sayfasından](https://github.com/mustafakemalgordesli/editify/releases/latest) platformuna uygun dosyayı indir:

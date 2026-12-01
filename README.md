@@ -10,7 +10,7 @@ If Editify is useful to you, you can support its development: [buymeacoffee.com/
 
 **English** · [Türkçe](README.tr.md)
 
-A minimal video editor written in Rust with egui. **Nothing to install:** ffmpeg and speech recognition (Whisper) ship inside the app.
+A minimal video editor written in Rust with egui. **All-in-one:** ffmpeg and speech recognition (Whisper) ship inside the app, so after installing Editify there is nothing else to install.
 
 ## Download and first launch
 Download the file for your platform from the [GitHub Releases page](https://github.com/mustafakemalgordesli/editify/releases/latest):
