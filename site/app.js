@@ -15,10 +15,11 @@
     "hero.eyebrow": "Ücretsiz · Açık kaynak (MIT) · Abonelik yok · macOS ve Windows",
     "hero.title": "Basit, <span class=\"hl\">ücretsiz</span> ve açık kaynak video editörü.",
     "hero.lead": "Editify, macOS ve Windows için basit bir video editörü: kliplerini kes, otomatik altyazı ekle, sesi temizle ve dışa aktar. Hesap yok, abonelik yok, filigran yok. ffmpeg ve konuşma tanıma içinde gelir; videoların kendi bilgisayarında işlenir.",
-    "cta.generic": "Editify'ı indir",
     "cta.mac": "macOS için indir",
+    "cta.mac.sub": "Apple Silicon · .dmg",
     "cta.win": "Windows için indir",
-    "cta.other": "Diğer indirmeler",
+    "cta.win.sub": "64 bit · kurulum .exe",
+    "cta.other": "Taşınabilir .zip ve diğer indirmeler",
     "meta.loading": "Son sürüm",
     "meta.version": "Sürüm {v}",
     "shot.alt": "Editify penceresi: solda medya, ortada başlık ve altyazılı video önizlemesi, sağda ayarlar, altta klipler, başlık, konuşma kaydı ve müzik olan timeline.",
@@ -68,8 +69,6 @@
   textNodes.forEach((el) => { EN[el.dataset.i18n] = el.innerHTML; });
   document.querySelectorAll("[data-i18n-alt]").forEach((el) => { EN[el.dataset.i18nAlt] = el.alt; });
   Object.assign(EN, {
-    "cta.mac": "Download for macOS",
-    "cta.win": "Download for Windows",
     "meta.version": "Version {v}",
     "size": "{size} MB",
   });
@@ -107,26 +106,21 @@
   let release = null; // { version, dmg, exe, zip } with {url, size}
 
   function renderDownloads() {
-    const main = document.getElementById("cta-main");
-    const label = document.getElementById("cta-label");
-    if (os === "mac") label.textContent = t("cta.mac");
-    else if (os === "win") label.textContent = t("cta.win");
-    else label.textContent = t("cta.generic");
+    // The visitor's own system goes first and is the suggested card below.
+    const cta = document.querySelector(".hero-cta");
+    cta.classList.toggle("win-first", os === "win");
     if (os) document.getElementById(os === "mac" ? "dl-mac" : "dl-win").classList.add("suggested");
 
     if (!release) return;
     document.getElementById("version-line").textContent = t("meta.version", { v: release.version });
-    const set = (id, sizeId, asset) => {
+    const set = (ids, sizeId, asset) => {
       if (!asset) return;
-      document.getElementById(id).href = asset.url;
+      ids.forEach((id) => { document.getElementById(id).href = asset.url; });
       if (sizeId) document.getElementById(sizeId).textContent = t("size", { size: (asset.size / 1048576).toFixed(0) });
     };
-    set("dl-dmg", "size-dmg", release.dmg);
-    set("dl-exe", "size-exe", release.exe);
-    set("dl-zip", null, release.zip);
-    const direct = os === "mac" ? release.dmg : os === "win" ? release.exe : null;
-    if (direct) main.href = direct.url;
-    else main.href = "#download";
+    set(["dl-dmg", "hero-mac"], "size-dmg", release.dmg);
+    set(["dl-exe", "hero-win"], "size-exe", release.exe);
+    set(["dl-zip"], null, release.zip);
   }
 
   async function loadRelease() {
