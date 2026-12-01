@@ -133,11 +133,13 @@ h1 {
   border-top: 1px solid var(--line);
 }
 .hero-support p { margin: 0; font-size: 14.5px; color: var(--muted); }
-.pills { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
-.bmc-small { padding: 7px 14px; border-radius: 999px; font-size: 14px; }
+.pills { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; align-items: center; }
+/* Fixed height: the coffee emoji and the GitHub icon have different natural
+   heights, so padding alone gives two pill sizes. */
+.bmc-small, .star-pill { height: 38px; padding: 0 16px; line-height: 1; border-radius: 999px; font-size: 14px; }
 .star-pill {
   display: inline-flex; align-items: center; gap: 8px;
-  padding: 7px 14px; border-radius: 999px; font-size: 14px; font-weight: 700;
+  font-weight: 700;
   text-decoration: none; color: var(--text);
   background: var(--card); border: 1px solid var(--line);
 }
@@ -207,6 +209,8 @@ h2 { font-size: clamp(26px, 3.4vw, 38px); letter-spacing: -0.015em; line-height:
   border: 1px solid #e6c700;
 }
 .bmc:hover { filter: brightness(1.04); }
+/* The bottom section's coffee and GitHub buttons, same height. */
+.support .bmc, .support .btn { height: 52px; padding-block: 0; line-height: 1; }
 
 .foot { border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
 .foot-row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 22px 0; }
