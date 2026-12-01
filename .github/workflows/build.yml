@@ -1,10 +1,12 @@
 name: build
 
 on:
-  # Work lands on dev; merging dev into main publishes a release for the
-  # version in Cargo.toml (skipped if that version was already released).
+  # Work lands on dev without CI (saves Actions minutes). A dev -> main pull
+  # request builds and tests both platforms; merging it publishes a release
+  # for the version in Cargo.toml (skipped if that version was already released).
+  # Run it by hand on any branch from the Actions tab (workflow_dispatch).
   push:
-    branches: [main, dev]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

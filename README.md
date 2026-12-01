@@ -254,7 +254,7 @@ cargo run --release
 cargo run --release
 ./scripts/package-windows.ps1        # installer .exe and portable .zip in dist/
 ```
-Branches: work goes to `dev`; every push there is built and tested on both platforms. When `dev` is merged into `main`, GitHub Actions builds and tests again and publishes a Release for the version in `Cargo.toml` (tag `v<version>`), with the notes from `docs/release-notes/v<version>.md`. If that version is already released, nothing is published — bump the version in `Cargo.toml`, `packaging/macos.toml` and `packaging/windows.toml` first.
+Branches: work goes to `dev` (pushes there don't run CI; start a build by hand from the Actions tab → build → Run workflow). Open a pull request from `dev` to `main`: it's built and tested on both platforms, and the packages can be downloaded from the run. When it's merged, GitHub Actions builds and tests again and publishes a Release for the version in `Cargo.toml` (tag `v<version>`), with the notes from `docs/release-notes/v<version>.md`. If that version is already released, nothing is published — bump the version in `Cargo.toml`, `packaging/macos.toml` and `packaging/windows.toml` first.
 
 ## Licences
 Editify is MIT-licensed (`LICENSE`). Third-party components shipped with Editify: FFmpeg (LGPL, without GPL parts), whisper.cpp (MIT), the Whisper model (MIT), the Montserrat, Bebas Neue, Anton, Oswald, Playfair Display, Pacifico and Caveat fonts (OFL). Details in `LICENSES/THIRD-PARTY.md`; in the packages, in the `licenses/` folder.
