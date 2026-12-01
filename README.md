@@ -2,7 +2,7 @@
 
 [![Download](https://img.shields.io/github/v/release/mustafakemalgordesli/editify?label=download&color=2ea44f)](https://github.com/mustafakemalgordesli/editify/releases/latest)
 
-**[⬇ Download the latest version](https://github.com/mustafakemalgordesli/editify/releases/latest)** · macOS (Apple Silicon): `.dmg` · Windows (x64): installer `.exe` or portable `.zip`
+**[⬇ Download the latest version](https://github.com/mustafakemalgordesli/editify/releases/latest)** · macOS (Apple Silicon): `.dmg` · Windows (x64): installer `.exe` or portable `.zip` · [Website](https://mustafakemalgordesli.github.io/editify/)
 
 <a href="https://buymeacoffee.com/mustafakemalgordesli"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="41" width="174"></a>
 
@@ -272,6 +272,8 @@ cargo run --release
 ./scripts/package-windows.ps1        # installer .exe and portable .zip in dist/
 ```
 Branches: work goes to `dev` (pushes there don't run CI; start a build by hand from the Actions tab → build → Run workflow). Open a pull request from `dev` to `main`: it's built and tested on both platforms, and the packages can be downloaded from the run. When it's merged, GitHub Actions builds and tests again and publishes a Release for the version in `Cargo.toml` (tag `v<version>`), with the notes from `docs/release-notes/v<version>.md`. If that version is already released, nothing is published — bump the version in `Cargo.toml`, `packaging/macos.toml` and `packaging/windows.toml` first.
+
+Website: the landing page in `site/` (plain HTML, CSS and JS, no server) is published to GitHub Pages by `.github/workflows/pages.yml` whenever `site/` changes on `main`. To preview it locally: `python3 -m http.server -d site`.
 
 Signing: builds are signed ad hoc on macOS and unsigned on Windows until certificates are added as repository secrets; then CI signs (and notarizes) automatically. See `docs/signing.md`.
 

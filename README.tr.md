@@ -2,7 +2,7 @@
 
 [![İndir](https://img.shields.io/github/v/release/mustafakemalgordesli/editify?label=indir&color=2ea44f)](https://github.com/mustafakemalgordesli/editify/releases/latest)
 
-**[⬇ Son sürümü indir](https://github.com/mustafakemalgordesli/editify/releases/latest)** · macOS (Apple Silicon): `.dmg` · Windows (x64): kurulum `.exe` ya da taşınabilir `.zip`
+**[⬇ Son sürümü indir](https://github.com/mustafakemalgordesli/editify/releases/latest)** · macOS (Apple Silicon): `.dmg` · Windows (x64): kurulum `.exe` ya da taşınabilir `.zip` · [Web sitesi](https://mustafakemalgordesli.github.io/editify/)
 
 <a href="https://buymeacoffee.com/mustafakemalgordesli"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="41" width="174"></a>
 
@@ -266,6 +266,8 @@ cargo run --release
 ./scripts/package-windows.ps1        # dist/ altına kurulum .exe ve portable .zip
 ```
 Branch'ler: geliştirme `dev`'e gider (oraya push CI çalıştırmaz; elle derlemek için Actions → build → Run workflow). `dev`'den `main`'e pull request açın: iki platformda derlenip test edilir, paketler o çalıştırmadan indirilebilir. Merge edildiğinde GitHub Actions yeniden derleyip test eder ve `Cargo.toml`'daki sürüm için (etiket `v<sürüm>`) `docs/release-notes/v<sürüm>.md` notlarıyla bir Release yayınlar. O sürüm zaten yayınlandıysa hiçbir şey yayınlanmaz; önce `Cargo.toml`, `packaging/macos.toml` ve `packaging/windows.toml`'daki sürümü artırın.
+
+Web sitesi: `site/` klasöründeki tanıtım sayfası (düz HTML, CSS ve JS, sunucu yok) `main`'de `site/` değiştiğinde `.github/workflows/pages.yml` ile GitHub Pages'e yayınlanır. Yerelde görmek için: `python3 -m http.server -d site`.
 
 İmzalama: sertifikalar depoya secret olarak eklenene kadar macOS'ta ad hoc imzalı, Windows'ta imzasızdır; eklenince CI otomatik imzalar (ve notarize eder). Bkz. `docs/signing.md`.
 
