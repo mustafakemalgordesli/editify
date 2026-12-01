@@ -11,7 +11,7 @@ pub mod timeline;
 mod titles_panel;
 pub mod voiceover_panel;
 
-use eframe::egui::Color32;
+use eframe::egui::{self, Color32};
 
 pub const ACCENT: Color32 = Color32::from_rgb(0xE8, 0x5D, 0x4A);
 
@@ -26,4 +26,12 @@ pub fn clip_color(id: u64) -> Color32 {
         Color32::from_rgb(0xA0, 0x52, 0x6E),
     ];
     PALETTE[(id as usize) % PALETTE.len()]
+}
+
+/// A slider as wide as the space left on its line, leaving room for the value box.
+/// Keeps rows inside narrow panels like the inspector.
+pub(crate) fn fit_slider(ui: &mut egui::Ui, slider: egui::Slider<'_>) -> egui::Response {
+    let value_box = 74.0;
+    ui.spacing_mut().slider_width = (ui.available_width() - value_box).max(60.0);
+    ui.add(slider)
 }

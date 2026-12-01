@@ -148,15 +148,15 @@ impl EditorApp {
             ui.separator();
             return;
         }
-        ui.horizontal(|ui| {
+        {
             ui.label(l("Video sesini kıs", "Duck video sound"));
             let mut pct = self.project.voiceover_duck * 100.0;
-            if ui
-                .add(
-                    egui::Slider::new(&mut pct, 0.0..=100.0)
-                        .max_decimals(0)
-                        .suffix("%"),
-                )
+            if super::fit_slider(
+                ui,
+                egui::Slider::new(&mut pct, 0.0..=100.0)
+                    .max_decimals(0)
+                    .suffix("%"),
+            )
                 .on_hover_text(l(
                     "Seslendirme sırasında videonun kendi sesi ne kadar kısılsın",
                     "How much the video's own sound is turned down under a voiceover",
@@ -166,7 +166,7 @@ impl EditorApp {
                 self.project.voiceover_duck = pct / 100.0;
                 self.project.touch();
             }
-        });
+        }
 
         // ---- takes ----
         ui.add_space(4.0);

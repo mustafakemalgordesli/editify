@@ -386,7 +386,9 @@ impl EditorApp {
             .default_open(true)
             .show(ui, |ui| {
                 let previews = &self.template_previews.as_ref().expect("made above").1;
-                let size = egui::vec2(116.0, 58.0);
+                // Two cards per row, as wide as the (indented) panel allows.
+                let w = ((ui.available_width() - 6.0) / 2.0).floor().clamp(80.0, 116.0);
+                let size = egui::vec2(w, 58.0);
                 egui::Grid::new("templates")
                     .num_columns(2)
                     .spacing([6.0, 6.0])

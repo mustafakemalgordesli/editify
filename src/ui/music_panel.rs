@@ -47,65 +47,62 @@ impl EditorApp {
         });
         ui.separator();
 
-        egui::Grid::new("music")
-            .num_columns(2)
-            .spacing([8.0, 6.0])
-            .show(ui, |ui| {
-                ui.label(l("Ses seviyesi", "Volume"));
-                ui.add(
-                    egui::Slider::new(&mut m.volume_db, -30.0..=6.0)
-                        .suffix(" dB")
-                        .max_decimals(0),
-                );
-                ui.end_row();
+        // Label above, slider below: label + slider + value side by side is
+        // wider than the inspector and pushes it under the preview.
+        ui.label(l("Ses seviyesi", "Volume"));
+        super::fit_slider(
+            ui,
+            egui::Slider::new(&mut m.volume_db, -30.0..=6.0)
+                .suffix(" dB")
+                .max_decimals(0),
+        );
 
-                ui.label(l("Konuşmada kıs", "Duck under speech"))
-                    .on_hover_text(l(
-                        "Biri konuşurken müziğin ne kadar kısılacağı (0 = kısma yok)",
-                        "How much quieter the music gets while someone speaks (0 = not at all)",
-                    ));
-                let mut pct = m.duck * 100.0;
-                if ui
-                    .add(
-                        egui::Slider::new(&mut pct, 0.0..=100.0)
-                            .suffix("%")
-                            .max_decimals(0),
-                    )
-                    .changed()
-                {
-                    m.duck = pct / 100.0;
-                }
-                ui.end_row();
+        ui.label(l("Konuşmada kıs", "Duck under speech"))
+            .on_hover_text(l(
+                "Biri konuşurken müziğin ne kadar kısılacağı (0 = kısma yok)",
+                "How much quieter the music gets while someone speaks (0 = not at all)",
+            ));
+        let mut pct = m.duck * 100.0;
+        if super::fit_slider(
+            ui,
+            egui::Slider::new(&mut pct, 0.0..=100.0)
+                .suffix("%")
+                .max_decimals(0),
+        )
+        .changed()
+        {
+            m.duck = pct / 100.0;
+        }
 
-                ui.label(l("Başlangıç", "Start")).on_hover_text(l(
-                    "Şarkının hangi saniyesinden başlanacağı",
-                    "Where in the song to start",
-                ));
-                ui.add(
-                    egui::DragValue::new(&mut m.offset)
-                        .range(0.0..=m.duration)
-                        .speed(0.1)
-                        .max_decimals(1)
-                        .suffix(l(" sn", " s")),
-                );
-                ui.end_row();
+        ui.horizontal(|ui| {
+            ui.label(l("Başlangıç", "Start")).on_hover_text(l(
+                "Şarkının hangi saniyesinden başlanacağı",
+                "Where in the song to start",
+            ));
+            ui.add(
+                egui::DragValue::new(&mut m.offset)
+                    .range(0.0..=m.duration)
+                    .speed(0.1)
+                    .max_decimals(1)
+                    .suffix(l(" sn", " s")),
+            );
+        });
 
-                ui.label(l("Açılış (fade-in)", "Fade in"));
-                ui.add(
-                    egui::Slider::new(&mut m.fade_in, 0.0..=5.0)
-                        .suffix(l(" sn", " s"))
-                        .max_decimals(1),
-                );
-                ui.end_row();
+        ui.label(l("Açılış (fade-in)", "Fade in"));
+        super::fit_slider(
+            ui,
+            egui::Slider::new(&mut m.fade_in, 0.0..=5.0)
+                .suffix(l(" sn", " s"))
+                .max_decimals(1),
+        );
 
-                ui.label(l("Kapanış (fade-out)", "Fade out"));
-                ui.add(
-                    egui::Slider::new(&mut m.fade_out, 0.0..=5.0)
-                        .suffix(l(" sn", " s"))
-                        .max_decimals(1),
-                );
-                ui.end_row();
-            });
+        ui.label(l("Kapanış (fade-out)", "Fade out"));
+        super::fit_slider(
+            ui,
+            egui::Slider::new(&mut m.fade_out, 0.0..=5.0)
+                .suffix(l(" sn", " s"))
+                .max_decimals(1),
+        );
         ui.checkbox(
             &mut m.looped,
             l("Video daha uzunsa başa sar", "Loop if the video is longer"),
