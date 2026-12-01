@@ -273,6 +273,8 @@ cargo run --release
 ```
 Branches: work goes to `dev` (pushes there don't run CI; start a build by hand from the Actions tab → build → Run workflow). Open a pull request from `dev` to `main`: it's built and tested on both platforms, and the packages can be downloaded from the run. When it's merged, GitHub Actions builds and tests again and publishes a Release for the version in `Cargo.toml` (tag `v<version>`), with the notes from `docs/release-notes/v<version>.md`. If that version is already released, nothing is published — bump the version in `Cargo.toml`, `packaging/macos.toml` and `packaging/windows.toml` first.
 
+Pull requests and merges that change only the website, docs or READMEs skip the macOS/Windows builds (`scripts/app-changed.sh` decides; the skipped checks count as passed).
+
 Website: the landing page in `site/` (plain HTML, CSS and JS, no server) is published to GitHub Pages by `.github/workflows/pages.yml` whenever `site/` changes on `main`. To preview it locally: `python3 -m http.server -d site`.
 
 Signing: builds are signed ad hoc on macOS and unsigned on Windows until certificates are added as repository secrets; then CI signs (and notarizes) automatically. See `docs/signing.md`.
