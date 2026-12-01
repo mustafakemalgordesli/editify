@@ -85,8 +85,15 @@ img { max-width: 100%; height: auto; display: block; }
 }
 h1 {
   font-size: clamp(34px, 5.4vw, 60px); line-height: 1.08; letter-spacing: -0.02em;
-  margin: 0 auto 20px; max-width: 16ch; text-wrap: balance;
+  margin: 0 auto 20px; max-width: 18ch; text-wrap: balance;
 }
+/* The word "free" in the headline, in the accent gradient. */
+.hl {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent;
+}
+@media (forced-colors: active) { .hl { color: CanvasText; background: none; } }
 .lead { font-size: clamp(17px, 2vw, 20px); color: var(--muted); max-width: 62ch; margin: 0 auto 32px; text-wrap: pretty; }
 
 .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
