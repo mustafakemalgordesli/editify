@@ -31,7 +31,7 @@ impl Animation {
     pub fn label(self) -> &'static str {
         match self {
             Self::None => l("Yok", "None"),
-            Self::Fade => l("Belirme", "Fade"),
+            Self::Fade => l("Belirerek", "Fade"),
             Self::Pop => l("Büyüyerek", "Grow"),
             Self::Slide => l("Kayarak", "Slide"),
         }

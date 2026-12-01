@@ -371,6 +371,8 @@ impl EditorApp {
         if vo_lane > 0.0 {
             let (top, bottom) = (track.bottom() + 3.0, track.bottom() + 3.0 + VO_LANE);
             let mut vo_move: Option<(usize, f64)> = None;
+            // (take index, true = front edge, timeline time)
+            let mut vo_trim: Option<(usize, bool, f64)> = None;
             let mut need = Vec::new();
             for (vi, v) in self.project.voiceovers.iter().enumerate() {
                 let r = Rect::from_min_max(
@@ -382,6 +384,28 @@ impl EditorApp {
                 }
                 let resp =
                     ui.interact(r, ui.scope_id().with(("vo", v.id)), Sense::click_and_drag());
+                // Edge handles, on top of the body: drag to trim.
+                let edge = 6.0f32.min(r.width() / 4.0);
+                for front in [true, false] {
+                    let er = if front {
+                        Rect::from_min_max(r.min, pos2(r.left() + edge, r.bottom()))
+                    } else {
+                        Rect::from_min_max(pos2(r.right() - edge, r.top()), r.max)
+                    };
+                    let er_resp = ui.interact(er, ui.scope_id().with(("vo_edge", v.id, front)), Sense::drag());
+                    if er_resp.hovered() || er_resp.dragged() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                    }
+                    if er_resp.drag_started() {
+                        self.selected_voiceover = Some(v.id);
+                        self.inspector_tab = crate::app::InspectorTab::Music;
+                    }
+                    if er_resp.dragged()
+                        && let Some(pos) = er_resp.interact_pointer_pos()
+                    {
+                        vo_trim = Some((vi, front, t_of(pos.x) as f64));
+                    }
+                }
                 let fill = if resp.hovered() || resp.dragged() {
                     VO_COLOR.gamma_multiply(1.2)
                 } else {
@@ -397,8 +421,8 @@ impl EditorApp {
                             r.right().min(rect.right()).floor() as i32,
                         );
                         for x in x_from..x_to {
-                            let s0 = t_of(x as f32) - v.start;
-                            let s1 = t_of(x as f32 + 1.0) - v.start;
+                            let s0 = v.file_at(t_of(x as f32));
+                            let s1 = v.file_at(t_of(x as f32 + 1.0));
                             let h = peak_between(peaks, s0, s1).sqrt() * half;
                             if h > 0.5 {
                                 track_painter.line_segment(
@@ -447,6 +471,15 @@ impl EditorApp {
             if let Some((vi, dt)) = vo_move {
                 let v = &mut self.project.voiceovers[vi];
                 v.start = (v.start + dt).max(0.0);
+                self.project.touch();
+            }
+            if let Some((vi, front, t)) = vo_trim {
+                let v = &mut self.project.voiceovers[vi];
+                if front {
+                    v.trim_start_to(t);
+                } else {
+                    v.trim_end_to(t);
+                }
                 self.project.touch();
             }
             // The take being recorded grows with the playhead.
@@ -1033,8 +1066,8 @@ impl EditorApp {
                     Stroke::new(1.0, Color32::from_gray(20)),
                 ));
                 let resp = resp.on_hover_text(l(
-                    "Keyframe: tıkla git, sürükle taşı, sağ tık sil",
-                    "Keyframe: click to go there, drag to move, right-click to delete",
+                    "Keyframe: tıkla: oraya git · sürükle: taşı · sağ tık: sil",
+                    "Keyframe: click: go there · drag: move · right-click: delete",
                 ));
                 if resp.clicked() {
                     key_seek = Some(start + kt);

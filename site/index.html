@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Editify: a simple, free and open-source video editor</title>
+  <meta name="description" content="Editify is a simple, free and open-source video editor for macOS and Windows, with no subscription. Automatic subtitles, audio clean-up, transitions and more, running on your computer.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#0f0f12" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)">
+  <link rel="icon" href="assets/favicon-32.png" sizes="32x32">
+  <link rel="apple-touch-icon" href="assets/icon-256.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Editify: a simple, free and open-source video editor">
+  <meta property="og:description" content="A simple, free and open-source video editor for macOS and Windows. No subscription.">
+  <meta property="og:image" content="https://mustafakemalgordesli.github.io/editify/assets/og.png">
+  <meta property="og:url" content="https://mustafakemalgordesli.github.io/editify/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
+
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="#">
+        <img src="assets/icon-256.png" alt="" width="32" height="32">
+        <span>Editify</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="#features" data-i18n="nav.features">Features</a>
+        <a href="#download" data-i18n="nav.download">Download</a>
+        <a href="https://github.com/mustafakemalgordesli/editify">GitHub</a>
+        <button class="lang" type="button" aria-label="Türkçe / English">TR</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap">
+      <p class="eyebrow" data-i18n="hero.eyebrow">Free · Open source (MIT) · No subscription · macOS &amp; Windows</p>
+      <h1 data-i18n="hero.title">A simple, <span class="hl">free</span> and open&#8209;source video editor.</h1>
+      <p class="lead" data-i18n="hero.lead">Editify is a simple video editor for macOS and Windows: cut your clips, add automatic subtitles, clean up the sound and export. No account, no subscription, no watermark. ffmpeg and speech recognition come built in, and your videos are processed on your own computer.</p>
+      <div class="cta hero-cta">
+        <a class="btn primary os-btn" id="hero-mac" href="https://github.com/mustafakemalgordesli/editify/releases/latest">
+          <span class="dl-icon" aria-hidden="true"></span>
+          <span class="btn-text"><span data-i18n="cta.mac">Download for macOS</span><small data-i18n="cta.mac.sub">Apple Silicon · .dmg</small></span>
+        </a>
+        <a class="btn primary os-btn" id="hero-win" href="https://github.com/mustafakemalgordesli/editify/releases/latest">
+          <span class="dl-icon" aria-hidden="true"></span>
+          <span class="btn-text"><span data-i18n="cta.win">Download for Windows</span><small data-i18n="cta.win.sub">64-bit · installer .exe</small></span>
+        </a>
+      </div>
+      <p class="meta"><span id="version-line" data-i18n="meta.loading">Latest version</span> · <a href="#download" data-i18n="cta.other">Portable .zip and other downloads</a> · <a href="https://github.com/mustafakemalgordesli/editify/blob/main/LICENSE">MIT</a></p>
+      <div class="hero-support">
+        <p data-i18n="hero.support">Editify is free and open source. If it saves you time, you can support it or give it a star:</p>
+        <div class="pills">
+          <a class="bmc bmc-small" href="https://buymeacoffee.com/mustafakemalgordesli"><span aria-hidden="true">☕</span><span data-i18n="sup.bmc">Buy me a coffee</span></a>
+          <a class="star-pill" href="https://github.com/mustafakemalgordesli/editify"><svg class="gh" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span data-i18n="hero.star">Star on GitHub</span><span class="star-count" id="star-count" hidden></span></a>
+        </div>
+      </div>
+
+      <figure class="shot">
+        <picture>
+          <source media="(prefers-color-scheme: light)" srcset="assets/screenshot-light.webp 1600w, assets/screenshot-light@1.5x.webp 2400w" sizes="(min-width: 1140px) 1080px, 94vw">
+          <img src="assets/screenshot-dark.webp" srcset="assets/screenshot-dark.webp 1600w, assets/screenshot-dark@1.5x.webp 2400w" sizes="(min-width: 1140px) 1080px, 94vw" width="1600" height="1000" alt="The Editify window: media on the left, the video preview with a title and subtitles in the middle, settings on the right, and the timeline with clips, a title, a speech track and music at the bottom." data-i18n-alt="shot.alt">
+        </picture>
+      </figure>
+    </section>
+
+    <section id="features" class="features wrap" aria-labelledby="features-title">
+      <h2 id="features-title" data-i18n="features.title">What you can do with it</h2>
+      <div class="grid">
+        <article class="card">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 14h4M13 14h4M7 10h10"/></svg>
+          <h3 data-i18n="f.subs.t">Automatic subtitles</h3>
+          <p data-i18n="f.subs.d">English and Turkish speech becomes subtitles in one click, with optional word-by-word animation and a coloured spoken word. Save them as SRT too.</p>
+        </article>
+        <article class="card">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2l2-6 3 12 3-9 2 5 2-2h4"/></svg>
+          <h3 data-i18n="f.audio.t">Clean sound</h3>
+          <p data-i18n="f.audio.d">Noise reduction, EQ, compressor and loudness for speech, applied automatically. Background music dips by itself while someone talks.</p>
+        </article>
+        <article class="card">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h7M4 16h11M15 8h5M19 16h1"/><circle cx="13" cy="8" r="2"/><circle cx="17" cy="16" r="2"/></svg>
+          <h3 data-i18n="f.sync.t">Sync separate audio</h3>
+          <p data-i18n="f.sync.d">Recorded your voice on a phone or lav mic? One button lines it up with the camera's sound, to the millisecond. No clap needed.</p>
+        </article>
+        <article class="card">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18c4 0 4-12 8-12s3 6 6 6"/><path d="M4 6h3M17 18h3"/></svg>
+          <h3 data-i18n="f.speed.t">Speed ramps, reverse, freeze</h3>
+          <p data-i18n="f.speed.d">Smooth slow motion on the key moment, play a clip backwards, or freeze a frame, all with the sound kept in step.</p>
+        </article>
+        <article class="card">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="8" height="12" rx="1.5"/><rect x="13" y="6" width="8" height="12" rx="1.5"/><path d="M11 12h2"/></svg>
+          <h3 data-i18n="f.look.t">Transitions, colour and effects</h3>
+          <p data-i18n="f.look.d">18 transitions, colour looks and adjustments, effects, green-screen removal and picture-in-picture.</p>
+        </article>
+        <article class="card">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12M12 6v12M9 18h6"/></svg>
+          <h3 data-i18n="f.text.t">Titles and templates</h3>
+          <p data-i18n="f.text.d">Text with seven fonts, styles and ready-made templates, logos and watermarks. Animate them with keyframes.</p>
+        </article>
+        <article class="card">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/></svg>
+          <h3 data-i18n="f.vo.t">Voiceover and auto-cut</h3>
+          <p data-i18n="f.vo.d">Record narration over your video, and cut long silences and filler sounds automatically.</p>
+        </article>
+        <article class="card">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>
+          <h3 data-i18n="f.export.t">Ready for every screen</h3>
+          <p data-i18n="f.export.d">Export in 9:16 for Reels and Shorts, square or 16:9, from 720p to 4K. What you see in the preview is what you get.</p>
+        </article>
+        <article class="card">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          <h3 data-i18n="f.private.t">Private by design</h3>
+          <p data-i18n="f.private.d">Speech recognition (Whisper) and every edit run on your computer. Your videos never leave it, and it works offline.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="download" class="download wrap" aria-labelledby="download-title">
+      <h2 id="download-title" data-i18n="dl.title">Download</h2>
+      <p class="sub" data-i18n="dl.sub">Free, with ffmpeg and speech recognition built in. Nothing else to install.</p>
+      <div class="dl-grid">
+        <article class="dl-card" id="dl-mac">
+          <h3>macOS</h3>
+          <p class="req" data-i18n="dl.mac.req">Apple Silicon (M1 or newer), macOS 12+</p>
+          <a class="btn primary" id="dl-dmg" href="https://github.com/mustafakemalgordesli/editify/releases/latest"><span class="dl-icon" aria-hidden="true"></span><span data-i18n="dl.mac.btn">Download .dmg</span></a>
+          <p class="size" id="size-dmg"></p>
+        </article>
+        <article class="dl-card" id="dl-win">
+          <h3>Windows</h3>
+          <p class="req" data-i18n="dl.win.req">Windows 10 or 11, 64-bit</p>
+          <a class="btn primary" id="dl-exe" href="https://github.com/mustafakemalgordesli/editify/releases/latest"><span class="dl-icon" aria-hidden="true"></span><span data-i18n="dl.win.btn">Download installer</span></a>
+          <p class="size" id="size-exe"></p>
+          <a class="alt" id="dl-zip" href="https://github.com/mustafakemalgordesli/editify/releases/latest" data-i18n="dl.win.zip">or the portable .zip (no install)</a>
+        </article>
+      </div>
+
+      <details class="first-run">
+        <summary data-i18n="fr.title">First launch: “unidentified developer” warning</summary>
+        <p data-i18n="fr.intro">Editify isn't signed with a paid developer certificate yet, so your system asks once before opening it:</p>
+        <ul>
+          <li data-i18n="fr.mac"><strong>macOS:</strong> open Editify, close the warning, then go to System Settings → Privacy &amp; Security and click <strong>Open Anyway</strong> next to “Editify was blocked”.</li>
+          <li data-i18n="fr.win"><strong>Windows:</strong> on the SmartScreen warning, click <strong>More info → Run anyway</strong>.</li>
+        </ul>
+        <p data-i18n="fr.model">The first time you create subtitles, the speech model (~550 MB) is downloaded once. After that everything works offline.</p>
+      </details>
+
+      <p class="all"><a href="https://github.com/mustafakemalgordesli/editify/releases" data-i18n="dl.all">All versions and release notes</a></p>
+    </section>
+
+    <section class="support wrap" aria-labelledby="support-title">
+      <h2 id="support-title" data-i18n="sup.title">Free and open source</h2>
+      <p data-i18n="sup.text">Editify is MIT-licensed and built in the open. If it saves you time, you can buy me a coffee, or star the project and report bugs on GitHub.</p>
+      <div class="cta center">
+        <a class="bmc" href="https://buymeacoffee.com/mustafakemalgordesli"><span aria-hidden="true">☕</span><span data-i18n="sup.bmc">Buy me a coffee</span></a>
+        <a class="btn ghost" href="https://github.com/mustafakemalgordesli/editify"><svg class="gh" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span data-i18n="sup.gh">View on GitHub</span></a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-row">
+      <span>© Editify · <a href="https://github.com/mustafakemalgordesli/editify/blob/main/LICENSE">MIT</a></span>
+      <span data-i18n="foot.made">Made with Rust, egui, ffmpeg and Whisper.</span>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

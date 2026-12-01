@@ -70,7 +70,11 @@ pub fn human_age(d: Duration) -> String {
         0..60 => l("az önce", "just now").into(),
         60..3600 => t!("{} dakika önce", "{} min ago", s / 60),
         3600..86_400 => t!("{} saat önce", "{} h ago", s / 3600),
-        _ => t!("{} gün önce", "{} days ago", s / 86_400),
+        _ => {
+            let days = (s / 86_400) as usize;
+            let ps = crate::i18n::plural_s(days);
+            t!("{days} gün önce", "{days} day{ps} ago")
+        }
     }
 }
 

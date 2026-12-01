@@ -51,13 +51,13 @@ impl EditorApp {
         let (clips, takes) = self.project.caption_sources(self.caption_source);
         let what = match (clips.len(), takes.len()) {
             (0, 0) => l(
-                "Yazıya dökülecek ses yok. Konuşma ayrı bir ses dosyasındaysa onu \"Konuşma\" olarak ekleyin.",
-                "Nothing to transcribe. If the speech is in a separate audio file, add it as \"Speech\".",
+                "Yazıya dökülecek ses yok. Konuşma ayrı bir ses dosyasındaysa onu \"Konuşma / anlatım\" olarak ekleyin.",
+                "Nothing to transcribe. If the speech is in a separate audio file, add it as \"Speech / narration\".",
             )
             .to_string(),
             (c, 0) => t!(
-                "{c} klibin kendi sesinden. Konuşma ayrı bir ses dosyasındaysa onu \"Konuşma\" olarak ekleyin.",
-                "From the sound of {c} clip(s). If the speech is in a separate audio file, add it as \"Speech\"."
+                "{c} klibin kendi sesinden. Konuşma ayrı bir ses dosyasındaysa onu \"Konuşma / anlatım\" olarak ekleyin.",
+                "From the sound of {c} clip(s). If the speech is in a separate audio file, add it as \"Speech / narration\"."
             ),
             (0, v) => t!(
                 "{v} konuşma kaydından (videonun sesi kullanılmaz).",
@@ -132,14 +132,25 @@ impl EditorApp {
         // ---- style ----
         ui.label(RichText::new(l("Stil", "Style")).strong());
         let style = &mut self.project.caption_style;
-        ui.horizontal(|ui| {
-            ui.selectable_value(
-                &mut style.mode,
-                Mode::Highlight,
-                l("Kelime vurgusu", "Word highlight"),
-            );
-            ui.selectable_value(&mut style.mode, Mode::Line, l("Satır", "Line"));
-        });
+        let mut highlight = style.mode == Mode::Highlight;
+        if ui
+            .checkbox(&mut highlight, l("Söylenen kelimeyi renklendir", "Colour the spoken word"))
+            .on_hover_text(l(
+                "O an söylenen kelime vurgu renginde ve biraz büyük görünür",
+                "The word being spoken shows in the highlight colour, a little larger",
+            ))
+            .changed()
+        {
+            style.mode = if highlight { Mode::Highlight } else { Mode::Line };
+        }
+        ui.checkbox(
+            &mut style.reveal,
+            l("Kelimeler söylendikçe yazılsın", "Show words as they're spoken"),
+        )
+        .on_hover_text(l(
+            "Satır kelime kelime belirir; kapalıyken satırın tamamı birden görünür",
+            "The line appears word by word; when off, the whole line shows at once",
+        ));
         if style.mode == Mode::Highlight {
             ui.horizontal_wrapped(|ui| {
                 for (name, col) in PRESETS {
@@ -332,12 +343,13 @@ impl EditorApp {
                 for (vi, v) in self.project.voiceovers.iter_mut().enumerate() {
                     // Edit ids for takes are kept apart from clip ids.
                     let edit_id = SPEECH_EDIT | v.id;
-                    let (start, len) = (v.start, v.duration);
+                    let (start, a, b) = (v.start, v.offset, v.offset + v.duration);
                     for (ci, cap) in v.captions.iter_mut().enumerate() {
-                        if cap.words.is_empty() || cap.start() >= len {
+                        // Lines trimmed away (outside the played window) are hidden.
+                        if cap.words.is_empty() || cap.end() <= a || cap.start() >= b {
                             continue;
                         }
-                        let t = start + cap.start();
+                        let t = start + cap.start().max(a) - a;
                         ui.horizontal(|ui| {
                             let label = RichText::new(fmt_time(t)).monospace().small();
                             let label = if active == Some((vi, ci)) { label.color(super::ACCENT) } else { label };

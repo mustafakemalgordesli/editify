@@ -56,7 +56,7 @@ impl EditorApp {
             if ui
                 .add_enabled(
                     !self.project.clips.is_empty(),
-                    super::icons::IconButton::with_text(super::icons::Icon::Record, l("Kaydet", "Record")).color(RECORD_RED),
+                    super::icons::IconButton::with_text(super::icons::Icon::Record, l("Kayda başla", "Record")).color(RECORD_RED),
                 )
                 .on_hover_text(l(
                     "Playhead'den oynatarak mikrofondan kaydeder (R)",
@@ -191,8 +191,12 @@ impl EditorApp {
         let dur = self.project.duration();
         let mut delete = false;
         let mut transcribe = false;
+        let syncing = self.sync_job.is_some();
+        let playhead = self.playhead;
+        let mut sync = false;
+        let mut split = false;
         let v = &mut self.project.voiceovers[i];
-        let before = (v.start, v.volume_db, v.enhance);
+        let before = (v.start, v.volume_db, v.enhance, v.offset, v.duration);
         egui::Grid::new("take")
             .num_columns(2)
             .spacing([8.0, 4.0])
@@ -206,6 +210,40 @@ impl EditorApp {
                         .suffix(l(" sn", " s")),
                 );
                 ui.end_row();
+                ui.label(l("Baştan kırp", "Trim start"))
+                    .on_hover_text(l(
+                        "Dosyanın başından atlanan kısım; kaydın geri kalanı yerinde kalır",
+                        "How much of the file's start is skipped; the rest of the take stays in place",
+                    ));
+                let mut trim = v.offset;
+                if ui
+                    .add(
+                        egui::DragValue::new(&mut trim)
+                            .range(0.0..=(v.file_len() - crate::voiceover::MIN_TAKE).max(0.0))
+                            .speed(0.02)
+                            .max_decimals(2)
+                            .suffix(l(" sn", " s")),
+                    )
+                    .changed()
+                {
+                    v.trim_start_to(v.start + trim - v.offset);
+                }
+                ui.end_row();
+                ui.label(l("Uzunluk", "Length"));
+                let mut len = v.duration;
+                if ui
+                    .add(
+                        egui::DragValue::new(&mut len)
+                            .range(crate::voiceover::MIN_TAKE..=(v.file_len() - v.offset).max(crate::voiceover::MIN_TAKE))
+                            .speed(0.02)
+                            .max_decimals(2)
+                            .suffix(l(" sn", " s")),
+                    )
+                    .changed()
+                {
+                    v.trim_end_to(v.start + len);
+                }
+                ui.end_row();
                 ui.label(l("Ses seviyesi", "Volume"));
                 ui.add(
                     egui::Slider::new(&mut v.volume_db, -20.0..=12.0)
@@ -214,6 +252,23 @@ impl EditorApp {
                 );
                 ui.end_row();
             });
+        ui.horizontal_wrapped(|ui| {
+            let r = ui
+                .add_enabled(!syncing, egui::Button::new(l("Video sesiyle eşle", "Sync with video sound")))
+                .on_hover_text(l(
+                    "Kaydı, kliplerin kendi sesindeki aynı konuşmaya göre yerleştirir (alkış gerekmez)",
+                    "Places the take where the same speech is in the clips' own sound (no clap needed)",
+                ));
+            sync = r.clicked();
+            if syncing {
+                ui.spinner();
+            }
+            let inside = playhead > v.start && playhead < v.end();
+            split = ui
+                .add_enabled(inside, egui::Button::new(l("Playhead'de böl", "Split at playhead")))
+                .on_hover_text("S")
+                .clicked();
+        });
         ui.checkbox(
             &mut v.enhance,
             l("Sesi otomatik iyileştir", "Enhance the voice automatically"),
@@ -254,18 +309,18 @@ impl EditorApp {
             }
             crate::subtitles::CaptionJob::Idle if !v.captions.is_empty() => {
                 ui.label(
-                    RichText::new(t!(
-                        "{} altyazı satırı",
-                        "{} subtitle lines",
-                        v.captions.len()
-                    ))
+                    RichText::new({
+                        let n = v.captions.len();
+                        let ps = crate::i18n::plural_s(n);
+                        t!("{n} altyazı satırı", "{n} subtitle line{ps}")
+                    })
                     .small()
                     .color(weak),
                 );
             }
             _ => {}
         }
-        let changed = before != (v.start, v.volume_db, v.enhance);
+        let changed = before != (v.start, v.volume_db, v.enhance, v.offset, v.duration);
         ui.horizontal(|ui| {
             if ui
                 .button(l("Altyazı oluştur", "Create subtitles"))
@@ -287,6 +342,13 @@ impl EditorApp {
         if transcribe {
             let id = self.project.voiceovers[i].id;
             self.transcribe_voiceover(id);
+        }
+        if sync {
+            let id = self.project.voiceovers[i].id;
+            self.sync_take(id);
+        }
+        if split {
+            self.split_take_at_playhead();
         }
         if delete {
             self.project.voiceovers.remove(i);

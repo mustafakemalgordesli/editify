@@ -1,11 +1,19 @@
 # Editify
 
+[![Download](https://img.shields.io/github/v/release/mustafakemalgordesli/editify?label=download&color=2ea44f)](https://github.com/mustafakemalgordesli/editify/releases/latest)
+
+**[⬇ Download the latest version](https://github.com/mustafakemalgordesli/editify/releases/latest)** · macOS (Apple Silicon): `.dmg` · Windows (x64): installer `.exe` or portable `.zip` · [Website](https://mustafakemalgordesli.github.io/editify/)
+
+<a href="https://buymeacoffee.com/mustafakemalgordesli"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="41" width="174"></a>
+
+If Editify is useful to you, you can support its development: [buymeacoffee.com/mustafakemalgordesli](https://buymeacoffee.com/mustafakemalgordesli)
+
 **English** · [Türkçe](README.tr.md)
 
-A minimal video editor written in Rust with egui. **Nothing to install:** ffmpeg and speech recognition (Whisper) ship inside the app.
+A simple, **free and open-source** video editor with **no subscription**, written in Rust with egui. ffmpeg and speech recognition (Whisper) ship inside the app, so after installing Editify there is nothing else to install.
 
 ## Download and first launch
-Download the file for your platform from the GitHub Releases page:
+Download the file for your platform from the [GitHub Releases page](https://github.com/mustafakemalgordesli/editify/releases/latest):
 
 - **macOS (Apple Silicon):** `Editify-<version>-macos-arm64.dmg`. Open it and drag Editify into Applications.
   The app isn't signed with an Apple Developer ID, so macOS blocks it the first time. Once only: double-click Editify, close the warning, then System Settings → Privacy & Security → at the bottom, next to "Editify was blocked", click **Open Anyway** (and confirm with your password).
@@ -75,7 +83,7 @@ The **Subtitles** tab in the right panel:
 1. Choose the language (English / Turkish / Detect automatically; English by default for new projects) and click **Create subtitles**: the whole project is transcribed. **Source** says where the speech is: **Automatic** uses the speech tracks if there are any (voiceovers and audio files added as speech), otherwise the clips' own sound; or pick **Speech tracks**, **The video's own sound** or **Both**. The line under it says what will be used. Old subtitles from the source not picked are removed (undoable), so music in the video doesn't turn into text. Speech is transcribed on your computer with the Whisper large-v3-turbo model; no audio is sent to any server.
 2. Words are split into short lines automatically (at most 5 words / 32 characters; a new line at sentence ends and pauses).
 3. Click a line to fix its text, ✕ to delete it, or its time to jump there. Edits can be undone too.
-4. **Style:** word highlight (the spoken word in colour and larger) or plain lines; highlight, text and outline colours; size; position (bottom/middle/top); UPPERCASE (with Turkish i/İ rules).
+4. **Style:** two effects, both off by default: **Colour the spoken word** (the word being spoken in the highlight colour, a little larger) and **Show words as they're spoken** (the line appears word by word; words keep their place, so nothing jumps). Text, highlight and outline colours; size; position (bottom/middle/top); UPPERCASE (with Turkish i/İ rules).
 5. Subtitles are burned into the exported video and look exactly like the preview. **Save SRT** also gives you a separate `.srt` file.
 
 If the model download is interrupted (lost connection or cancelled), the next try continues where it stopped; a dropped connection is retried automatically a few times.
@@ -186,6 +194,8 @@ The red **●** button in the transport bar (or the **R** key, or **Audio** tab 
 - **Duck video sound:** the video's own sound is turned down under a voiceover (about -12 dB by default); music ducks under narration too.
 - **Create subtitles:** transcribes the take; the subtitles use the same style as clip subtitles and go into the SRT. A voiceover's subtitle replaces a clip subtitle at the same moment. Its lines can be edited in the Subtitles tab (**Speech track lines**).
 - **Audio files as speech:** an audio file added as **Speech / narration** is a take like a recording (same lane, ducking, enhancement, subtitles); deleting it from the timeline never deletes the file.
+- **Sync with video sound:** for speech recorded separately (a phone or a lav mic next to the camera), this button finds where the same speech is in the clips' own sound and moves the take there, to the millisecond. No clap needed; it works with music under the camera's sound too. If the recorder started before the camera, the extra part is trimmed off. If the speech isn't in the video's sound, it says so instead of guessing. Then turn **Duck video sound** up to keep the camera's sound low.
+- **Trimming and splitting:** drag a take's left or right edge on the timeline (or set **Trim start** / **Length** in the Audio tab); the rest of the take stays where it is, and subtitles stay on their words. **Split at playhead** (or **S** with the take selected in the Audio tab) makes two takes. Nothing is cut from the file: trimmed parts can be brought back.
 - **Microphone** choice and **Mute the video while recording** (keep it on without headphones, or the speakers get recorded too).
 - Takes are saved as WAV files in Editify's recordings folder and added to the project media. macOS asks for microphone permission on the first recording.
 
@@ -263,6 +273,8 @@ cargo run --release
 ```
 Branches: work goes to `dev` (pushes there don't run CI; start a build by hand from the Actions tab → build → Run workflow). Open a pull request from `dev` to `main`: it's built and tested on both platforms, and the packages can be downloaded from the run. When it's merged, GitHub Actions builds and tests again and publishes a Release for the version in `Cargo.toml` (tag `v<version>`), with the notes from `docs/release-notes/v<version>.md`. If that version is already released, nothing is published — bump the version in `Cargo.toml`, `packaging/macos.toml` and `packaging/windows.toml` first.
 
+Website: the landing page in `site/` (plain HTML, CSS and JS, no server) is published to GitHub Pages by `.github/workflows/pages.yml` whenever `site/` changes on `main`. To preview it locally: `python3 -m http.server -d site`.
+
 Signing: builds are signed ad hoc on macOS and unsigned on Windows until certificates are added as repository secrets; then CI signs (and notarizes) automatically. See `docs/signing.md`.
 
 ## Licences
@@ -283,6 +295,7 @@ src/
   i18n.rs            interface language: each text is an English/Turkish pair (l(), t!())
   keyframes.rs       keyframe tracks: eased value curves, conversion to ffmpeg expressions
   media/reverse.rs   reversed copies (chunked) and freeze-frame grabs
+  media/sync.rs      lining a separate speech recording up with the clips' sound
   pip.rs             picture-in-picture: shape mask, border, placement, sound
   voiceover.rs       voiceover takes: mixing, ducking the video's sound
   titles.rs          texts and logos: model, drawing, animation, templates, export filter

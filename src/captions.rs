@@ -135,7 +135,7 @@ impl EditorApp {
         let jobs = vec![Job {
             id: VOICEOVER_JOB | id,
             path: v.path.clone(),
-            range: (0.0, v.duration),
+            range: (v.offset, v.duration),
             verbatim: false,
         }];
         self.run_caption_jobs(&self.ctx.clone(), jobs);
@@ -183,7 +183,7 @@ impl EditorApp {
                 jobs.push(Job {
                     id: VOICEOVER_JOB | v.id,
                     path: v.path.clone(),
-                    range: (0.0, v.duration),
+                    range: (v.offset, v.duration),
                     verbatim: false,
                 });
             } else if !speech {
@@ -368,9 +368,10 @@ impl EditorApp {
                             .iter()
                             .map(|v| v.captions.len())
                             .sum::<usize>();
+                    let ps = crate::i18n::plural_s(n);
                     self.info(t!(
                         "Altyazı hazır ({n} satır)",
-                        "Subtitles ready ({n} lines)"
+                        "Subtitles ready ({n} line{ps})"
                     ));
                 }
             }

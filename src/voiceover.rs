@@ -20,15 +20,21 @@ pub struct Voiceover {
     pub path: PathBuf,
     /// Timeline seconds where the take starts.
     pub start: f64,
-    /// Length of the recording in seconds.
+    /// Seconds played, from `offset` in the file.
     pub duration: f64,
+    /// Where in the file playback starts (trimmed from the front), seconds.
+    pub offset: f64,
+    /// Length of the whole file in seconds (0 in projects saved before
+    /// trimming existed: then it's `offset + duration`).
+    pub file_len: f64,
     pub volume_db: f32,
     /// Clean up the voice with the speech enhancement chain.
     pub enhance: bool,
     /// The enhancement analysis, computed in the background.
     #[serde(skip)]
     pub analysis: Option<Analysis>,
-    /// Subtitles, in the take's own time (0 = its start).
+    /// Subtitles, in the file's time (so trimming and splitting keep them in
+    /// place; only the part inside the played window shows).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub captions: Vec<crate::subtitles::Caption>,
     #[serde(skip)]
@@ -42,6 +48,8 @@ impl Default for Voiceover {
             path: PathBuf::new(),
             start: 0.0,
             duration: 0.0,
+            offset: 0.0,
+            file_len: 0.0,
             volume_db: 0.0,
             enhance: true,
             analysis: None,
@@ -56,17 +64,82 @@ impl Voiceover {
         self.start + self.duration
     }
 
+    /// Length of the whole file.
+    pub fn file_len(&self) -> f64 {
+        self.file_len.max(self.offset + self.duration)
+    }
+
+    /// Timeline time of file time `file_t`.
+    pub fn to_timeline(&self, file_t: f64) -> f64 {
+        self.start + file_t - self.offset
+    }
+
+    /// File time at timeline time `t`.
+    pub fn file_at(&self, t: f64) -> f64 {
+        self.offset + t - self.start
+    }
+
+    /// Captions inside the played window, with their index.
+    pub fn visible_captions(&self) -> impl Iterator<Item = (usize, &crate::subtitles::Caption)> {
+        let (a, b) = (self.offset, self.offset + self.duration);
+        self.captions
+            .iter()
+            .enumerate()
+            .filter(move |(_, c)| !c.words.is_empty() && c.end() > a && c.start() < b)
+    }
+
+    /// Moves the take's front edge to timeline time `t` (trimming or
+    /// un-trimming), keeping the rest of the take where it is.
+    pub fn trim_start_to(&mut self, t: f64) {
+        let end = self.end();
+        // Can't go before the file's start, the timeline's start, or past the end.
+        let t = t
+            .max(self.start - self.offset)
+            .max(0.0)
+            .min(end - MIN_TAKE);
+        self.offset += t - self.start;
+        self.start = t;
+        self.duration = end - t;
+    }
+
+    /// Moves the take's back edge to timeline time `t`.
+    pub fn trim_end_to(&mut self, t: f64) {
+        let max = self.file_len() - self.offset;
+        self.duration = (t - self.start).clamp(MIN_TAKE.min(max), max);
+    }
+
+    /// Splits at timeline time `t` into this take (before) and a new one
+    /// (after, without an id). `None` if either part would be too short.
+    pub fn split_at(&mut self, t: f64) -> Option<Voiceover> {
+        if t - self.start < MIN_TAKE || self.end() - t < MIN_TAKE {
+            return None;
+        }
+        let mut after = self.clone();
+        after.id = 0;
+        after.start = t;
+        after.offset = self.file_at(t);
+        after.duration = self.end() - t;
+        after.caption_job = Default::default();
+        self.duration = t - self.start;
+        Some(after)
+    }
+
     /// Whether two takes are the same edit (the analysis is background state).
     pub fn same_edit(&self, o: &Voiceover) -> bool {
         self.id == o.id
             && self.path == o.path
             && self.start == o.start
             && self.duration == o.duration
+            && self.offset == o.offset
+            && self.file_len == o.file_len
             && self.volume_db == o.volume_db
             && self.enhance == o.enhance
             && self.captions == o.captions
     }
 }
+
+/// Shortest piece a trim or split leaves, seconds.
+pub const MIN_TAKE: f64 = 0.2;
 
 /// Default amount the clips' sound is turned down under a voiceover.
 pub const DEFAULT_DUCK: f32 = 0.7;
@@ -83,10 +156,13 @@ pub fn audible_from(takes: &[Voiceover], t0: f64) -> Vec<&Voiceover> {
 pub fn input_args(takes: &[&Voiceover], t0: f64) -> Vec<String> {
     let mut a = Vec::new();
     for v in takes {
-        let skip = (t0 - v.start).max(0.0);
+        let into = (t0 - v.start).max(0.0);
+        let skip = v.offset + into;
         if skip > 0.0 {
             a.extend(["-ss".into(), num(skip)]);
         }
+        // Only the played window (trimmed takes stop early).
+        a.extend(["-t".into(), num((v.duration - into).max(0.01))]);
         a.extend(["-i".into(), v.path.to_string_lossy().into_owned()]);
     }
     a
@@ -184,7 +260,12 @@ mod tests {
         assert!(g.contains("[ca][vob_sc]sidechaincompress"));
         assert!(g.ends_with("[va]"));
         // Starting at 3 s (mid-take): the first take is skipped into, not delayed.
-        assert_eq!(input_args(&[&a], 3.0), ["-ss", "1", "-i", "/vo/take.wav"]);
+        assert_eq!(input_args(&[&a], 3.0), ["-ss", "1", "-t", "2", "-i", "/vo/take.wav"]);
+        // A trimmed take starts reading at its offset and stops at its end.
+        let mut c = take(2.0, 3.0);
+        c.offset = 4.0;
+        assert_eq!(input_args(&[&c], 0.0), ["-ss", "4", "-t", "3", "-i", "/vo/take.wav"]);
+        assert_eq!(input_args(&[&c], 3.0), ["-ss", "5", "-t", "2", "-i", "/vo/take.wav"]);
         let g = mix(&[&a], 0, "ca", "out", 3.0, 17.0, 0.0);
         assert!(
             g.contains("adelay=0:all=1") && !g.contains("sidechaincompress"),
@@ -334,5 +415,52 @@ mod tests {
         eprintln!("preview from 3 s: voice {:.4}", tone(first, 1000.0));
         assert!(tone(first, 1000.0) > 20.0 * v_before.max(1e-5));
         assert!((pv.len() as f64 / 48_000.0 - 3.0).abs() < 0.1);
+    }
+
+    fn words(at: &[(f64, f64)]) -> crate::subtitles::Caption {
+        crate::subtitles::Caption {
+            words: at
+                .iter()
+                .map(|&(start, end)| crate::subtitles::Word {
+                    text: "w".into(),
+                    start,
+                    end,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn trimming_keeps_the_rest_of_the_take_in_place() {
+        let mut v = take(10.0, 8.0);
+        v.file_len = 8.0;
+        v.captions = vec![words(&[(1.0, 1.5)]), words(&[(5.0, 5.5)])];
+        // Trim 3 s off the front: the take's later content stays put.
+        v.trim_start_to(13.0);
+        assert_eq!((v.start, v.offset, v.duration), (13.0, 3.0, 5.0));
+        assert_eq!(v.to_timeline(5.0), 15.0, "the word at file 5 s is still at 15 s");
+        let shown: Vec<usize> = v.visible_captions().map(|(i, _)| i).collect();
+        assert_eq!(shown, [1], "the trimmed-away line is hidden, not deleted");
+        // Pulling the edge back can't go past the file's start.
+        v.trim_start_to(0.0);
+        assert_eq!((v.start, v.offset, v.duration), (10.0, 0.0, 8.0));
+        // The back edge stops at the file's end and never leaves less than MIN_TAKE.
+        v.trim_end_to(100.0);
+        assert_eq!(v.duration, 8.0);
+        v.trim_end_to(10.05);
+        assert_eq!(v.duration, MIN_TAKE);
+    }
+
+    #[test]
+    fn splitting_makes_two_takes_that_play_the_same_sound() {
+        let mut v = take(10.0, 8.0);
+        v.offset = 1.0;
+        v.file_len = 9.0;
+        let after = v.split_at(13.0).expect("splittable");
+        assert_eq!((v.start, v.offset, v.duration), (10.0, 1.0, 3.0));
+        assert_eq!((after.start, after.offset, after.duration), (13.0, 4.0, 5.0));
+        assert_eq!(v.file_at(12.0), 3.0);
+        assert_eq!(after.file_at(13.0), 4.0);
+        assert!(v.split_at(10.1).is_none(), "too close to the edge");
     }
 }

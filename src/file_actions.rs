@@ -158,7 +158,8 @@ impl EditorApp {
                     self.settings.remember(&path);
                     self.load_project(loaded.project, Some(path));
                     if loaded.missing.is_empty() {
-                        self.info(t!("Proje açıldı ({n} klip)", "Project opened ({n} clips)"));
+                        let ps = crate::i18n::plural_s(n);
+                        self.info(t!("Proje açıldı ({n} klip)", "Project opened ({n} clip{ps})"));
                     } else {
                         // Offer to find the files that moved.
                         let project = self.project_path.clone().expect("just opened");
@@ -500,9 +501,10 @@ impl EditorApp {
                     self.refresh_dirty();
                     self.recovery_offer = None;
                     if missing.is_empty() {
+                        let ps = crate::i18n::plural_s(n);
                         self.info(t!(
                             "Çalışma geri yüklendi ({n} klip). Kaydetmeyi unutmayın.",
-                            "Work restored ({n} clips). Don't forget to save."
+                            "Work restored ({n} clip{ps}). Don't forget to save."
                         ));
                     } else {
                         self.error(t!(

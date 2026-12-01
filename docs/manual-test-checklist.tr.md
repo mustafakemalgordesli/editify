@@ -41,6 +41,7 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Türkçe karakterler (ğ, ş, ı, İ, ö, ü, ç) doğru; altyazı önizlemede renkli kelime vurgusuyla görünür.
 - [ ] Satıra tıklayıp metin düzeltme, stil değiştirme (renk, boyut, konum).
 
+- [ ] Stil: iki kutu kapalıyken satır düz görünür. "Söylenen kelimeyi renklendir": o anki kelime renklenir. "Kelimeler söylendikçe yazılsın": kelimeler satır kaymadan tek tek belirir. Dışa aktarım önizlemeyle aynıdır.
 - [ ] Ayrı konuşma: sadece müzik olan bir video ekle, sonra bir konuşma kaydı (m4a/wav) → "Konuşma / anlatım"ı seç. "Altyazı oluştur" (Kaynak: Otomatik) altyazıyı sadece konuşmadan yapar; videonun müziği yazıya dönmez. Satırlar "Konuşma kaydı satırları" altında görünür ve düzenlenebilir.
 - [ ] Müzik olarak eklenmiş bir ses → Ses sekmesi → "Bu müzik değil, konuşma": turuncu şeride geçer ve "Altyazı oluştur" onu kullanır.
 
@@ -65,6 +66,10 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 ## 3b. Keyframe
 - [ ] Bir yazı ekle; playhead başta iken "Yatay"da ◇, sonra playhead'i 2 sn ileri alıp yazıyı önizlemede sürükle: oynatınca yazı iki konum arasında yumuşakça kayar. Timeline'da elmaslar görünür; elması sürükleyince zamanlama değişir.
 - [ ] Bir klipte "Ses (dB)" için iki keyframe (-40 ve 0): ses yavaşça açılır. Dışa aktarımda da aynı.
+
+- [ ] Eşleme: kendi sesinde konuşma olan bir kamera videosu (müzikli ya da müziksiz) + aynı konuşmanın ayrı kaydı, 0'a konuşma olarak eklenmiş → "Video sesiyle eşle": kayıt konuşmanın olduğu yere taşınır (mesaj ne kadar kaydığını yazar); oynatınca iki ses üst üste oturur (yankı/çiftlenme yok).
+- [ ] İlgisiz bir kayıtla eşleme: konuşmayı bulamadığını söyler, kaydı yerinde bırakır.
+- [ ] Kaydın kenarlarını sürükle: kalan kısmın dalga formu kaymaz; "Playhead'de böl" (ve S) önceki gibi çalan iki kayıt yapar.
 
 ## 4a. Resim içinde resim
 - [ ] Medyada bir videoya sağ tık → "Resim içinde resim olarak ekle": önizlemede sağ altta küçük pencere; oynatınca ana videoyla birlikte akıcı oynar.

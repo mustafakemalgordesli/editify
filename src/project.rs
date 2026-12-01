@@ -593,6 +593,7 @@ impl Project {
             path: m.path,
             start: 0.0,
             duration: m.duration,
+            file_len: m.duration,
             ..Default::default()
         }))
     }
@@ -713,7 +714,7 @@ impl Project {
         for (vi, v) in self.voiceovers.iter().enumerate() {
             if t >= v.start
                 && t < v.end()
-                && let Some((ci, wi)) = crate::subtitles::active_at(&v.captions, t - v.start)
+                && let Some((ci, wi)) = crate::subtitles::active_at(&v.captions, v.file_at(t))
             {
                 return Some((CaptionKey::Voiceover(vi, ci), &v.captions[ci], wi));
             }
@@ -741,14 +742,13 @@ impl Project {
             start += c.timeline_len();
         }
         for v in &self.voiceovers {
-            for cap in &v.captions {
-                if !cap.words.is_empty() && cap.start() < v.duration {
-                    out.push((
-                        v.start + cap.start(),
-                        v.start + cap.end().min(v.duration),
-                        cap.text(),
-                    ));
-                }
+            let (a, b) = (v.offset, v.offset + v.duration);
+            for (_, cap) in v.visible_captions() {
+                out.push((
+                    v.to_timeline(cap.start().max(a)),
+                    v.to_timeline(cap.end().min(b)),
+                    cap.text(),
+                ));
             }
         }
         out.sort_by(|a, b| a.0.total_cmp(&b.0));

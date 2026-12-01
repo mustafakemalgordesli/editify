@@ -5,12 +5,14 @@ use serde::{Deserialize, Serialize};
 use super::Language;
 use crate::i18n::l;
 
+/// Whether the spoken word is coloured. Saved projects keep what they had
+/// (older versions defaulted to `Highlight`); new projects start with `Line`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
     /// Reels/Shorts style: the spoken word is coloured and slightly larger.
-    #[default]
     Highlight,
     /// Classic: the whole line in one colour.
+    #[default]
     Line,
 }
 
@@ -49,6 +51,9 @@ pub type Rgba = [u8; 4];
 #[serde(default)]
 pub struct CaptionStyle {
     pub mode: Mode,
+    /// Words appear one by one as they're spoken (the line keeps its layout,
+    /// so nothing jumps). Off: the whole line shows at once.
+    pub reveal: bool,
     pub text: Rgba,
     pub highlight: Rgba,
     pub outline: Rgba,
@@ -64,7 +69,8 @@ pub struct CaptionStyle {
 impl Default for CaptionStyle {
     fn default() -> Self {
         Self {
-            mode: Mode::Highlight,
+            mode: Mode::Line,
+            reveal: false,
             text: [255, 255, 255, 255],
             highlight: PRESETS[0].1,
             outline: [0, 0, 0, 255],
@@ -131,6 +137,16 @@ mod tests {
     fn old_project_files_get_defaults() {
         let s: CaptionStyle = serde_json::from_str(r#"{"uppercase":false}"#).unwrap();
         assert!(!s.uppercase);
-        assert_eq!(s.mode, Mode::Highlight);
+        assert_eq!(s.mode, Mode::Line);
+        assert!(!s.reveal);
+    }
+
+    #[test]
+    fn new_projects_start_plain_and_saved_highlights_stay() {
+        let s = CaptionStyle::default();
+        assert_eq!((s.mode, s.reveal), (Mode::Line, false), "both effects off by default");
+        // Projects from earlier versions saved the highlight explicitly.
+        let old: CaptionStyle = serde_json::from_str(r#"{"mode":"Highlight"}"#).unwrap();
+        assert_eq!(old.mode, Mode::Highlight);
     }
 }

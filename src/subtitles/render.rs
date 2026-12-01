@@ -38,6 +38,7 @@ pub struct Band {
 }
 
 struct Placed {
+    index: usize,
     text: String,
     x: f32,
     line: usize,
@@ -119,6 +120,7 @@ pub fn render(
                 let mut x = (w as f32 - total) / 2.0;
                 for &(i, ww) in line {
                     placed.push(Placed {
+                        index: i,
                         text: words[i].clone(),
                         x,
                         line: li,
@@ -143,6 +145,10 @@ pub fn render(
     let top = (bh as f32 - block_h) / 2.0;
 
     for p in &placed {
+        // Word-by-word: words not yet spoken keep their place but aren't drawn.
+        if style.reveal && active.is_some_and(|a| p.index > a) {
+            continue;
+        }
         let scale = if p.active { px * ACTIVE_SCALE } else { px };
         let sf = font.as_scaled(PxScale::from(scale));
         // Centre the word (at its current size) in its reserved box.
@@ -392,8 +398,35 @@ mod tests {
     }
 
     #[test]
+    fn words_appear_as_they_are_spoken() {
+        let s = CaptionStyle {
+            reveal: true,
+            ..CaptionStyle::default()
+        };
+        let text = cap("Bir iki üç");
+        let first = colored_pixels(&render(&text, Some(0), &s, 1280, 720), s.text);
+        let two = colored_pixels(&render(&text, Some(1), &s, 1280, 720), s.text);
+        let all = colored_pixels(&render(&text, Some(2), &s, 1280, 720), s.text);
+        assert!(first > 0 && first < two && two < all, "{first} < {two} < {all}");
+        // Off: the whole line from the first word.
+        let plain = CaptionStyle::default();
+        let whole = colored_pixels(&render(&text, Some(0), &plain, 1280, 720), plain.text);
+        assert_eq!(whole, all);
+        // Words that appeared don't move: the first word's pixels are the same.
+        let a = render(&text, Some(0), &s, 1280, 720);
+        let b = render(&text, Some(2), &s, 1280, 720);
+        let left = (0..a.height as usize)
+            .flat_map(|y| (0..400).map(move |x| (y * 1280 + x) * 4))
+            .all(|i| a.rgba[i..i + 4] == b.rgba[i..i + 4]);
+        assert!(left, "the first word stays in place");
+    }
+
+    #[test]
     fn active_word_is_highlighted() {
-        let s = CaptionStyle::default();
+        let s = CaptionStyle {
+            mode: Mode::Highlight,
+            ..CaptionStyle::default()
+        };
         let with = render(&cap("Şimdi izleyin"), Some(1), &s, 1280, 720);
         assert!(colored_pixels(&with, s.highlight) > 100);
         assert!(colored_pixels(&with, s.text) > 100);

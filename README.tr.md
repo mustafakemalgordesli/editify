@@ -1,11 +1,19 @@
 # Editify
 
+[![İndir](https://img.shields.io/github/v/release/mustafakemalgordesli/editify?label=indir&color=2ea44f)](https://github.com/mustafakemalgordesli/editify/releases/latest)
+
+**[⬇ Son sürümü indir](https://github.com/mustafakemalgordesli/editify/releases/latest)** · macOS (Apple Silicon): `.dmg` · Windows (x64): kurulum `.exe` ya da taşınabilir `.zip` · [Web sitesi](https://mustafakemalgordesli.github.io/editify/)
+
+<a href="https://buymeacoffee.com/mustafakemalgordesli"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="41" width="174"></a>
+
+Editify işine yaradıysa geliştirilmesine destek olabilirsin: [buymeacoffee.com/mustafakemalgordesli](https://buymeacoffee.com/mustafakemalgordesli)
+
 [English](README.md) · **Türkçe**
 
-Rust + egui ile yazılmış minimal bir video editörü. **Kurulum gerektirmez:** ffmpeg ve konuşma tanıma (Whisper) uygulamanın içinde gelir.
+Rust + egui ile yazılmış basit, **ücretsiz ve açık kaynak**, **abonelik gerektirmeyen** bir video editörü. ffmpeg ve konuşma tanıma (Whisper) uygulamanın içinde gelir; Editify'ı kurduktan sonra ayrıca bir şey kurman gerekmez.
 
 ## İndirme ve ilk açılış
-GitHub Releases sayfasından platformuna uygun dosyayı indir:
+[GitHub Releases sayfasından](https://github.com/mustafakemalgordesli/editify/releases/latest) platformuna uygun dosyayı indir:
 
 - **macOS (Apple Silicon):** `Editify-<sürüm>-macos-arm64.dmg`. Aç, Editify'ı Uygulamalar klasörüne sürükle.
   Uygulama Apple Developer ID ile imzalı olmadığı için ilk açılışta macOS engeller. Bir kez şunu yap: Editify'a çift tıkla, uyarıyı kapat, sonra Sistem Ayarları → Gizlilik ve Güvenlik → en altta "Editify engellendi" yanındaki **Yine de Aç** (parolanla onayla).
@@ -75,7 +83,7 @@ Sağ paneldeki **Altyazı** sekmesi:
 1. Dili seç (İngilizce / Türkçe / Otomatik algıla; yeni projelerde varsayılan İngilizce) ve **Altyazı oluştur**'a tıkla: tüm proje yazıya dökülür. **Kaynak** konuşmanın nerede olduğunu söyler: **Otomatik**, konuşma kaydı varsa (seslendirmeler ve konuşma olarak eklenen ses dosyaları) onu, yoksa kliplerin kendi sesini kullanır; ya da **Konuşma kayıtları**, **Videonun kendi sesi** veya **İkisi de** seç. Altındaki satır neyin kullanılacağını yazar. Seçilmeyen kaynağın eski altyazıları kaldırılır (geri alınabilir), böylece videodaki müzik yazıya dönüşmez. Konuşma bilgisayarında, Whisper large-v3-turbo modeliyle yazıya dökülür; ses hiçbir sunucuya gönderilmez.
 2. Kelimeler kısa satırlara otomatik bölünür (en fazla 5 kelime / 32 karakter; cümle sonunda ve duraklamalarda yeni satır).
 3. Bir satıra tıklayıp metni düzeltebilir, ✕ ile silebilir, zamanına tıklayıp o ana gidebilirsin. Düzeltmeler de geri alınabilir.
-4. **Stil:** kelime vurgusu (konuşulan kelime renkli ve büyük) ya da düz satır; vurgu, yazı ve kenarlık renkleri; boyut; konum (alt/orta/üst); BÜYÜK HARF (Türkçe i/İ kurallarıyla).
+4. **Stil:** ikisi de varsayılan kapalı iki efekt: **Söylenen kelimeyi renklendir** (o an söylenen kelime vurgu renginde ve biraz büyük) ve **Kelimeler söylendikçe yazılsın** (satır kelime kelime belirir; kelimeler yerinde durur, kayma olmaz). Yazı, vurgu ve kenarlık renkleri; boyut; konum (alt/orta/üst); BÜYÜK HARF (Türkçe i/İ kurallarıyla).
 5. Altyazılar dışa aktarılan videoya yakılır; önizlemede gördüğünle birebir aynıdır. **SRT kaydet** ile ayrı bir `.srt` dosyası da alabilirsin.
 
 Model indirmesi yarıda kesilirse (bağlantı koparsa ya da iptal edilirse) bir sonraki denemede kaldığı yerden devam eder; kopan bağlantı birkaç kez otomatik olarak yeniden denenir.
@@ -99,7 +107,7 @@ Altyazılar klibe ya da konuşma kaydına bağlıdır: kırpar, hızlandırır y
 - Metin birden çok satır olabilir (Enter ile yeni satır). Türkçe karakterler desteklenir.
 - Başlangıç/bitiş süresi, boyut, yazı rengi (hazır renkler ya da renk seçici), kenarlık ya da **arka plan kutusu**.
 - Konum: Üst / Orta / Alt düğmeleri ya da yazıyı **önizlemede sürükleyerek** istediğin yere taşı.
-- Animasyon: Yok, Belirme, Büyüyerek, Kayarak. Yazı aynı şekilde kaybolur.
+- Animasyon: Yok, Belirerek, Büyüyerek, Kayarak. Yazı aynı şekilde kaybolur.
 - Timeline'ın üstündeki mor şeritte her yazının ne zaman göründüğü görülür; şeridi sürükleyerek yazıyı zamanda kaydırabilirsin.
 - Seçili yazı, Yazı sekmesi açıkken Delete ile silinir. Yazılar geri al/yinele ve proje dosyasına dahildir.
 
@@ -177,11 +185,13 @@ Medyada bir videoya sağ tık → **Resim içinde resim olarak ekle** (playhead'
 - PiP'ler altyazıların ve yazıların altında, videonun üstündedir. Önizleme ve dışa aktarma aynı filtre zincirini (şekil maskesi ve kenarlık dahil) kullanır.
 
 ## Seslendirme
-Transport çubuğundaki kırmızı **●** düğmesi (ya da **R** tuşu, ya da **Ses** sekmesi → **● Kaydet**): video playhead'den oynar, siz mikrofona konuşursunuz. **Space**, **R** ya da **Esc** ile durdurun; kayıt başladığınız ana yerleşir. Ses sekmesinde kayıt süresi ve seviye göstergesi görünür.
+Transport çubuğundaki kırmızı **●** düğmesi (ya da **R** tuşu, ya da **Ses** sekmesi → **● Kayda başla**): video playhead'den oynar, siz mikrofona konuşursunuz. **Space**, **R** ya da **Esc** ile durdurun; kayıt başladığınız ana yerleşir. Ses sekmesinde kayıt süresi ve seviye göstergesi görünür.
 - Kayıtlar timeline'da kliplerin altındaki turuncu şeritte görünür (dalga formuyla); sürükleyerek zamanda kaydırın, tıklayıp Ses sekmesinde düzenleyin (başlangıç, ses seviyesi), Delete ile silin.
 - **Sesi otomatik iyileştir** (varsayılan açık): gürültü azaltma, EQ, kompresör, de-esser ve loudness zinciri her kayda uygulanır.
 - **Video sesini kıs:** seslendirme sırasında videonun kendi sesi kısılır (varsayılan yaklaşık -12 dB); müzik de seslendirmenin altında kısılır.
 - **Altyazı oluştur:** kaydı yazıya döker; altyazılar kliplerin altyazılarıyla aynı stilde görünür ve SRT'ye eklenir. Seslendirme altyazısı, aynı andaki klip altyazısının yerine geçer. Satırları Altyazı sekmesinde (**Konuşma kaydı satırları**) düzenlenebilir.
+- **Video sesiyle eşle:** ayrı kaydedilmiş konuşma için (kameranın yanında telefon ya da yaka mikrofonu) bu buton aynı konuşmayı kliplerin kendi sesinde bulur ve kaydı milisaniye hassasiyetle oraya taşır. Alkış gerekmez; kamera sesinde müzik olsa da çalışır. Kayıt cihazı kameradan önce başladıysa fazla kısım baştan kırpılır. Konuşma videonun sesinde yoksa tahmin etmek yerine bunu söyler. Sonra kamera sesini kısık tutmak için **Video sesini kıs**'ı artır.
+- **Kırpma ve bölme:** timeline'da kaydın sol ya da sağ kenarını sürükle (ya da Ses sekmesinde **Baştan kırp** / **Uzunluk**); kaydın geri kalanı yerinde kalır, altyazılar kelimelerinde kalır. **Playhead'de böl** (ya da kayıt Ses sekmesinde seçiliyken **S**) iki kayıt yapar. Dosyadan hiçbir şey silinmez: kırpılan kısım geri getirilebilir.
 - **Konuşma olarak eklenen ses dosyaları:** **Konuşma / anlatım** olarak eklenen dosya bir kayıt gibidir (aynı şerit, kısma, iyileştirme, altyazı); timeline'dan silmek dosyayı asla silmez.
 - **Mikrofon** seçimi ve **Kayıtta videonun sesini kapat** (kulaklık yoksa açık bırakın, yoksa hoparlör sesi de kaydedilir).
 - Kayıtlar Editify'ın kayıt klasörüne WAV olarak kaydedilir ve proje medyasına eklenir. İlk kayıtta macOS mikrofon izni ister.
@@ -256,6 +266,8 @@ cargo run --release
 ./scripts/package-windows.ps1        # dist/ altına kurulum .exe ve portable .zip
 ```
 Branch'ler: geliştirme `dev`'e gider (oraya push CI çalıştırmaz; elle derlemek için Actions → build → Run workflow). `dev`'den `main`'e pull request açın: iki platformda derlenip test edilir, paketler o çalıştırmadan indirilebilir. Merge edildiğinde GitHub Actions yeniden derleyip test eder ve `Cargo.toml`'daki sürüm için (etiket `v<sürüm>`) `docs/release-notes/v<sürüm>.md` notlarıyla bir Release yayınlar. O sürüm zaten yayınlandıysa hiçbir şey yayınlanmaz; önce `Cargo.toml`, `packaging/macos.toml` ve `packaging/windows.toml`'daki sürümü artırın.
+
+Web sitesi: `site/` klasöründeki tanıtım sayfası (düz HTML, CSS ve JS, sunucu yok) `main`'de `site/` değiştiğinde `.github/workflows/pages.yml` ile GitHub Pages'e yayınlanır. Yerelde görmek için: `python3 -m http.server -d site`.
 
 İmzalama: sertifikalar depoya secret olarak eklenene kadar macOS'ta ad hoc imzalı, Windows'ta imzasızdır; eklenince CI otomatik imzalar (ve notarize eder). Bkz. `docs/signing.md`.
 
