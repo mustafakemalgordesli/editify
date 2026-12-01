@@ -33,10 +33,13 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Ctrl/⌘+Z geri al, Ctrl/⌘+Shift+Z yinele.
 
 ## 4. Altyazı
-- [ ] Altyazı sekmesi → "Bu klibe oluştur": ilk seferde model indirme çubuğu görünür (~550 MB), sonra yazıya dökme ilerler.
+- [ ] Altyazı sekmesi → "Altyazı oluştur": ilk seferde model indirme çubuğu görünür (~550 MB), sonra yazıya dökme ilerler.
 - [ ] **Süreyi not et:** 1 dakikalık video kaç saniyede yazıya döküldü? (Windows'ta özellikle önemli.)
 - [ ] Türkçe karakterler (ğ, ş, ı, İ, ö, ü, ç) doğru; altyazı önizlemede renkli kelime vurgusuyla görünür.
 - [ ] Satıra tıklayıp metin düzeltme, stil değiştirme (renk, boyut, konum).
+
+- [ ] Ayrı konuşma: sadece müzik olan bir video ekle, sonra bir konuşma kaydı (m4a/wav) → "Konuşma / anlatım"ı seç. "Altyazı oluştur" (Kaynak: Otomatik) altyazıyı sadece konuşmadan yapar; videonun müziği yazıya dönmez. Satırlar "Konuşma kaydı satırları" altında görünür ve düzenlenebilir.
+- [ ] Müzik olarak eklenmiş bir ses → Ses sekmesi → "Bu müzik değil, konuşma": turuncu şeride geçer ve "Altyazı oluştur" onu kullanır.
 
 ## 5. Otomatik kesme, ses, müzik, format
 - [ ] Klip sekmesi → "✂ Bu klibi kes": sessizlikler kesilir, özet mesajı çıkar; Ctrl/⌘+Z geri alır.
@@ -104,7 +107,7 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Çıkan MP4 telefonda ve bilgisayarda oynar; altyazı, müzik ve renkler önizlemedeki gibi.
 
 ## 6b. Sağlamlık
-- [ ] Altyazı modeli inerken interneti kes, sonra tekrar "Bu klibe oluştur": indirme baştan değil kaldığı yerden sürer.
+- [ ] Altyazı modeli inerken interneti kes, sonra tekrar "Altyazı oluştur": indirme baştan değil kaldığı yerden sürer.
 - [ ] Bir projenin kullandığı videoyu başka klasöre taşı, projeyi aç: "Bulunamayan dosyalar" penceresi çıkar; "Klasörde ara…" ile bulup "Uygula": klip geri gelir.
 
 ## 7. Kaydetme ve kurtarma

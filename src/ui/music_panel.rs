@@ -45,6 +45,13 @@ impl EditorApp {
             replace = ui.button(l("Değiştir…", "Change…")).clicked();
             remove = ui.button(l("Kaldır", "Remove")).clicked();
         });
+        let to_speech = ui
+            .button(l("Bu müzik değil, konuşma", "This is speech, not music"))
+            .on_hover_text(l(
+                "Konuşma kaydına çevirir: altyazı bundan oluşturulur, videonun sesi altında kısılır",
+                "Turns it into a speech track: subtitles are made from it, and the video's sound dips under it",
+            ))
+            .clicked();
         ui.separator();
 
         // Label above, slider below: label + slider + value side by side is
@@ -112,7 +119,23 @@ impl EditorApp {
         if changed {
             self.project.touch();
         }
-        if remove {
+        if to_speech {
+            let offset = self.project.music.as_ref().map_or(0.0, |m| m.offset);
+            if let Some(id) = self.project.music_to_speech() {
+                self.selected_voiceover = Some(id);
+                self.info(if offset > 0.0 {
+                    l(
+                        "Konuşma kaydına çevrildi (timeline'ın başından, dosyanın başından çalar). Altyazı için: Altyazı sekmesi",
+                        "Turned into a speech track (from the start of the timeline and of the file). For subtitles: Subtitles tab",
+                    )
+                } else {
+                    l(
+                        "Konuşma kaydına çevrildi. Altyazı için: Altyazı sekmesi → Altyazı oluştur",
+                        "Turned into a speech track. For subtitles: Subtitles tab → Create subtitles",
+                    )
+                });
+            }
+        } else if remove {
             self.project.music = None;
             self.project.touch();
         } else if replace {

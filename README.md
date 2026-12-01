@@ -68,7 +68,7 @@ cargo run --release -- enhance recording.wav -o clean.wav       # wav / flac / m
 ## Automatic subtitles
 The **Subtitles** tab in the right panel:
 
-1. Choose the language (English / Turkish / Detect automatically; English by default for new projects), then click **Create for this clip** or **For all clips**. Speech is transcribed on your computer with the Whisper large-v3-turbo model; no audio is sent to any server.
+1. Choose the language (English / Turkish / Detect automatically; English by default for new projects) and click **Create subtitles**: the whole project is transcribed. **Source** says where the speech is: **Automatic** uses the speech tracks if there are any (voiceovers and audio files added as speech), otherwise the clips' own sound; or pick **Speech tracks**, **The video's own sound** or **Both**. The line under it says what will be used. Old subtitles from the source not picked are removed (undoable), so music in the video doesn't turn into text. Speech is transcribed on your computer with the Whisper large-v3-turbo model; no audio is sent to any server.
 2. Words are split into short lines automatically (at most 5 words / 32 characters; a new line at sentence ends and pauses).
 3. Click a line to fix its text, ✕ to delete it, or its time to jump there. Edits can be undone too.
 4. **Style:** word highlight (the spoken word in colour and larger) or plain lines; highlight, text and outline colours; size; position (bottom/middle/top); UPPERCASE (with Turkish i/İ rules).
@@ -78,7 +78,9 @@ If the model download is interrupted (lost connection or cancelled), the next tr
 
 To make an `.srt` from the command line: `editify subtitles video.mp4 -l en -o video.srt` (`-l en|tr|auto`, default `en`).
 
-Subtitles belong to their clip: trimming, speeding up or moving the clip keeps them in sync.
+Subtitles belong to their clip or speech track: trimming, speeding up or moving it keeps them in sync.
+
+**Speech recorded separately from the video** (a microphone or phone recording next to camera footage, or a video with only music): add the audio file and choose **Speech / narration** when Editify asks. It becomes a speech track from the playhead (move it on the orange lane to line it up), subtitles come from it, and the video's own sound dips under it. An audio file already added as music can be turned into speech in the **Audio** tab: **This is speech, not music**.
 
 ## Timeline
 - **Zoom:** ⌘ (Ctrl on Windows) + scroll wheel, or pinch on a trackpad; the moment under the pointer stays in place. Top right there's a zoom slider and a **Fit** button. The wheel scrolls a zoomed timeline sideways; during playback the timeline follows the playhead.
@@ -103,7 +105,7 @@ Texts belong to the timeline (not to clips): changing clips leaves a text at the
 ## Media and library
 The **▤ Media** panel on the left has two parts:
 - **Project media:** files gather here before they go on the timeline. Pick many files with **+ Add Media** / **+ Files**, take every video, audio and photo file in a folder (and its subfolders) with **+ Folder**, or drop files and folders on the window. Files aren't copied; the project only remembers where they are. Thumbnails, length and resolution are prepared in the background, so adding hundreds of files doesn't freeze the window.
-  **Drag** a file onto the timeline (drop it anywhere) or **double-click** it. Select several with ⌘/Ctrl and add them together. Audio files become the music. Right-click: add to timeline, use as music, add as picture-in-picture, add as logo / watermark, move to library, remove from list, show in folder.
+  **Drag** a file onto the timeline (drop it anywhere) or **double-click** it. Select several with ⌘/Ctrl and add them together. For audio files Editify asks whether they're speech (a speech track that gets subtitles) or background music. Right-click: add to timeline, add as speech, use as music, add as picture-in-picture, add as logo / watermark, move to library, remove from list, show in folder.
 - **Library:** files shared by all projects. Files added to the library are **moved** into Editify's library folder (after a confirmation) and stay there: deleting a project never deletes them; only **Delete permanently…** in the library does. A file the open project uses can't be deleted, and deleting one other projects use shows a warning.
 
 ## Projects
@@ -178,7 +180,8 @@ The red **●** button in the transport bar (or the **R** key, or **Audio** tab 
 - Takes appear on an orange lane under the clips (with their waveform); drag one to move it in time, click it to edit it in the Audio tab (start, volume), Delete removes it.
 - **Enhance the voice automatically** (on by default): noise reduction, EQ, compressor, de-esser and loudness are applied to each take.
 - **Duck video sound:** the video's own sound is turned down under a voiceover (about -12 dB by default); music ducks under narration too.
-- **Create subtitles:** transcribes the take; the subtitles use the same style as clip subtitles and go into the SRT. A voiceover's subtitle replaces a clip subtitle at the same moment.
+- **Create subtitles:** transcribes the take; the subtitles use the same style as clip subtitles and go into the SRT. A voiceover's subtitle replaces a clip subtitle at the same moment. Its lines can be edited in the Subtitles tab (**Speech track lines**).
+- **Audio files as speech:** an audio file added as **Speech / narration** is a take like a recording (same lane, ducking, enhancement, subtitles); deleting it from the timeline never deletes the file.
 - **Microphone** choice and **Mute the video while recording** (keep it on without headphones, or the speakers get recorded too).
 - Takes are saved as WAV files in Editify's recordings folder and added to the project media. macOS asks for microphone permission on the first recording.
 

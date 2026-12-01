@@ -584,6 +584,40 @@ impl Project {
         self.next_voiceover_id
     }
 
+    /// Turns the background music into a speech track: a voiceover from the
+    /// start of the timeline, which can get subtitles and ducks the video's
+    /// sound. Returns the take's id.
+    pub fn music_to_speech(&mut self) -> Option<u64> {
+        let m = self.music.take()?;
+        Some(self.add_voiceover(crate::voiceover::Voiceover {
+            path: m.path,
+            start: 0.0,
+            duration: m.duration,
+            ..Default::default()
+        }))
+    }
+
+    /// What "Create subtitles" transcribes: `(clip ids, voiceover ids)`.
+    /// Clips without sound and reversed clips (no subtitles) are left out.
+    pub fn caption_sources(&self, source: CaptionSource) -> (Vec<u64>, Vec<u64>) {
+        let (speech, video) = source.resolve(!self.voiceovers.is_empty());
+        let clips = if video {
+            self.clips
+                .iter()
+                .filter(|c| c.info.has_audio && !c.reversed)
+                .map(|c| c.id)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let takes = if speech {
+            self.voiceovers.iter().map(|v| v.id).collect()
+        } else {
+            Vec::new()
+        };
+        (clips, takes)
+    }
+
     /// Replaces all takes (undo, opening a project), keeping finished analyses.
     pub fn set_voiceovers(&mut self, mut takes: Vec<crate::voiceover::Voiceover>) {
         for t in &mut takes {
@@ -833,6 +867,42 @@ impl Project {
         if idx < self.clips.len() {
             self.clips.remove(idx);
             self.touch();
+        }
+    }
+}
+
+/// Where "Create subtitles" takes the speech from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CaptionSource {
+    /// Speech tracks if there are any, otherwise the clips' own sound.
+    #[default]
+    Auto,
+    /// Speech tracks (voiceovers, imported speech audio) only.
+    Speech,
+    /// The video clips' own sound only.
+    Video,
+    Both,
+}
+
+impl CaptionSource {
+    pub const ALL: [CaptionSource; 4] = [Self::Auto, Self::Speech, Self::Video, Self::Both];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => crate::i18n::l("Otomatik", "Automatic"),
+            Self::Speech => crate::i18n::l("Konuşma kayıtları", "Speech tracks"),
+            Self::Video => crate::i18n::l("Videonun kendi sesi", "The video's own sound"),
+            Self::Both => crate::i18n::l("İkisi de", "Both"),
+        }
+    }
+
+    /// `(speech tracks, clip sound)` to transcribe.
+    pub fn resolve(self, has_speech_tracks: bool) -> (bool, bool) {
+        match self {
+            Self::Auto => (has_speech_tracks, !has_speech_tracks),
+            Self::Speech => (true, false),
+            Self::Video => (false, true),
+            Self::Both => (true, true),
         }
     }
 }
@@ -1342,5 +1412,43 @@ mod tests {
             eprintln!("audio at {from:.1}s: 440 Hz {at:.0}, 220 Hz {half:.0}, 880 Hz {double:.0}");
             assert!(at > 5.0 * half.max(double), "pitch should stay at 440 Hz");
         }
+    }
+
+    #[test]
+    fn music_becomes_a_speech_track() {
+        let mut p = Project::default();
+        p.music = Some(crate::media::music::Music {
+            path: "/a/talk.m4a".into(),
+            duration: 42.0,
+            ..Default::default()
+        });
+        let id = p.music_to_speech().expect("there was music");
+        assert!(p.music.is_none());
+        let v = &p.voiceovers[p.voiceover_index(id).unwrap()];
+        assert_eq!((v.path.to_str().unwrap(), v.start, v.duration), ("/a/talk.m4a", 0.0, 42.0));
+        assert!(p.voiceover_duck > 0.0, "the video's sound dips under the speech");
+        assert!(p.music_to_speech().is_none());
+    }
+
+    #[test]
+    fn subtitles_come_from_speech_tracks_when_there_are_any() {
+        let mut p = Project::default();
+        p.add("/v/a.mp4".into(), info(10.0));
+        let mut silent = info(5.0);
+        silent.has_audio = false;
+        p.add("/v/b.mp4".into(), silent);
+        let a = p.clips[0].id;
+        // No speech tracks: the clips' sound (only clips that have sound).
+        assert_eq!(p.caption_sources(CaptionSource::Auto), (vec![a], vec![]));
+        let v = p.add_voiceover(crate::voiceover::Voiceover {
+            path: "/s/talk.wav".into(),
+            duration: 8.0,
+            ..Default::default()
+        });
+        assert_eq!(p.caption_sources(CaptionSource::Auto), (vec![], vec![v]));
+        assert_eq!(p.caption_sources(CaptionSource::Video), (vec![a], vec![]));
+        assert_eq!(p.caption_sources(CaptionSource::Both), (vec![a], vec![v]));
+        p.clips[0].reversed = true;
+        assert_eq!(p.caption_sources(CaptionSource::Both), (vec![], vec![v]));
     }
 }

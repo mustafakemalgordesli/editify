@@ -171,7 +171,8 @@ impl EditorApp {
         let mut seek = None;
         for v in &self.project.voiceovers {
             let selected = self.selected_voiceover == Some(v.id);
-            let label = format!("{}  🎙 {}", fmt_time(v.start), fmt_time(v.duration));
+            let name = v.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let label = format!("{}  {name} ({})", fmt_time(v.start), fmt_time(v.duration));
             if ui.selectable_label(selected, label).clicked() {
                 self.selected_voiceover = Some(v.id);
                 seek = Some(v.start);

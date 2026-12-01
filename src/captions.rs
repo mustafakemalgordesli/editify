@@ -141,6 +141,60 @@ impl EditorApp {
         self.run_caption_jobs(&self.ctx.clone(), jobs);
     }
 
+    /// "Create subtitles": transcribes the whole project from `source`.
+    /// Subtitles from the sources that weren't picked are removed, so music
+    /// in the video doesn't show up as text next to the speech (undoable).
+    pub(crate) fn start_project_captions(&mut self, ctx: &egui::Context) {
+        if self.caption_run.is_some() || self.autocut.is_some() {
+            self.error(l(
+                "Önce süren işin bitmesini bekleyin",
+                "Wait for the running job to finish first",
+            ));
+            return;
+        }
+        let source = self.caption_source;
+        let (clips, takes) = self.project.caption_sources(source);
+        if clips.is_empty() && takes.is_empty() {
+            self.error(l(
+                "Altyazı için ses yok: sesli bir video ya da konuşma kaydı ekleyin",
+                "Nothing to transcribe: add a video with sound or a speech track",
+            ));
+            return;
+        }
+        let (speech, video) = source.resolve(!self.project.voiceovers.is_empty());
+        let mut jobs = Vec::new();
+        for c in &mut self.project.clips {
+            if clips.contains(&c.id) {
+                c.caption_job = CaptionJob::Transcribing { progress: 0.0 };
+                jobs.push(Job {
+                    id: c.id,
+                    path: c.path.clone(),
+                    range: (c.in_s, c.source_len()),
+                    verbatim: false,
+                });
+            } else if !video {
+                c.captions.clear();
+                c.caption_job = CaptionJob::Idle;
+            }
+        }
+        for v in &mut self.project.voiceovers {
+            if takes.contains(&v.id) {
+                v.caption_job = CaptionJob::Transcribing { progress: 0.0 };
+                jobs.push(Job {
+                    id: VOICEOVER_JOB | v.id,
+                    path: v.path.clone(),
+                    range: (0.0, v.duration),
+                    verbatim: false,
+                });
+            } else if !speech {
+                v.captions.clear();
+                v.caption_job = CaptionJob::Idle;
+            }
+        }
+        self.project.touch();
+        self.run_caption_jobs(ctx, jobs);
+    }
+
     /// Starts transcribing the given clips (only those with audio).
     pub(crate) fn start_captions(&mut self, ctx: &egui::Context, ids: &[u64], verbatim: bool) {
         if self.caption_run.is_some() {

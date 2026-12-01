@@ -68,7 +68,7 @@ cargo run --release -- enhance kayit.wav -o kayit_temiz.wav        # wav / flac 
 ## Otomatik altyazı
 Sağ paneldeki **Altyazı** sekmesi:
 
-1. Dili seç (İngilizce / Türkçe / Otomatik algıla; yeni projelerde varsayılan İngilizce), **Bu klibe oluştur** ya da **Tüm kliplere** tıkla. Konuşma bilgisayarında, Whisper large-v3-turbo modeliyle yazıya dökülür; ses hiçbir sunucuya gönderilmez.
+1. Dili seç (İngilizce / Türkçe / Otomatik algıla; yeni projelerde varsayılan İngilizce) ve **Altyazı oluştur**'a tıkla: tüm proje yazıya dökülür. **Kaynak** konuşmanın nerede olduğunu söyler: **Otomatik**, konuşma kaydı varsa (seslendirmeler ve konuşma olarak eklenen ses dosyaları) onu, yoksa kliplerin kendi sesini kullanır; ya da **Konuşma kayıtları**, **Videonun kendi sesi** veya **İkisi de** seç. Altındaki satır neyin kullanılacağını yazar. Seçilmeyen kaynağın eski altyazıları kaldırılır (geri alınabilir), böylece videodaki müzik yazıya dönüşmez. Konuşma bilgisayarında, Whisper large-v3-turbo modeliyle yazıya dökülür; ses hiçbir sunucuya gönderilmez.
 2. Kelimeler kısa satırlara otomatik bölünür (en fazla 5 kelime / 32 karakter; cümle sonunda ve duraklamalarda yeni satır).
 3. Bir satıra tıklayıp metni düzeltebilir, ✕ ile silebilir, zamanına tıklayıp o ana gidebilirsin. Düzeltmeler de geri alınabilir.
 4. **Stil:** kelime vurgusu (konuşulan kelime renkli ve büyük) ya da düz satır; vurgu, yazı ve kenarlık renkleri; boyut; konum (alt/orta/üst); BÜYÜK HARF (Türkçe i/İ kurallarıyla).
@@ -78,7 +78,9 @@ Model indirmesi yarıda kesilirse (bağlantı koparsa ya da iptal edilirse) bir 
 
 Komut satırından `.srt` üretmek için: `editify subtitles video.mp4 -l tr -o video.srt` (`-l en|tr|auto`, varsayılan `en`).
 
-Altyazılar klibe bağlıdır: klibi kırpar, hızlandırır ya da yerini değiştirirsen senkron kalır.
+Altyazılar klibe ya da konuşma kaydına bağlıdır: kırpar, hızlandırır ya da yerini değiştirirsen senkron kalır.
+
+**Videodan ayrı kaydedilmiş konuşma** (kamera görüntüsünün yanında mikrofon/telefon kaydı ya da sadece müzik olan bir video): ses dosyasını ekle, Editify sorduğunda **Konuşma / anlatım**'ı seç. Playhead'den itibaren konuşma kaydı olur (hizalamak için turuncu şeritte kaydır), altyazı ondan oluşturulur ve videonun kendi sesi altında kısılır. Müzik olarak eklenmiş bir dosya **Ses** sekmesinde **Bu müzik değil, konuşma** ile konuşmaya çevrilebilir.
 
 ## Timeline
 - **Yakınlaştırma:** ⌘ (Windows'ta Ctrl) + kaydırma tekerleği ya da trackpad'de iki parmakla sıkıştırma; fare imlecinin altındaki an yerinde kalır. Sağ üstte yakınlaştırma kaydırıcısı ve **Sığdır** düğmesi var. Tekerlek yakınlaştırılmış timeline'ı yatay kaydırır; oynatırken timeline playhead'i takip eder.
@@ -102,7 +104,7 @@ Yazılar timeline'a bağlıdır (kliplere değil): klipleri değiştirsen de yaz
 ## Medya ve kütüphane
 Soldaki **▤ Medya** paneli iki bölümden oluşur:
 - **Proje medyası:** dosyalar timeline'a girmeden önce burada toplanır. **+ Medya Ekle** / **+ Dosyalar** ile birden çok dosya seç, **+ Klasör** ile bir klasördeki (alt klasörler dahil) tüm video ve ses dosyalarını al ya da dosyaları/klasörleri pencereye sürükleyip bırak. Dosyalar kopyalanmaz; proje yalnızca yerlerini hatırlar. Önizleme resmi, süre ve çözünürlük arka planda hazırlanır, yani yüzlerce dosya eklemek pencereyi dondurmaz.
-  Bir dosyayı timeline'a **sürükle** (istediğin yere bırak) ya da **çift tıkla**. ⌘/Ctrl ile birden çok dosya seçip birlikte ekleyebilirsin. Ses dosyaları müzik olarak eklenir. Sağ tık: timeline'a ekle, müzik olarak kullan, kütüphaneye taşı, listeden kaldır, klasörde göster.
+  Bir dosyayı timeline'a **sürükle** (istediğin yere bırak) ya da **çift tıkla**. ⌘/Ctrl ile birden çok dosya seçip birlikte ekleyebilirsin. Ses dosyalarında Editify konuşma mı (altyazı alan konuşma kaydı) yoksa arka plan müziği mi olduğunu sorar. Sağ tık: timeline'a ekle, konuşma olarak ekle, müzik olarak kullan, kütüphaneye taşı, listeden kaldır, klasörde göster.
 - **Kütüphane:** tüm projelerin ortak dosyaları. Kütüphaneye eklenen dosyalar Editify'ın kütüphane klasörüne **taşınır** (onaydan sonra) ve orada kalır: bir proje silinse de silinmezler, yalnızca kütüphaneden **Kalıcı olarak sil…** ile silinirler. Açık projede kullanılan bir dosya silinemez; başka projelerin kullandığı dosya silinirken uyarı çıkar.
 
 ## Projeler
@@ -175,7 +177,8 @@ Transport çubuğundaki kırmızı **●** düğmesi (ya da **R** tuşu, ya da *
 - Kayıtlar timeline'da kliplerin altındaki turuncu şeritte görünür (dalga formuyla); sürükleyerek zamanda kaydırın, tıklayıp Ses sekmesinde düzenleyin (başlangıç, ses seviyesi), Delete ile silin.
 - **Sesi otomatik iyileştir** (varsayılan açık): gürültü azaltma, EQ, kompresör, de-esser ve loudness zinciri her kayda uygulanır.
 - **Video sesini kıs:** seslendirme sırasında videonun kendi sesi kısılır (varsayılan yaklaşık -12 dB); müzik de seslendirmenin altında kısılır.
-- **Altyazı oluştur:** kaydı yazıya döker; altyazılar kliplerin altyazılarıyla aynı stilde görünür ve SRT'ye eklenir. Seslendirme altyazısı, aynı andaki klip altyazısının yerine geçer.
+- **Altyazı oluştur:** kaydı yazıya döker; altyazılar kliplerin altyazılarıyla aynı stilde görünür ve SRT'ye eklenir. Seslendirme altyazısı, aynı andaki klip altyazısının yerine geçer. Satırları Altyazı sekmesinde (**Konuşma kaydı satırları**) düzenlenebilir.
+- **Konuşma olarak eklenen ses dosyaları:** **Konuşma / anlatım** olarak eklenen dosya bir kayıt gibidir (aynı şerit, kısma, iyileştirme, altyazı); timeline'dan silmek dosyayı asla silmez.
 - **Mikrofon** seçimi ve **Kayıtta videonun sesini kapat** (kulaklık yoksa açık bırakın, yoksa hoparlör sesi de kaydedilir).
 - Kayıtlar Editify'ın kayıt klasörüne WAV olarak kaydedilir ve proje medyasına eklenir. İlk kayıtta macOS mikrofon izni ister.
 

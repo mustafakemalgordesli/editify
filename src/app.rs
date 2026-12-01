@@ -137,6 +137,10 @@ pub struct EditorApp {
 
     pub(crate) inspector_tab: InspectorTab,
     pub(crate) caption_run: Option<crate::captions::CaptionRun>,
+    /// Where "Create subtitles" takes the speech from.
+    pub(crate) caption_source: crate::project::CaptionSource,
+    /// Audio files waiting for the user to say whether they're speech or music.
+    pub(crate) audio_choice: Option<Vec<PathBuf>>,
     pub(crate) caption_overlay: Option<crate::captions::CaptionOverlay>,
     /// Caption row being edited: (clip id, caption index, text buffer).
     pub(crate) caption_edit: Option<(u64, usize, String)>,
@@ -244,6 +248,8 @@ type ProbeResult = Result<crate::media::probe::MediaInfo, String>;
 pub(crate) enum Loaded {
     Files(Vec<PathBuf>, Vec<ProbeResult>, ProbeTarget),
     Music(PathBuf, Result<f64, String>),
+    /// Speech files with their lengths, to place from a timeline time.
+    Speech(Vec<(PathBuf, Result<f64, String>)>, f64),
     KeyVideo(u64, PathBuf, ProbeResult),
 }
 
@@ -334,6 +340,8 @@ impl EditorApp {
             quit_requested: false,
             inspector_tab: InspectorTab::Clip,
             caption_run: None,
+            caption_source: Default::default(),
+            audio_choice: None,
             caption_overlay: None,
             caption_edit: None,
             autocut_opts: Default::default(),
@@ -439,18 +447,40 @@ impl EditorApp {
     }
 
     /// Adds files to the timeline (at clip position `at`, or the end).
-    /// Audio files become the background music. Files whose details aren't
-    /// known yet are read in the background, then placed.
+    /// For audio files the user picks speech (a voiceover track, which gets
+    /// subtitles) or background music. Files whose details aren't known yet
+    /// are read in the background, then placed.
     pub(crate) fn add_to_timeline(&mut self, files: &[PathBuf], at: Option<usize>) {
         let mut videos = Vec::new();
+        let mut audio = Vec::new();
         for path in files {
             if crate::media_bin::kind_of(path) == Some(crate::media_bin::Kind::Audio) {
-                self.set_music(path.clone());
+                audio.push(path.clone());
             } else {
                 videos.push(path.clone());
             }
         }
+        if !audio.is_empty() {
+            self.audio_choice = Some(audio);
+        }
         self.probe_then(videos, ProbeTarget::Timeline(at));
+    }
+
+    /// Places audio files as speech tracks (voiceovers), one after another
+    /// from timeline time `start`, once their lengths are read.
+    pub(crate) fn add_speech(&mut self, paths: Vec<PathBuf>, start: f64) {
+        let (tx, ctx) = (self.load_tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let read = paths
+                .into_iter()
+                .map(|p| {
+                    let r = crate::media::music::probe_audio(&p).map_err(|e| e.to_string());
+                    (p, r)
+                })
+                .collect();
+            let _ = tx.send(Loaded::Speech(read, start));
+            ctx.request_repaint();
+        });
     }
 
     /// Adds video files as picture-in-picture from timeline time `start`
@@ -592,6 +622,38 @@ impl EditorApp {
                 }
                 Loaded::Music(_, Err(e)) => {
                     self.error(t!("Müzik eklenemedi: {e}", "Couldn't add the music: {e}"))
+                }
+                Loaded::Speech(files, start) => {
+                    let mut t = start;
+                    let mut added = 0;
+                    for (path, r) in files {
+                        match r {
+                            Ok(duration) => {
+                                self.project.add_media(&[path.clone()]);
+                                let id = self.project.add_voiceover(crate::voiceover::Voiceover {
+                                    path,
+                                    start: t,
+                                    duration,
+                                    ..Default::default()
+                                });
+                                self.selected_voiceover = Some(id);
+                                t += duration;
+                                added += 1;
+                            }
+                            Err(e) => self.error(t!(
+                                "Ses eklenemedi: {}: {e}",
+                                "Couldn't add the audio: {}: {e}",
+                                path.display()
+                            )),
+                        }
+                    }
+                    if added > 0 {
+                        self.inspector_tab = InspectorTab::Music;
+                        self.info(t!(
+                            "{added} konuşma kaydı eklendi. Altyazı için: Altyazı sekmesi → Altyazı oluştur",
+                            "Added {added} speech track(s). For subtitles: Subtitles tab → Create subtitles"
+                        ));
+                    }
                 }
                 Loaded::KeyVideo(id, path, Ok(info)) => {
                     let key = self
@@ -1877,6 +1939,7 @@ impl eframe::App for EditorApp {
         self.projects_modal(&ctx);
         self.relink_modal(&ctx);
         self.file_confirm_modal(&ctx);
+        self.audio_choice_modal(&ctx);
         self.export_settings_modal(&ctx);
         self.export_modal(&ctx);
         self.confirm_modal(&ctx);
