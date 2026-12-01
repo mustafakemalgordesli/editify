@@ -136,7 +136,9 @@ h1 {
 .pills { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; align-items: center; }
 /* Fixed height: the coffee emoji and the GitHub icon have different natural
    heights, so padding alone gives two pill sizes. */
-.bmc-small, .star-pill { height: 38px; padding: 0 16px; line-height: 1; border-radius: 999px; font-size: 14px; }
+.hero-support .bmc-small, .hero-support .star-pill {
+  height: 38px; padding: 0 16px; line-height: 1; border-radius: 999px; font-size: 14px;
+}
 .star-pill {
   display: inline-flex; align-items: center; gap: 8px;
   font-weight: 700;
