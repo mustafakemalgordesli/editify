@@ -12,6 +12,9 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 - [ ] **macOS:** the `.dmg` opens and Editify drags into Applications; on first launch the "Open Anyway" step works.
 - [ ] The app opens in English; the title reads "Untitled — Editify"; no error at the top (especially not "ffmpeg is missing").
 
+- [ ] Project → Help shows the version; "Check for updates" reports up to date (or a new version); "Open log folder" opens a folder with editify.log.
+- [ ] macOS: download the DMG on another Mac (or with a browser, so it's quarantined): the warning offers "Open Anyway" in System Settings, not "damaged".
+
 ## 2. Adding and playing video
 - [ ] "+ Add Media" adds a video to the media panel (drag and drop works too); double-clicking it puts it on the timeline.
 - [ ] The preview shows a picture with **natural colours** (not washed out or grey — check an HDR video especially).

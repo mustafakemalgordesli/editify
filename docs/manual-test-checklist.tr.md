@@ -12,6 +12,9 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] **macOS:** `.dmg` açılır, Uygulamalar'a sürüklenir; ilk açılışta "Yine de Aç" adımı çalışır.
 - [ ] Uygulama İngilizce açılır; başlıkta "Untitled — Editify", üstte hata mesajı yok (özellikle "ffmpeg bulunamadı" çıkmamalı).
 
+- [ ] Proje → Yardım sürümü gösterir; "Güncellemeleri kontrol et" güncel olduğunu (ya da yeni sürümü) söyler; "Günlük klasörünü aç" içinde editify.log olan klasörü açar.
+- [ ] macOS: DMG'yi başka bir Mac'e tarayıcıyla indir (karantinaya alınsın): uyarı "hasarlı" değil, Sistem Ayarları'nda "Yine de Aç" seçeneği sunar.
+
 ## 2. Video ekleme ve oynatma
 - [ ] "+ Medya Ekle" ile video medyaya eklenir (sürükle-bırak da çalışır); çift tıklayınca timeline'a gelir.
 - [ ] Önizleme görüntüsü gelir; **renkler doğal** (soluk/gri değil — HDR videoda özellikle bak).

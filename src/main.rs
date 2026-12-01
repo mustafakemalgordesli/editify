@@ -13,6 +13,7 @@ mod fonts;
 mod history;
 mod keyframes;
 mod library;
+mod logs;
 mod media;
 mod media_bin;
 mod pip;
@@ -23,6 +24,7 @@ mod subtitles;
 mod testing;
 mod titles;
 mod ui;
+mod update;
 mod util;
 mod voiceover;
 
@@ -37,6 +39,9 @@ fn main() -> eframe::Result {
         Some("subtitles") => Some(cli::subtitles),
         _ => None,
     };
+    if command.is_none() {
+        logs::init();
+    }
     if let Some(run) = command {
         attach_console();
         if let Err(e) = run(&args[1..]) {

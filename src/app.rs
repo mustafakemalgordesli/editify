@@ -201,6 +201,10 @@ pub struct EditorApp {
     pub(crate) last_autosave: Option<std::time::SystemTime>,
     /// A recovery file from an earlier session, offered at start.
     pub(crate) recovery_offer: Option<crate::autosave::Recovery>,
+    /// A newer release found by the update check (hidden once dismissed).
+    pub(crate) update_available: Option<crate::update::Release>,
+    /// A running update check: (started by the user, result).
+    update_rx: Option<Receiver<(bool, Result<Option<crate::update::Release>, String>)>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -379,17 +383,76 @@ impl EditorApp {
             autosaved: Default::default(),
             last_autosave: None,
             recovery_offer: crate::autosave::find_recovery(),
+            update_available: None,
+            update_rx: None,
+        }
+        .with_startup_update_check()
+    }
+
+    fn with_startup_update_check(mut self) -> Self {
+        let s = &self.settings;
+        if s.check_updates && crate::update::due(s.last_update_check, crate::update::now_secs()) {
+            self.check_for_updates(false);
+        }
+        self
+    }
+
+    /// Looks for a newer release in the background. `manual` reports the
+    /// outcome either way; the automatic check only speaks up for a new version.
+    pub(crate) fn check_for_updates(&mut self, manual: bool) {
+        if self.update_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let r = crate::update::check(env!("CARGO_PKG_VERSION")).map_err(|e| format!("{e:#}"));
+            let _ = tx.send((manual, r));
+            ctx.request_repaint();
+        });
+        self.update_rx = Some(rx);
+        self.settings.last_update_check = crate::update::now_secs();
+        self.settings.save();
+    }
+
+    fn update_update_check(&mut self) {
+        let Some(rx) = &self.update_rx else { return };
+        let Ok((manual, result)) = rx.try_recv() else { return };
+        self.update_rx = None;
+        match result {
+            Ok(Some(r)) => {
+                crate::logs::info(&format!("Update available: {}", r.version));
+                let skipped = self.settings.skipped_version.as_deref() == Some(r.version.as_str());
+                if manual || !skipped {
+                    self.update_available = Some(r);
+                }
+            }
+            Ok(None) if manual => self.info(t!(
+                "Editify güncel (sürüm {})",
+                "Editify is up to date (version {})",
+                env!("CARGO_PKG_VERSION")
+            )),
+            Ok(None) => {}
+            Err(e) if manual => self.error(t!(
+                "Güncelleme kontrol edilemedi: {e}",
+                "Couldn't check for updates: {e}"
+            )),
+            Err(e) => crate::logs::info(&format!("Update check failed: {e}")),
         }
     }
 
     // ---------- project actions ----------
 
     pub(crate) fn info(&mut self, msg: impl Into<String>) {
-        self.message = Some((msg.into(), false));
+        let msg = msg.into();
+        crate::logs::info(&msg);
+        self.message = Some((msg, false));
     }
 
     pub(crate) fn error(&mut self, msg: impl Into<String>) {
-        self.message = Some((msg.into(), true));
+        let msg = msg.into();
+        crate::logs::error(&msg);
+        self.message = Some((msg, true));
     }
 
     /// Picks any number of video/audio files into the project's media area.
@@ -1930,6 +1993,7 @@ impl eframe::App for EditorApp {
         self.update_caption_overlay(&ctx);
         self.update_titles(&ctx);
         self.update_pips(&ctx);
+        self.update_update_check();
 
         self.top_bar(ui);
         self.inspector(ui);

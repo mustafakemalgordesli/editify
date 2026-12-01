@@ -90,6 +90,12 @@ pub struct Settings {
     pub mute_while_recording: bool,
     /// Recently opened or saved projects, newest first.
     pub recent: Vec<PathBuf>,
+    /// Look for a newer release once a day.
+    pub check_updates: bool,
+    /// When updates were last checked (Unix seconds).
+    pub last_update_check: u64,
+    /// A version the user chose to skip.
+    pub skipped_version: Option<String>,
 }
 
 impl Default for Settings {
@@ -101,6 +107,9 @@ impl Default for Settings {
             microphone: None,
             mute_while_recording: true,
             theme: crate::ui::theme::ThemeChoice::System,
+            check_updates: true,
+            last_update_check: 0,
+            skipped_version: None,
         }
     }
 }

@@ -93,6 +93,44 @@ impl EditorApp {
                             }
                         }
                     });
+                    ui.separator();
+                    ui.menu_button(l("Yardım", "Help"), |ui| {
+                        ui.label(
+                            RichText::new(t!("Editify {}", "Editify {}", env!("CARGO_PKG_VERSION")))
+                                .color(ui.visuals().weak_text_color()),
+                        );
+                        if ui.button(l("Güncellemeleri kontrol et", "Check for updates")).clicked() {
+                            self.check_for_updates(true);
+                            ui.close();
+                        }
+                        if ui
+                            .checkbox(
+                                &mut self.settings.check_updates,
+                                l("Günde bir kez otomatik kontrol et", "Check automatically once a day"),
+                            )
+                            .on_hover_text(l(
+                                "Sadece GitHub'daki son sürüm numarasına bakar; projeleriniz hakkında bir şey gönderilmez.",
+                                "Only looks up the latest version number on GitHub; nothing about your projects is sent.",
+                            ))
+                            .changed()
+                        {
+                            self.settings.save();
+                        }
+                        ui.separator();
+                        if ui
+                            .button(l("Günlük klasörünü aç", "Open log folder"))
+                            .on_hover_text(l(
+                                "Hata bildirirken editify.log dosyasını ekleyin. Dosya sadece bu bilgisayarda tutulur.",
+                                "Attach editify.log when you report a problem. The file stays on this computer.",
+                            ))
+                            .clicked()
+                        {
+                            let dir = crate::logs::dir();
+                            let _ = std::fs::create_dir_all(&dir);
+                            crate::util::open_in_default_app(&dir.to_string_lossy());
+                            ui.close();
+                        }
+                    });
                 });
                 if ui
                     .add_enabled(self.history.can_undo(), super::icons::IconButton::new(super::icons::Icon::Undo))
@@ -154,6 +192,29 @@ impl EditorApp {
                     self.project.touch();
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if let Some(r) = self.update_available.clone() {
+                        ui.menu_button(
+                            RichText::new(t!("Yeni sürüm: {}", "New version: {}", r.version))
+                                .color(ui.visuals().selection.bg_fill),
+                            |ui| {
+                                if ui.button(l("İndirme sayfasını aç", "Open the download page")).clicked() {
+                                    crate::util::open_in_default_app(&r.url);
+                                    ui.close();
+                                }
+                                if ui.button(l("Sonra hatırlat", "Remind me later")).clicked() {
+                                    self.update_available = None;
+                                    ui.close();
+                                }
+                                if ui.button(l("Bu sürümü atla", "Skip this version")).clicked() {
+                                    self.settings.skipped_version = Some(r.version.clone());
+                                    self.settings.save();
+                                    self.update_available = None;
+                                    ui.close();
+                                }
+                            },
+                        );
+                        ui.separator();
+                    }
                     if let Some(t) = self.last_autosave {
                         let age = crate::autosave::human_age(t.elapsed().unwrap_or_default());
                         ui.label(

@@ -8,9 +8,13 @@ Rust + egui ile yazılmış minimal bir video editörü. **Kurulum gerektirmez:*
 GitHub Releases sayfasından platformuna uygun dosyayı indir:
 
 - **macOS (Apple Silicon):** `Editify-<sürüm>-macos-arm64.dmg`. Aç, Editify'ı Uygulamalar klasörüne sürükle.
-  Uygulama imzasız olduğu için ilk açılışta macOS engeller. Bir kez şunu yap: Sistem Ayarları → Gizlilik ve Güvenlik → en altta "Editify engellendi" yanındaki **Yine de Aç**.
+  Uygulama Apple Developer ID ile imzalı olmadığı için ilk açılışta macOS engeller. Bir kez şunu yap: Editify'a çift tıkla, uyarıyı kapat, sonra Sistem Ayarları → Gizlilik ve Güvenlik → en altta "Editify engellendi" yanındaki **Yine de Aç** (parolanla onayla).
 - **Windows (x64):** `Editify-<sürüm>-windows-x64-setup.exe` (kurulum) ya da `…-portable.zip` (zip'i aç, `Editify.exe`'yi çalıştır).
   SmartScreen uyarısında **Ek bilgi → Yine de çalıştır**.
+
+**Güncellemeler:** Editify günde bir kez yeni sürüm çıkıp çıkmadığına bakar (GitHub'dan sadece son sürüm numarasını okur) ve üst çubukta **Yeni sürüm: x.y.z** gösterir; tıklayınca indirme sayfası açılır. **Proje → Yardım** menüsünde **Güncellemeleri kontrol et** ve günlük kontrolü kapatma seçeneği var.
+
+**Sorun bildirme:** **Proje → Yardım → Günlük klasörünü aç** ve `editify.log` dosyasını ekle. Dosyada sürüm, işletim sistemi, Editify'ın gösterdiği mesajlar ve çökme ayrıntıları olur; bilgisayarında kalır (dosya adları ve yollar görünebilir, göndermeden önce bir bak).
 
 Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında konuşma tanıma modeli uygulamanın içinden bir kez indirilir (~550 MB); sonrasında internetsiz çalışır.
 
@@ -252,6 +256,8 @@ cargo run --release
 ./scripts/package-windows.ps1        # dist/ altına kurulum .exe ve portable .zip
 ```
 Branch'ler: geliştirme `dev`'e gider (oraya push CI çalıştırmaz; elle derlemek için Actions → build → Run workflow). `dev`'den `main`'e pull request açın: iki platformda derlenip test edilir, paketler o çalıştırmadan indirilebilir. Merge edildiğinde GitHub Actions yeniden derleyip test eder ve `Cargo.toml`'daki sürüm için (etiket `v<sürüm>`) `docs/release-notes/v<sürüm>.md` notlarıyla bir Release yayınlar. O sürüm zaten yayınlandıysa hiçbir şey yayınlanmaz; önce `Cargo.toml`, `packaging/macos.toml` ve `packaging/windows.toml`'daki sürümü artırın.
+
+İmzalama: sertifikalar depoya secret olarak eklenene kadar macOS'ta ad hoc imzalı, Windows'ta imzasızdır; eklenince CI otomatik imzalar (ve notarize eder). Bkz. `docs/signing.md`.
 
 ## Lisanslar
 Editify MIT lisanslıdır (`LICENSE`). Editify ile birlikte gelen üçüncü taraf bileşenler: FFmpeg (LGPL, GPL bileşen içermez), whisper.cpp (MIT), Whisper modeli (MIT), Montserrat fontu (OFL). Ayrıntılar `LICENSES/THIRD-PARTY.md` dosyasında; paketlerde `licenses/` klasöründe.

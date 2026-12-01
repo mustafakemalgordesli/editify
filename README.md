@@ -8,9 +8,13 @@ A minimal video editor written in Rust with egui. **Nothing to install:** ffmpeg
 Download the file for your platform from the GitHub Releases page:
 
 - **macOS (Apple Silicon):** `Editify-<version>-macos-arm64.dmg`. Open it and drag Editify into Applications.
-  The app isn't signed, so macOS blocks it the first time. Once only: System Settings → Privacy & Security → at the bottom, next to "Editify was blocked", click **Open Anyway**.
+  The app isn't signed with an Apple Developer ID, so macOS blocks it the first time. Once only: double-click Editify, close the warning, then System Settings → Privacy & Security → at the bottom, next to "Editify was blocked", click **Open Anyway** (and confirm with your password).
 - **Windows (x64):** `Editify-<version>-windows-x64-setup.exe` (installer) or `…-portable.zip` (unzip and run `Editify.exe`).
   At the SmartScreen warning, choose **More info → Run anyway**.
+
+**Updates:** Editify checks once a day whether a newer version is out (it only reads the latest version number from GitHub) and shows **New version: x.y.z** in the top bar, which opens the download page. **Project → Help** has **Check for updates** and the switch to turn the daily check off.
+
+**Reporting a problem:** **Project → Help → Open log folder** and attach `editify.log`. It holds the version, your OS, the messages Editify showed and crash details; it stays on your computer (file names and paths can appear in it, so have a look before sending).
 
 You don't need to install anything else. The first time you use automatic subtitles, the speech recognition model is downloaded once from inside the app (~550 MB); after that it works offline.
 
@@ -259,6 +263,8 @@ cargo run --release
 ```
 Branches: work goes to `dev` (pushes there don't run CI; start a build by hand from the Actions tab → build → Run workflow). Open a pull request from `dev` to `main`: it's built and tested on both platforms, and the packages can be downloaded from the run. When it's merged, GitHub Actions builds and tests again and publishes a Release for the version in `Cargo.toml` (tag `v<version>`), with the notes from `docs/release-notes/v<version>.md`. If that version is already released, nothing is published — bump the version in `Cargo.toml`, `packaging/macos.toml` and `packaging/windows.toml` first.
 
+Signing: builds are signed ad hoc on macOS and unsigned on Windows until certificates are added as repository secrets; then CI signs (and notarizes) automatically. See `docs/signing.md`.
+
 ## Licences
 Editify is MIT-licensed (`LICENSE`). Third-party components shipped with Editify: FFmpeg (LGPL, without GPL parts), whisper.cpp (MIT), the Whisper model (MIT), the Montserrat, Bebas Neue, Anton, Oswald, Playfair Display, Pacifico and Caveat fonts (OFL). Details in `LICENSES/THIRD-PARTY.md`; in the packages, in the `licenses/` folder.
 
@@ -285,6 +291,8 @@ src/
   autocut.rs         auto-cut: sound islands, filler detection, cut plan
   cli.rs             `editify enhance` / `editify subtitles` commands
   util.rs            finding the bundled ffmpeg, platform helpers, time formatting
+  logs.rs            the local log file (editify.log) and crash capture
+  update.rs          the daily check for a newer release on GitHub
   subtitles/         Whisper model and transcription, line splitting, style, renderer
   media/probe.rs     duration, size, fps and audio info via ffprobe
   media/decoder.rs   preview frames (ffmpeg → raw RGBA)
