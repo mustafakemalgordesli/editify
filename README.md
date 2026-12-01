@@ -23,7 +23,7 @@ You don't need to install anything else. The first time you use automatic subtit
 - Trimming: in/out points per clip
 - Timeline: reorder clips (drag, or ◀/▶), split at the playhead, delete
 - Timeline zoom, trim by dragging clip edges, audio waveforms (see below)
-- Per-clip speed (0.25x–4x), mute, 90° rotation
+- Per-clip speed (0.25x–4x), **speed ramps** (speed changing smoothly within a clip, with presets), **reverse** playback, **freeze frame**, mute, 90° rotation (see below)
 - Automatic audio enhancement (per clip, see below)
 - Colourful automatic subtitles in English and Turkish (see below)
 - Keyframe animation: position, size and opacity of texts, logos and PiPs, and clip volume, can change over time (see below)
@@ -150,6 +150,14 @@ Types: crossfade; fade through black / white / grey; dissolve; pixelate; zoom in
 
 A transition spreads evenly around the cut and **doesn't change the video's total length**: in the first half the outgoing clip keeps playing while the incoming one waits on its first frame; in the second half it's the other way round. So subtitle, text and music timing doesn't shift. The sound continues through the transition. With short clips the transition is shortened automatically.
 
+## Speed ramps, reverse and freeze frame
+Clip tab:
+- **Speed ramp:** the speed changes smoothly within the clip — for example normal, slow motion on the key moment, then fast. Pick a preset (**Montage**, **Hero**, **Bullet**, **Speed up**, **Slow down**) or set your own keyframes with the **Speed (x)** row (◇ at the playhead; 0.1x–8x). The keyframes belong to the source video's moments, so changing the speed never moves them; on the timeline they show as diamonds at the top of the clip. The sound keeps its pitch, subtitles stay in sync, and the timeline length follows.
+- **Play backwards:** the clip plays from end to start, sound included. The first time, a reversed copy is prepared in the background (in short chunks, so memory stays low); until it's ready the preview shows the clip forwards and export waits. Subtitles are hidden on reversed clips.
+- **❄ Freeze frame:** splits the clip at the playhead and inserts that exact frame as a 2-second still (with the clip's colour, effects and framing). Change its length like any photo.
+
+Preview and export use the same time mapping; tests check a ramped export frame by frame against the curve, its pitch, a reversed export and a freeze frame.
+
 ## Keyframe animation
 The **horizontal / vertical position, scale and opacity** of texts, logos and PiPs, and the **volume** of clips, can change over time.
 - Put the playhead on the item; in the inspector's **Animation (keyframes)** section, the **◇** button next to a property adds a keyframe at that moment. Once a property has keyframes, moving its slider or dragging the item in the preview adds or updates a keyframe at the playhead. **✕** deletes the keyframe at the playhead.
@@ -265,6 +273,7 @@ src/
   media_bin.rs       background details + thumbnails for project media and the library
   i18n.rs            interface language: each text is an English/Turkish pair (l(), t!())
   keyframes.rs       keyframe tracks: eased value curves, conversion to ffmpeg expressions
+  media/reverse.rs   reversed copies (chunked) and freeze-frame grabs
   pip.rs             picture-in-picture: shape mask, border, placement, sound
   voiceover.rs       voiceover takes: mixing, ducking the video's sound
   titles.rs          texts and logos: model, drawing, animation, templates, export filter

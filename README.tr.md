@@ -23,7 +23,7 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Kırpma: klip başına giriş/çıkış noktası
 - Timeline: birden çok klibi sıralama (sürükle ya da ◀/▶), playhead'de bölme, silme
 - Timeline yakınlaştırma, klip kenarını sürükleyerek kırpma, ses dalga formları (aşağıya bakın)
-- Klip başına hız (0.25x–4x), sesi kapatma, 90° döndürme
+- Klip başına hız (0.25x–4x), **hız rampası** (klip içinde yumuşakça değişen hız, hazır ayarlarla), **ters oynatma**, **kare dondurma**, sesi kapatma, 90° döndürme
 - Otomatik ses iyileştirme (klip başına, aşağıya bakın)
 - Renkli otomatik altyazı, Türkçe ve İngilizce (aşağıya bakın)
 - Keyframe animasyonu: yazı, logo ve PiP'lerin konumu, boyutu ve opaklığı; kliplerin ses seviyesi zaman içinde değişebilir (aşağıya bakın)
@@ -148,6 +148,12 @@ Timeline'da iki klibin arasındaki noktanın üstüne gelip **+** işaretine tı
 Türler: çapraz geçiş, siyahtan / beyazdan / griden geçiş, çözülme, pikselleşme, yakınlaşma, silme, kaydırma, yumuşak silme (bu üçü ← → ↑ ↓ yönlerinde), daire açılış / kapanış, daire ve kutu maske, saat yönünde, yatay ve dikey perde. Önizleme her geçişi ffmpeg'in xfade formülleriyle aynı şekilde çizer; bir test tüm türleri gerçek dışa aktarmayla karşılaştırır.
 
 Geçiş kesim noktasının iki yanına eşit yayılır ve **videonun toplam süresini değiştirmez**: ilk yarıda giden klip oynamaya devam eder, gelen klip ilk karesinde bekler; ikinci yarıda tersi. Böylece altyazı, yazı ve müzik zamanlaması kaymaz. Ses geçişte kesintisiz devam eder. Klipler kısaysa geçiş otomatik olarak kısaltılır. Önizleme ve dışa aktarma aynı formülleri kullanır.
+
+## Hız rampası, ters oynatma ve kare dondurma
+Klip sekmesi:
+- **Hız rampası:** hız klip içinde yumuşakça değişir (ör. normal → önemli anda ağır çekim → hızlı). Hazır ayarlar: **Montaj**, **Kahraman**, **Mermi**, **Hızlanan**, **Yavaşlayan**; ya da **Hız (x)** satırıyla kendi keyframe'lerinizi koyun. Keyframe'ler kaynak videonun anlarına bağlıdır; ses perdesi korunur, altyazılar senkron kalır.
+- **Ters oynat:** klip sondan başa oynar (ses dahil). İlk seferde arka planda ters bir kopya hazırlanır; hazır olana kadar önizleme ileri oynatır, dışa aktarma bekler. Ters kliplerde altyazı gösterilmez.
+- **❄ Kareyi dondur:** klibi playhead'de böler ve o kareyi 2 saniyelik durağan klip olarak araya ekler.
 
 ## Keyframe animasyonu
 Yazı, logo ve PiP'lerin **yatay / dikey konumu, ölçeği ve opaklığı**, kliplerin **ses seviyesi** zaman içinde değişebilir.

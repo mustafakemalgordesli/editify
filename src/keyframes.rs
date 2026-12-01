@@ -163,6 +163,20 @@ impl Track {
         }
     }
 
+    /// The track played backwards over `len` seconds (t → len − t).
+    pub fn mirrored(&self, len: f64) -> Track {
+        let mut keys: Vec<Key> = self
+            .keys
+            .iter()
+            .map(|k| Key {
+                t: len - k.t,
+                v: k.v,
+            })
+            .collect();
+        keys.sort_by(|a, b| a.t.total_cmp(&b.t));
+        Track { keys }
+    }
+
     /// A cleaned-up copy from a file: finite, sorted, limited.
     pub fn sanitized(&self) -> Track {
         let mut keys: Vec<Key> = self

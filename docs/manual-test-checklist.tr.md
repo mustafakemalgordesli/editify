@@ -51,6 +51,11 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Geçiş türünü "Daire" ya da "Kaydırma" yap; duraklatıp playhead'i geçişin içinde gezdir: önizleme karışık kareyi gösterir.
 - [ ] Dışa aktarılan videoda yazılar ve geçişler önizlemedeki gibi; toplam süre değişmemiş.
 
+## 3a. Hız rampası, ters oynatma, kare dondurma
+- [ ] Klip sekmesi → Hız rampası → "Kahraman": klip ortada yavaşlar, timeline uzar, ses perdesi değişmez.
+- [ ] "Ters oynat": hazırlanma notu çıkar, sonra klip sesiyle birlikte tersten oynar; dışa aktarım da öyle.
+- [ ] Klibin ortasında "❄ Kareyi dondur": klip bölünür ve araya o karenin 2 sn'lik durağanı gelir.
+
 ## 3b. Keyframe
 - [ ] Bir yazı ekle; playhead başta iken "Yatay"da ◇, sonra playhead'i 2 sn ileri alıp yazıyı önizlemede sürükle: oynatınca yazı iki konum arasında yumuşakça kayar. Timeline'da elmaslar görünür; elması sürükleyince zamanlama değişir.
 - [ ] Bir klipte "Ses (dB)" için iki keyframe (-40 ve 0): ses yavaşça açılır. Dışa aktarımda da aynı.

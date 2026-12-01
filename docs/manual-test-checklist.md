@@ -32,7 +32,12 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 - [ ] Ctrl (⌘ on macOS) + wheel zooms the timeline; "Fit" works.
 - [ ] Ctrl/⌘+Z undoes, Ctrl/⌘+Shift+Z redoes.
 
-## 5. Keyframes
+## 5. Speed ramps, reverse, freeze frame
+- [ ] Clip tab → Speed ramp → "Hero": the clip slows down in the middle; the timeline gets longer; the sound keeps its pitch. Diamonds appear at the top of the clip.
+- [ ] "Play backwards": a progress note appears, then the clip plays backwards with its sound reversed. The export matches.
+- [ ] "❄ Freeze frame" in the middle of a clip: the clip splits and a 2 s still of that frame appears between the halves.
+
+## 5b. Keyframes
 - [ ] Add a text; with the playhead at its start press ◇ next to "X", then move the playhead 2 s on and drag the text in the preview: on playback the text glides smoothly between the two places. Diamonds appear on the timeline; dragging one changes the timing.
 - [ ] On a clip, two "Volume (dB)" keyframes (-40 and 0): the sound fades up. The export sounds the same.
 

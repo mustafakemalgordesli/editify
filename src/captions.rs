@@ -428,8 +428,7 @@ impl EditorApp {
         let opts = self.autocut_opts;
         let plan = crate::autocut::plan(&words, islands, c.in_s, c.out_s, &opts)?;
         let before = c.timeline_len();
-        let speed = c.speed;
-        let removed = before - plan.kept() / speed;
+        let removed = before - plan.kept() / c.avg_speed();
         if removed < 0.05 {
             return Some((0, 0, 0.0));
         }

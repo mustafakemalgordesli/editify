@@ -220,12 +220,13 @@ impl EditorApp {
         let mut remove = None;
         egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
             let c = &mut self.project.clips[idx];
-            let (in_s, out_s, speed) = (c.in_s, c.out_s, c.speed);
+            let (in_s, out_s) = (c.in_s, c.out_s);
+            let timing = c.clone();
             for (ci, cap) in c.captions.iter_mut().enumerate() {
                 if cap.end() <= in_s || cap.start() >= out_s {
                     continue; // trimmed away
                 }
-                let t = clip_start + (cap.start().max(in_s) - in_s) / speed;
+                let t = clip_start + timing.tau_at(cap.start().max(in_s));
                 ui.horizontal(|ui| {
                     let label = RichText::new(fmt_time(t)).monospace().small();
                     let label = if active == Some(ci) { label.color(super::ACCENT) } else { label };
