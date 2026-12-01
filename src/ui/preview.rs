@@ -95,14 +95,14 @@ impl EditorApp {
                     });
                 });
                 if ui
-                    .add_enabled(self.history.can_undo(), egui::Button::new("↶"))
+                    .add_enabled(self.history.can_undo(), super::icons::IconButton::new(super::icons::Icon::Undo))
                     .on_hover_text(t!("Geri al ({})", "Undo ({})", shortcut("Z", false)))
                     .clicked()
                 {
                     self.undo();
                 }
                 if ui
-                    .add_enabled(self.history.can_redo(), egui::Button::new("↷"))
+                    .add_enabled(self.history.can_redo(), super::icons::IconButton::new(super::icons::Icon::Redo))
                     .on_hover_text(t!("Yinele ({})", "Redo ({})", shortcut("Z", true)))
                     .clicked()
                 {
@@ -482,12 +482,11 @@ impl EditorApp {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let has_clips = !self.project.clips.is_empty();
-            let play_label = if self.playing { "⏸" } else { "▶" };
+            let play_icon = if self.playing { super::icons::Icon::Pause } else { super::icons::Icon::Play };
             if ui
                 .add_enabled(
                     has_clips,
-                    egui::Button::new(RichText::new(play_label).size(16.0))
-                        .min_size(Vec2::new(36.0, 22.0)),
+                    super::icons::IconButton::new(play_icon).min_size(Vec2::new(36.0, 0.0)),
                 )
                 .on_hover_text(l("Oynat / Duraklat (Space)", "Play / Pause (Space)"))
                 .clicked()
@@ -495,11 +494,8 @@ impl EditorApp {
                 self.toggle_play();
             }
             let recording = self.recorder.is_some();
-            let rec = egui::Button::new(
-                RichText::new(if recording { "■" } else { "●" })
-                    .color(super::voiceover_panel::RECORD_RED)
-                    .size(14.0),
-            );
+            let rec = super::icons::IconButton::new(if recording { super::icons::Icon::Stop } else { super::icons::Icon::Record })
+                .color(super::voiceover_panel::RECORD_RED);
             if ui
                 .add_enabled(has_clips, rec)
                 .on_hover_text(if recording {
@@ -516,7 +512,7 @@ impl EditorApp {
                 }
             }
             if ui
-                .add_enabled(has_clips, egui::Button::new("⏮"))
+                .add_enabled(has_clips, super::icons::IconButton::new(super::icons::Icon::ToStart))
                 .on_hover_text(l("Başa dön (Home)", "Go to start (Home)"))
                 .clicked()
             {

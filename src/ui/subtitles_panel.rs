@@ -250,7 +250,7 @@ impl EditorApp {
                     {
                         self.caption_edit = Some((clip_id, ci, cap.text()));
                     }
-                    if ui.small_button("✕").on_hover_text(l("Satırı sil", "Delete line")).clicked() {
+                    if ui.add(super::icons::IconButton::new(super::icons::Icon::Close).small()).on_hover_text(l("Satırı sil", "Delete line")).clicked() {
                         remove = Some(ci);
                     }
                 });

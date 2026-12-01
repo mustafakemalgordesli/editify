@@ -78,7 +78,7 @@ impl EditorApp {
                                         delete = Some(p.clone());
                                     }
                                     if ui
-                                        .small_button("✕")
+                                        .add(super::icons::IconButton::new(super::icons::Icon::Close).small())
                                         .on_hover_text(l(
                                             "Listeden kaldır (dosya silinmez)",
                                             "Remove from the list (the file isn't deleted)",

@@ -1,3 +1,4 @@
+mod icons;
 mod inspector;
 mod keyframe_ui;
 mod media_panel;

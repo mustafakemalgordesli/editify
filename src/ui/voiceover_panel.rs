@@ -19,14 +19,12 @@ impl EditorApp {
             let (elapsed, level) = (r.elapsed(), r.level());
             ui.horizontal(|ui| {
                 if ui
-                    .button(
-                        RichText::new(l("■ Kaydı durdur", "■ Stop recording")).color(RECORD_RED),
-                    )
+                    .add(super::icons::IconButton::with_text(super::icons::Icon::Stop, l("Kaydı durdur", "Stop recording")).color(RECORD_RED))
                     .clicked()
                 {
                     self.pause();
                 }
-                ui.label(RichText::new(format!("● {}", fmt_time(elapsed))).color(RECORD_RED));
+                ui.label(RichText::new(fmt_time(elapsed)).color(RECORD_RED));
             });
             // Level meter: green, yellow near clipping, red when clipping.
             let (rect, _) =
@@ -58,7 +56,7 @@ impl EditorApp {
             if ui
                 .add_enabled(
                     !self.project.clips.is_empty(),
-                    egui::Button::new(RichText::new(l("● Kaydet", "● Record")).color(RECORD_RED)),
+                    super::icons::IconButton::with_text(super::icons::Icon::Record, l("Kaydet", "Record")).color(RECORD_RED),
                 )
                 .on_hover_text(l(
                     "Playhead'den oynatarak mikrofondan kaydeder (R)",
@@ -113,7 +111,7 @@ impl EditorApp {
                     }
                 });
             if ui
-                .small_button("⟳")
+                .add(super::icons::IconButton::new(super::icons::Icon::Refresh).small())
                 .on_hover_text(l(
                     "Mikrofon listesini yenile",
                     "Refresh the microphone list",
