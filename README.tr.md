@@ -267,6 +267,8 @@ cargo run --release
 ```
 Branch'ler: geliştirme `dev`'e gider (oraya push CI çalıştırmaz; elle derlemek için Actions → build → Run workflow). `dev`'den `main`'e pull request açın: iki platformda derlenip test edilir, paketler o çalıştırmadan indirilebilir. Merge edildiğinde GitHub Actions yeniden derleyip test eder ve `Cargo.toml`'daki sürüm için (etiket `v<sürüm>`) `docs/release-notes/v<sürüm>.md` notlarıyla bir Release yayınlar. O sürüm zaten yayınlandıysa hiçbir şey yayınlanmaz; önce `Cargo.toml`, `packaging/macos.toml` ve `packaging/windows.toml`'daki sürümü artırın.
 
+Sadece web sitesini, dokümanları ya da README'leri değiştiren PR ve merge'lerde macOS/Windows derlemeleri atlanır (`scripts/app-changed.sh` karar verir; atlanan kontroller geçmiş sayılır).
+
 Web sitesi: `site/` klasöründeki tanıtım sayfası (düz HTML, CSS ve JS, sunucu yok) `main`'de `site/` değiştiğinde `.github/workflows/pages.yml` ile GitHub Pages'e yayınlanır. Yerelde görmek için: `python3 -m http.server -d site`.
 
 İmzalama: sertifikalar depoya secret olarak eklenene kadar macOS'ta ad hoc imzalı, Windows'ta imzasızdır; eklenince CI otomatik imzalar (ve notarize eder). Bkz. `docs/signing.md`.

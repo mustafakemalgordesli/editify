@@ -63,6 +63,8 @@
     "sup.gh": "GitHub'da gör",
     "foot.made": "Rust, egui, ffmpeg ve Whisper ile yapıldı.",
     "size": "{size} MB",
+    "theme.toLight": "Açık temaya geç",
+    "theme.toDark": "Koyu temaya geç",
   };
 
   // ---------- language ----------
@@ -73,6 +75,8 @@
   Object.assign(EN, {
     "meta.version": "Version {v}",
     "size": "{size} MB",
+    "theme.toLight": "Switch to light theme",
+    "theme.toDark": "Switch to dark theme",
   });
 
   let lang = localStorage.getItem("editify-lang")
@@ -91,6 +95,7 @@
     btn.textContent = lang === "tr" ? "EN" : "TR";
     btn.setAttribute("aria-label", lang === "tr" ? "Switch to English" : "Türkçeye geç");
     renderDownloads();
+    applyTheme();
   }
 
   document.querySelector(".lang").addEventListener("click", () => {
@@ -98,6 +103,33 @@
     localStorage.setItem("editify-lang", lang);
     applyLang();
   });
+
+  // ---------- theme ----------
+  // First visit: the system's theme. The header button picks light or dark
+  // and remembers it (applied before paint by the inline script in <head>).
+  const systemDark = matchMedia("(prefers-color-scheme: dark)");
+  const effectiveTheme = () =>
+    document.documentElement.dataset.theme || (systemDark.matches ? "dark" : "light");
+
+  function applyTheme() {
+    const theme = effectiveTheme();
+    const chosen = document.documentElement.dataset.theme;
+    // The screenshot follows the page: a chosen theme overrides the system one.
+    document.getElementById("shot-light").media = chosen
+      ? (chosen === "light" ? "all" : "not all")
+      : "(prefers-color-scheme: light)";
+    const btn = document.querySelector(".theme");
+    btn.setAttribute("aria-label", theme === "dark" ? t("theme.toLight") : t("theme.toDark"));
+    btn.title = btn.getAttribute("aria-label");
+  }
+
+  document.querySelector(".theme").addEventListener("click", () => {
+    const next = effectiveTheme() === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem("editify-theme", next); } catch { /* private mode */ }
+    applyTheme();
+  });
+  systemDark.addEventListener("change", applyTheme);
 
   // ---------- downloads ----------
   // Which system the visitor is on; "" when we can't tell (phones, Linux).

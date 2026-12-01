@@ -15,8 +15,10 @@
   color-scheme: light dark;
 }
 
+/* Dark: follows the system unless the visitor picked a theme with the
+   header button (stored as data-theme on <html>). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0f0f12;
     --bg-2: #16161b;
     --card: #1a1a20;
@@ -27,8 +29,23 @@
     --accent-2: #ffb347;
     --accent-text: #1a0e08;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 20px 48px -16px rgb(0 0 0 / 0.7);
+    color-scheme: dark;
   }
 }
+:root[data-theme="dark"] {
+  --bg: #0f0f12;
+  --bg-2: #16161b;
+  --card: #1a1a20;
+  --text: #ecebe8;
+  --muted: #a19e98;
+  --line: #2b2b33;
+  --accent: #ff7a4d;
+  --accent-2: #ffb347;
+  --accent-text: #1a0e08;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 20px 48px -16px rgb(0 0 0 / 0.7);
+  color-scheme: dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
 
 * { box-sizing: border-box; }
 
@@ -75,6 +92,21 @@ img { max-width: 100%; height: auto; display: block; }
   border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; cursor: pointer;
 }
 .lang:hover { border-color: var(--muted); }
+.theme {
+  display: inline-grid; place-items: center; width: 32px; height: 28px; padding: 0;
+  color: var(--text); background: transparent; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 999px;
+}
+.theme:hover { border-color: var(--muted); }
+.theme svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+/* Show the moon in light mode (switch to dark) and the sun in dark mode. */
+.theme .sun { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .theme .sun { display: block; }
+  :root:not([data-theme="light"]) .theme .moon { display: none; }
+}
+:root[data-theme="dark"] .theme .sun { display: block; }
+:root[data-theme="dark"] .theme .moon { display: none; }
 
 /* ---- hero ---- */
 .hero { text-align: center; padding: 72px 0 40px; }
