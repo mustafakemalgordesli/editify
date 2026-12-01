@@ -1,5 +1,9 @@
 # Editify
 
+[![İndir](https://img.shields.io/github/v/release/mustafakemalgordesli/editify?label=indir&color=2ea44f)](https://github.com/mustafakemalgordesli/editify/releases/latest)
+
+**[⬇ Son sürümü indir](https://github.com/mustafakemalgordesli/editify/releases/latest)** · macOS (Apple Silicon): `.dmg` · Windows (x64): kurulum `.exe` ya da taşınabilir `.zip`
+
 <a href="https://buymeacoffee.com/mustafakemalgordesli"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="41" width="174"></a>
 
 Editify işine yaradıysa geliştirilmesine destek olabilirsin: [buymeacoffee.com/mustafakemalgordesli](https://buymeacoffee.com/mustafakemalgordesli)
@@ -9,7 +13,7 @@ Editify işine yaradıysa geliştirilmesine destek olabilirsin: [buymeacoffee.co
 Rust + egui ile yazılmış minimal bir video editörü. **Kurulum gerektirmez:** ffmpeg ve konuşma tanıma (Whisper) uygulamanın içinde gelir.
 
 ## İndirme ve ilk açılış
-GitHub Releases sayfasından platformuna uygun dosyayı indir:
+[GitHub Releases sayfasından](https://github.com/mustafakemalgordesli/editify/releases/latest) platformuna uygun dosyayı indir:
 
 - **macOS (Apple Silicon):** `Editify-<sürüm>-macos-arm64.dmg`. Aç, Editify'ı Uygulamalar klasörüne sürükle.
   Uygulama Apple Developer ID ile imzalı olmadığı için ilk açılışta macOS engeller. Bir kez şunu yap: Editify'a çift tıkla, uyarıyı kapat, sonra Sistem Ayarları → Gizlilik ve Güvenlik → en altta "Editify engellendi" yanındaki **Yine de Aç** (parolanla onayla).

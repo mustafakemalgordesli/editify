@@ -1,5 +1,9 @@
 # Editify
 
+[![Download](https://img.shields.io/github/v/release/mustafakemalgordesli/editify?label=download&color=2ea44f)](https://github.com/mustafakemalgordesli/editify/releases/latest)
+
+**[⬇ Download the latest version](https://github.com/mustafakemalgordesli/editify/releases/latest)** · macOS (Apple Silicon): `.dmg` · Windows (x64): installer `.exe` or portable `.zip`
+
 <a href="https://buymeacoffee.com/mustafakemalgordesli"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="41" width="174"></a>
 
 If Editify is useful to you, you can support its development: [buymeacoffee.com/mustafakemalgordesli](https://buymeacoffee.com/mustafakemalgordesli)
@@ -9,7 +13,7 @@ If Editify is useful to you, you can support its development: [buymeacoffee.com/
 A minimal video editor written in Rust with egui. **Nothing to install:** ffmpeg and speech recognition (Whisper) ship inside the app.
 
 ## Download and first launch
-Download the file for your platform from the GitHub Releases page:
+Download the file for your platform from the [GitHub Releases page](https://github.com/mustafakemalgordesli/editify/releases/latest):
 
 - **macOS (Apple Silicon):** `Editify-<version>-macos-arm64.dmg`. Open it and drag Editify into Applications.
   The app isn't signed with an Apple Developer ID, so macOS blocks it the first time. Once only: double-click Editify, close the warning, then System Settings → Privacy & Security → at the bottom, next to "Editify was blocked", click **Open Anyway** (and confirm with your password).
