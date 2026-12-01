@@ -129,11 +129,24 @@ h1 {
 /* Support line under the downloads: smaller, so it doesn't read as a download. */
 .hero-support {
   display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;
-  margin: 22px auto 0; padding-top: 18px; max-width: 560px;
+  margin: 22px auto 0; padding-top: 18px; max-width: 680px;
   border-top: 1px solid var(--line);
 }
 .hero-support p { margin: 0; font-size: 14.5px; color: var(--muted); }
+.pills { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .bmc-small { padding: 7px 14px; border-radius: 999px; font-size: 14px; }
+.star-pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 7px 14px; border-radius: 999px; font-size: 14px; font-weight: 700;
+  text-decoration: none; color: var(--text);
+  background: var(--card); border: 1px solid var(--line);
+}
+.star-pill:hover { border-color: var(--muted); }
+.star-pill .gh { width: 16px; height: 16px; }
+.star-count {
+  font-weight: 600; color: var(--muted);
+  padding-left: 8px; border-left: 1px solid var(--line);
+}
 
 .meta { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
 

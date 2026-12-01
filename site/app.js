@@ -20,7 +20,8 @@
     "cta.win": "Windows için indir",
     "cta.win.sub": "64 bit · kurulum .exe",
     "cta.other": "Taşınabilir .zip ve diğer indirmeler",
-    "hero.support": "Editify ücretsiz ve açık kaynak. İşine yaradıysa destek olabilirsin:",
+    "hero.support": "Editify ücretsiz ve açık kaynak. İşine yaradıysa destek olabilir ya da yıldız verebilirsin:",
+    "hero.star": "GitHub'da yıldız ver",
     "meta.loading": "Son sürüm",
     "meta.version": "Sürüm {v}",
     "shot.alt": "Editify penceresi: solda medya, ortada başlık ve altyazılı video önizlemesi, sağda ayarlar, altta klipler, başlık, konuşma kaydı ve müzik olan timeline.",
@@ -145,6 +146,22 @@
     }
   }
 
+  // Star count on the GitHub pill (left out if GitHub can't be reached).
+  async function loadStars() {
+    try {
+      const res = await fetch(`https://api.github.com/repos/${REPO}`, { headers: { Accept: "application/vnd.github+json" } });
+      if (!res.ok) return;
+      const { stargazers_count: n } = await res.json();
+      if (typeof n !== "number") return;
+      const el = document.getElementById("star-count");
+      el.textContent = `★ ${n}`;
+      el.hidden = false;
+    } catch {
+      // No count; the button still works.
+    }
+  }
+
   applyLang();
   loadRelease();
+  loadStars();
 })();
