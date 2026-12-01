@@ -368,9 +368,10 @@ impl EditorApp {
                             .iter()
                             .map(|v| v.captions.len())
                             .sum::<usize>();
+                    let ps = crate::i18n::plural_s(n);
                     self.info(t!(
                         "Altyazı hazır ({n} satır)",
-                        "Subtitles ready ({n} lines)"
+                        "Subtitles ready ({n} line{ps})"
                     ));
                 }
             }

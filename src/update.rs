@@ -8,6 +8,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow};
 use serde::Deserialize;
 
+use crate::i18n::l;
+
 const LATEST_API: &str = "https://api.github.com/repos/mustafakemalgordesli/editify/releases/latest";
 
 /// A release newer than this build.
@@ -48,12 +50,12 @@ pub fn check(current: &str) -> Result<Option<Release>> {
             )),
             e => anyhow!(e),
         })?;
-    let body = resp.body_mut().read_to_string().context("reading the reply")?;
+    let body = resp.body_mut().read_to_string().context(l("Yanıt okunamadı", "Couldn't read the reply"))?;
     parse(&body, current)
 }
 
 fn parse(body: &str, current: &str) -> Result<Option<Release>> {
-    let latest: LatestJson = serde_json::from_str(body).context("unexpected reply")?;
+    let latest: LatestJson = serde_json::from_str(body).context(l("Beklenmeyen yanıt", "Unexpected reply"))?;
     if latest.draft || latest.prerelease {
         return Ok(None);
     }

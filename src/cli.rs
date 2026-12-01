@@ -189,12 +189,11 @@ pub fn subtitles(args: &[String]) -> Result<()> {
         .with_context(|| t!("{} yazılamadı", "Couldn't write {}", output.display()))?;
     eprintln!(
         "{}",
-        t!(
-            "{} satır → {}",
-            "{} lines → {}",
-            items.len(),
-            output.display()
-        )
+        {
+            let (n, out) = (items.len(), output.display());
+            let ps = crate::i18n::plural_s(n);
+            t!("{n} satır → {out}", "{n} line{ps} → {out}")
+        }
     );
     Ok(())
 }

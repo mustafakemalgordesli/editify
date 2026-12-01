@@ -56,7 +56,7 @@ impl EditorApp {
             if ui
                 .add_enabled(
                     !self.project.clips.is_empty(),
-                    super::icons::IconButton::with_text(super::icons::Icon::Record, l("Kaydet", "Record")).color(RECORD_RED),
+                    super::icons::IconButton::with_text(super::icons::Icon::Record, l("Kayda başla", "Record")).color(RECORD_RED),
                 )
                 .on_hover_text(l(
                     "Playhead'den oynatarak mikrofondan kaydeder (R)",
@@ -309,11 +309,11 @@ impl EditorApp {
             }
             crate::subtitles::CaptionJob::Idle if !v.captions.is_empty() => {
                 ui.label(
-                    RichText::new(t!(
-                        "{} altyazı satırı",
-                        "{} subtitle lines",
-                        v.captions.len()
-                    ))
+                    RichText::new({
+                        let n = v.captions.len();
+                        let ps = crate::i18n::plural_s(n);
+                        t!("{n} altyazı satırı", "{n} subtitle line{ps}")
+                    })
                     .small()
                     .color(weak),
                 );

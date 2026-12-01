@@ -59,6 +59,12 @@ pub fn l(tr: &'static str, en: &'static str) -> &'static str {
     if self::en() { en } else { tr }
 }
 
+/// The English plural ending for a count: `t!("{n} klip", "{n} clip{ps}")`
+/// with `let ps = plural_s(n);` (Turkish nouns don't change after a number).
+pub fn plural_s(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
+}
+
 /// Colour names in the palettes, which are stored in Turkish.
 pub fn color_name(tr: &'static str) -> &'static str {
     if !en() {
@@ -93,6 +99,17 @@ macro_rules! t {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn english_plurals_follow_the_count() {
+        let msg = |n: usize| {
+            let ps = plural_s(n);
+            format!("{n} clip{ps}")
+        };
+        assert_eq!(msg(1), "1 clip");
+        assert_eq!(msg(0), "0 clips");
+        assert_eq!(msg(2), "2 clips");
+    }
 
     #[test]
     fn detects_turkish_locales() {

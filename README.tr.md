@@ -103,7 +103,7 @@ Altyazılar klibe ya da konuşma kaydına bağlıdır: kırpar, hızlandırır y
 - Metin birden çok satır olabilir (Enter ile yeni satır). Türkçe karakterler desteklenir.
 - Başlangıç/bitiş süresi, boyut, yazı rengi (hazır renkler ya da renk seçici), kenarlık ya da **arka plan kutusu**.
 - Konum: Üst / Orta / Alt düğmeleri ya da yazıyı **önizlemede sürükleyerek** istediğin yere taşı.
-- Animasyon: Yok, Belirme, Büyüyerek, Kayarak. Yazı aynı şekilde kaybolur.
+- Animasyon: Yok, Belirerek, Büyüyerek, Kayarak. Yazı aynı şekilde kaybolur.
 - Timeline'ın üstündeki mor şeritte her yazının ne zaman göründüğü görülür; şeridi sürükleyerek yazıyı zamanda kaydırabilirsin.
 - Seçili yazı, Yazı sekmesi açıkken Delete ile silinir. Yazılar geri al/yinele ve proje dosyasına dahildir.
 
@@ -181,7 +181,7 @@ Medyada bir videoya sağ tık → **Resim içinde resim olarak ekle** (playhead'
 - PiP'ler altyazıların ve yazıların altında, videonun üstündedir. Önizleme ve dışa aktarma aynı filtre zincirini (şekil maskesi ve kenarlık dahil) kullanır.
 
 ## Seslendirme
-Transport çubuğundaki kırmızı **●** düğmesi (ya da **R** tuşu, ya da **Ses** sekmesi → **● Kaydet**): video playhead'den oynar, siz mikrofona konuşursunuz. **Space**, **R** ya da **Esc** ile durdurun; kayıt başladığınız ana yerleşir. Ses sekmesinde kayıt süresi ve seviye göstergesi görünür.
+Transport çubuğundaki kırmızı **●** düğmesi (ya da **R** tuşu, ya da **Ses** sekmesi → **● Kayda başla**): video playhead'den oynar, siz mikrofona konuşursunuz. **Space**, **R** ya da **Esc** ile durdurun; kayıt başladığınız ana yerleşir. Ses sekmesinde kayıt süresi ve seviye göstergesi görünür.
 - Kayıtlar timeline'da kliplerin altındaki turuncu şeritte görünür (dalga formuyla); sürükleyerek zamanda kaydırın, tıklayıp Ses sekmesinde düzenleyin (başlangıç, ses seviyesi), Delete ile silin.
 - **Sesi otomatik iyileştir** (varsayılan açık): gürültü azaltma, EQ, kompresör, de-esser ve loudness zinciri her kayda uygulanır.
 - **Video sesini kıs:** seslendirme sırasında videonun kendi sesi kısılır (varsayılan yaklaşık -12 dB); müzik de seslendirmenin altında kısılır.

@@ -1066,8 +1066,8 @@ impl EditorApp {
                     Stroke::new(1.0, Color32::from_gray(20)),
                 ));
                 let resp = resp.on_hover_text(l(
-                    "Keyframe: tıkla git, sürükle taşı, sağ tık sil",
-                    "Keyframe: click to go there, drag to move, right-click to delete",
+                    "Keyframe: tıkla: oraya git · sürükle: taşı · sağ tık: sil",
+                    "Keyframe: click: go there · drag: move · right-click: delete",
                 ));
                 if resp.clicked() {
                     key_seek = Some(start + kt);

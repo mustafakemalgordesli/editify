@@ -1594,7 +1594,7 @@ impl EditorApp {
         }
         if self.playhead >= self.project.duration() - 0.1 {
             self.error(l(
-                "Playhead videonun sonunda; kayda başlamak için geri alın",
+                "Playhead videonun sonunda; kayda başlamak için playhead'i geriye taşıyın",
                 "The playhead is at the end; move it back to record",
             ));
             return;

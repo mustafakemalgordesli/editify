@@ -51,13 +51,13 @@ impl EditorApp {
         let (clips, takes) = self.project.caption_sources(self.caption_source);
         let what = match (clips.len(), takes.len()) {
             (0, 0) => l(
-                "Yazıya dökülecek ses yok. Konuşma ayrı bir ses dosyasındaysa onu \"Konuşma\" olarak ekleyin.",
-                "Nothing to transcribe. If the speech is in a separate audio file, add it as \"Speech\".",
+                "Yazıya dökülecek ses yok. Konuşma ayrı bir ses dosyasındaysa onu \"Konuşma / anlatım\" olarak ekleyin.",
+                "Nothing to transcribe. If the speech is in a separate audio file, add it as \"Speech / narration\".",
             )
             .to_string(),
             (c, 0) => t!(
-                "{c} klibin kendi sesinden. Konuşma ayrı bir ses dosyasındaysa onu \"Konuşma\" olarak ekleyin.",
-                "From the sound of {c} clip(s). If the speech is in a separate audio file, add it as \"Speech\"."
+                "{c} klibin kendi sesinden. Konuşma ayrı bir ses dosyasındaysa onu \"Konuşma / anlatım\" olarak ekleyin.",
+                "From the sound of {c} clip(s). If the speech is in a separate audio file, add it as \"Speech / narration\"."
             ),
             (0, v) => t!(
                 "{v} konuşma kaydından (videonun sesi kullanılmaz).",

@@ -527,8 +527,8 @@ impl EditorApp {
             }
             ui.label(
                 RichText::new(l(
-                    "Videonun altında çalar, konuşma olunca kısılır. Tek müzik olur (ilk dosya).",
-                    "Plays under the video and dips while someone speaks. One song (the first file).",
+                    "Videonun altında çalar, biri konuşunca kısılır. Projede tek müzik olur: ilk dosya kullanılır.",
+                    "Plays under the video and dips while someone speaks. A project has one song: the first file is used.",
                 ))
                 .small()
                 .color(ui.visuals().weak_text_color()),
