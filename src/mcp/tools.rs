@@ -24,65 +24,67 @@ pub enum Output {
         png: Vec<u8>,
         note: Value,
     },
+    /// Several PNG pictures, each with its note.
+    Images(Vec<(Vec<u8>, Value)>),
 }
 
-struct Tool {
-    name: &'static str,
-    description: &'static str,
-    schema: fn() -> Value,
+pub(super) struct Tool {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub schema: fn() -> Value,
     /// Only looks; changes nothing.
-    read_only: bool,
+    pub read_only: bool,
     /// May remove or overwrite things outside undo (files on disk, unsaved work).
-    destructive: bool,
-    run: fn(&Ui, &Value) -> Result<Output>,
+    pub destructive: bool,
+    pub run: fn(&Ui, &Value) -> Result<Output>,
 }
 
 // ---------- schema helpers ----------
 
-fn object(props: Value, required: &[&str]) -> Value {
+pub(super) fn object(props: Value, required: &[&str]) -> Value {
     json!({"type": "object", "properties": props, "required": required})
 }
 
-fn none() -> Value {
+pub(super) fn none() -> Value {
     object(json!({}), &[])
 }
 
 /// The serde names of an enum's values, for a JSON Schema `enum`.
-fn names<T: Serialize>(all: &[T]) -> Value {
+pub(super) fn names<T: Serialize>(all: &[T]) -> Value {
     serde_json::to_value(all).unwrap_or_default()
 }
 
-fn kind_schema(kinds: &[&str]) -> Value {
+pub(super) fn kind_schema(kinds: &[&str]) -> Value {
     json!({"type": "string", "enum": kinds, "description": "Which kind of item `id` refers to."})
 }
 
-fn num(desc: &str) -> Value {
+pub(super) fn num(desc: &str) -> Value {
     json!({"type": "number", "description": desc})
 }
 
-fn int(desc: &str) -> Value {
+pub(super) fn int(desc: &str) -> Value {
     json!({"type": "integer", "minimum": 0, "description": desc})
 }
 
-fn text(desc: &str) -> Value {
+pub(super) fn text(desc: &str) -> Value {
     json!({"type": "string", "description": desc})
 }
 
-fn boolean(desc: &str) -> Value {
+pub(super) fn boolean(desc: &str) -> Value {
     json!({"type": "boolean", "description": desc})
 }
 
-fn patch(desc: &str) -> Value {
+pub(super) fn patch(desc: &str) -> Value {
     json!({"type": "object", "description": desc, "additionalProperties": true})
 }
 
-fn paths(desc: &str) -> Value {
+pub(super) fn paths(desc: &str) -> Value {
     json!({"type": "array", "items": {"type": "string"}, "minItems": 1, "description": desc})
 }
 
 // ---------- argument helpers ----------
 
-fn opt_f64(a: &Value, key: &str) -> Result<Option<f64>> {
+pub(super) fn opt_f64(a: &Value, key: &str) -> Result<Option<f64>> {
     match a.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
@@ -93,11 +95,11 @@ fn opt_f64(a: &Value, key: &str) -> Result<Option<f64>> {
     }
 }
 
-fn req_f64(a: &Value, key: &str) -> Result<f64> {
+pub(super) fn req_f64(a: &Value, key: &str) -> Result<f64> {
     opt_f64(a, key)?.ok_or_else(|| anyhow!("`{key}` is required"))
 }
 
-fn opt_u64(a: &Value, key: &str) -> Result<Option<u64>> {
+pub(super) fn opt_u64(a: &Value, key: &str) -> Result<Option<u64>> {
     match a.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
@@ -107,11 +109,11 @@ fn opt_u64(a: &Value, key: &str) -> Result<Option<u64>> {
     }
 }
 
-fn req_u64(a: &Value, key: &str) -> Result<u64> {
+pub(super) fn req_u64(a: &Value, key: &str) -> Result<u64> {
     opt_u64(a, key)?.ok_or_else(|| anyhow!("`{key}` is required"))
 }
 
-fn opt_bool(a: &Value, key: &str) -> Result<Option<bool>> {
+pub(super) fn opt_bool(a: &Value, key: &str) -> Result<Option<bool>> {
     match a.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
@@ -121,7 +123,7 @@ fn opt_bool(a: &Value, key: &str) -> Result<Option<bool>> {
     }
 }
 
-fn opt_str<'a>(a: &'a Value, key: &str) -> Result<Option<&'a str>> {
+pub(super) fn opt_str<'a>(a: &'a Value, key: &str) -> Result<Option<&'a str>> {
     match a.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
@@ -131,11 +133,11 @@ fn opt_str<'a>(a: &'a Value, key: &str) -> Result<Option<&'a str>> {
     }
 }
 
-fn req_str<'a>(a: &'a Value, key: &str) -> Result<&'a str> {
+pub(super) fn req_str<'a>(a: &'a Value, key: &str) -> Result<&'a str> {
     opt_str(a, key)?.ok_or_else(|| anyhow!("`{key}` is required"))
 }
 
-fn opt_ids(a: &Value, key: &str) -> Result<Option<Vec<u64>>> {
+pub(super) fn opt_ids(a: &Value, key: &str) -> Result<Option<Vec<u64>>> {
     match a.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Array(v)) => v
@@ -147,7 +149,7 @@ fn opt_ids(a: &Value, key: &str) -> Result<Option<Vec<u64>>> {
     }
 }
 
-fn abs_path(s: &str) -> Result<PathBuf> {
+pub(super) fn abs_path(s: &str) -> Result<PathBuf> {
     let p = PathBuf::from(s);
     if !p.is_absolute() {
         bail!("`{s}` isn't an absolute path");
@@ -155,7 +157,7 @@ fn abs_path(s: &str) -> Result<PathBuf> {
     Ok(p)
 }
 
-fn existing_path(s: &str) -> Result<PathBuf> {
+pub(super) fn existing_path(s: &str) -> Result<PathBuf> {
     let p = abs_path(s)?;
     if !p.exists() {
         bail!("file not found: {s}");
@@ -163,7 +165,7 @@ fn existing_path(s: &str) -> Result<PathBuf> {
     Ok(p)
 }
 
-fn req_paths(a: &Value, key: &str) -> Result<Vec<PathBuf>> {
+pub(super) fn req_paths(a: &Value, key: &str) -> Result<Vec<PathBuf>> {
     let list = a
         .get(key)
         .and_then(Value::as_array)
@@ -180,7 +182,7 @@ fn req_paths(a: &Value, key: &str) -> Result<Vec<PathBuf>> {
         .collect()
 }
 
-fn req_patch(a: &Value) -> Result<Value> {
+pub(super) fn req_patch(a: &Value) -> Result<Value> {
     let p = a.get("patch").cloned().unwrap_or(Value::Null);
     if !p.is_object() {
         bail!("`patch` must be an object with the fields to change");
@@ -189,44 +191,44 @@ fn req_patch(a: &Value) -> Result<Value> {
 }
 
 /// Applies a partial JSON object to any serde value.
-fn patch_value<T: Serialize + DeserializeOwned>(cur: &T, p: &Value) -> Result<T> {
+pub(super) fn patch_value<T: Serialize + DeserializeOwned>(cur: &T, p: &Value) -> Result<T> {
     let mut v = serde_json::to_value(cur)?;
     merge_json(&mut v, p);
     serde_json::from_value(v).map_err(|e| anyhow!("invalid fields: {e}"))
 }
 
-fn parse<T: DeserializeOwned>(v: &Value, what: &str) -> Result<T> {
+pub(super) fn parse<T: DeserializeOwned>(v: &Value, what: &str) -> Result<T> {
     serde_json::from_value(v.clone()).map_err(|e| anyhow!("invalid {what}: {e}"))
 }
 
 // ---------- editor helpers ----------
 
-fn clip_index(app: &EditorApp, id: u64) -> Result<usize> {
+pub(super) fn clip_index(app: &EditorApp, id: u64) -> Result<usize> {
     app.project
         .index_of(id)
         .ok_or_else(|| anyhow!("no clip with id {id}"))
 }
 
-fn title_index(app: &EditorApp, id: u64) -> Result<usize> {
+pub(super) fn title_index(app: &EditorApp, id: u64) -> Result<usize> {
     app.project
         .title_index(id)
         .ok_or_else(|| anyhow!("no title with id {id}"))
 }
 
-fn pip_index(app: &EditorApp, id: u64) -> Result<usize> {
+pub(super) fn pip_index(app: &EditorApp, id: u64) -> Result<usize> {
     app.project
         .pip_index(id)
         .ok_or_else(|| anyhow!("no picture-in-picture with id {id}"))
 }
 
-fn take_index(app: &EditorApp, id: u64) -> Result<usize> {
+pub(super) fn take_index(app: &EditorApp, id: u64) -> Result<usize> {
     app.project
         .voiceover_index(id)
         .ok_or_else(|| anyhow!("no speech take with id {id}"))
 }
 
 /// The editor's last message, to pass on what an action reported.
-fn message(app: &EditorApp) -> Value {
+pub(super) fn message(app: &EditorApp) -> Value {
     app.message
         .as_ref()
         .map(|(m, err)| json!({"text": m, "error": err}))
@@ -234,7 +236,7 @@ fn message(app: &EditorApp) -> Value {
 }
 
 /// Runs an action that reports failure through the editor's message line.
-fn report(app: &mut EditorApp, action: impl FnOnce(&mut EditorApp)) -> Result<Value> {
+pub(super) fn report(app: &mut EditorApp, action: impl FnOnce(&mut EditorApp)) -> Result<Value> {
     app.message = None;
     action(app);
     match &app.message {
@@ -243,24 +245,24 @@ fn report(app: &mut EditorApp, action: impl FnOnce(&mut EditorApp)) -> Result<Va
     }
 }
 
-fn refresh(app: &mut EditorApp) {
+pub(super) fn refresh(app: &mut EditorApp) {
     app.project.touch();
     app.seek(app.playhead);
 }
 
-fn json(v: Result<Value>) -> Result<Output> {
+pub(super) fn json(v: Result<Value>) -> Result<Output> {
     v.map(Output::Json)
 }
 
-fn ok() -> Result<Value> {
+pub(super) fn ok() -> Result<Value> {
     Ok(json!({"ok": true}))
 }
 
 // ---------- tools ----------
 
-const PROJECT_STATE_HINT: &str = "Call get_project_state to see the result.";
+pub(super) const PROJECT_STATE_HINT: &str = "Call get_project_state to see the result.";
 
-fn tools() -> &'static [Tool] {
+pub(super) fn tools() -> &'static [Tool] {
     &[
         // ----- project -----
         Tool {
@@ -332,8 +334,8 @@ fn tools() -> &'static [Tool] {
                         "clips": app.project.clips.len(),
                         "missing_media": missing,
                         "note": missing.as_ref().map(|_| "Some media files weren't found; Editify \
-                            shows a dialog asking the user to locate them. Edits are refused until \
-                            the user closes it."),
+                            shows a dialog to locate them; answer it with relink_media (or the \
+                            user can). Edits are refused until it is closed."),
                     }))
                 }))
             },
@@ -1667,7 +1669,7 @@ fn tools() -> &'static [Tool] {
     ]
 }
 
-fn state_edits(c: &crate::project::Clip) -> Value {
+pub(super) fn state_edits(c: &crate::project::Clip) -> Value {
     let mut v = crate::project_file::clip_edits_json(c);
     if let Some(o) = v.as_object_mut() {
         o.remove("captions");
@@ -1676,7 +1678,7 @@ fn state_edits(c: &crate::project::Clip) -> Value {
     v
 }
 
-fn add_to_timeline(ui: &Ui, a: &Value) -> Result<Output> {
+pub(super) fn add_to_timeline(ui: &Ui, a: &Value) -> Result<Output> {
     use crate::media_bin::{Kind, kind_of};
     let files = req_paths(a, "paths")?;
     let role = req_str(a, "role")?.to_string();
@@ -1799,7 +1801,7 @@ fn add_to_timeline(ui: &Ui, a: &Value) -> Result<Output> {
     }))
 }
 
-fn add_title(ui: &Ui, a: &Value) -> Result<Output> {
+pub(super) fn add_title(ui: &Ui, a: &Value) -> Result<Output> {
     let start = opt_f64(a, "start")?;
     let end = opt_f64(a, "end")?;
     let text_arg = opt_str(a, "text")?.map(String::from);
@@ -1840,17 +1842,31 @@ fn add_title(ui: &Ui, a: &Value) -> Result<Output> {
 
 // ---------- catalogue ----------
 
+/// Every tool: the editing ones here and the extra ones.
+fn all() -> impl Iterator<Item = &'static Tool> {
+    tools().iter().chain(super::tools_extra::tools())
+}
+
+/// "get_project_state" → "Get project state".
+fn title(name: &str) -> String {
+    let words = name.replace('_', " ");
+    let mut c = words.chars();
+    c.next()
+        .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+        .unwrap_or_default()
+}
+
 pub fn exists(name: &str) -> bool {
-    tools().iter().any(|t| t.name == name)
+    all().any(|t| t.name == name)
 }
 
 /// The `tools/list` entries.
 pub fn list() -> Vec<Value> {
-    tools()
-        .iter()
+    all()
         .map(|t| {
             json!({
                 "name": t.name,
+                "title": title(t.name),
                 "description": t.description.split_whitespace().collect::<Vec<_>>().join(" "),
                 "inputSchema": (t.schema)(),
                 "annotations": {
@@ -1865,7 +1881,7 @@ pub fn list() -> Vec<Value> {
 
 /// Runs a tool; the result is a `tools/call` result (errors included).
 pub fn call(name: &str, args: &Value, ui: &Ui) -> Value {
-    let Some(tool) = tools().iter().find(|t| t.name == name) else {
+    let Some(tool) = all().find(|t| t.name == name) else {
         return json!({"content": [{"type": "text", "text": format!("unknown tool: {name}")}], "isError": true});
     };
     match (tool.run)(ui, args) {
@@ -1880,6 +1896,18 @@ pub fn call(name: &str, args: &Value, ui: &Ui) -> Value {
             ],
             "isError": false,
         }),
+        Ok(Output::Images(items)) => {
+            let content: Vec<Value> = items
+                .iter()
+                .flat_map(|(png, note)| {
+                    [
+                        json!({"type": "text", "text": note.to_string()}),
+                        json!({"type": "image", "data": super::render::base64(png), "mimeType": "image/png"}),
+                    ]
+                })
+                .collect();
+            json!({"content": content, "isError": false})
+        }
         Err(e) => {
             crate::logs::info(&format!("MCP tool {name} failed: {e:#}"));
             json!({
@@ -1897,7 +1925,7 @@ mod tests {
     #[test]
     fn schemas_are_objects_and_names_unique() {
         let mut seen = std::collections::HashSet::new();
-        for t in tools() {
+        for t in all() {
             assert!(seen.insert(t.name), "duplicate {}", t.name);
             let s = (t.schema)();
             assert_eq!(s["type"], "object", "{}", t.name);

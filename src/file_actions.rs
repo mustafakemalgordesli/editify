@@ -367,28 +367,37 @@ impl EditorApp {
             let n = self.relink.take().map_or(0, |r| r.missing.len());
             self.error(t!("{n} dosya olmadan açıldı", "Opened without {n} file(s)"));
         }
-        if apply && let Some(r) = self.relink.take() {
-            match project_file::open_with(&r.project, &r.found) {
-                Ok(loaded) => {
-                    self.load_project(loaded.project, Some(r.project.clone()));
-                    // The file on disk still has the old paths until saved.
-                    self.saved = Default::default();
-                    self.refresh_dirty();
-                    if loaded.missing.is_empty() {
-                        self.info(l(
-                            "Tüm dosyalar bağlandı; projeyi kaydetmeyi unutmayın",
-                            "All files relinked; don't forget to save the project",
-                        ));
-                    } else {
-                        self.relink = Some(Relink {
-                            project: r.project,
-                            missing: loaded.missing,
-                            found: r.found,
-                        });
-                    }
+        if apply {
+            self.apply_relink();
+        }
+    }
+
+    /// Reopens the project with the files found in the "files not found"
+    /// dialog (which stays open for any still missing).
+    pub(crate) fn apply_relink(&mut self) {
+        let Some(r) = self.relink.take() else {
+            return;
+        };
+        match project_file::open_with(&r.project, &r.found) {
+            Ok(loaded) => {
+                self.load_project(loaded.project, Some(r.project.clone()));
+                // The file on disk still has the old paths until saved.
+                self.saved = Default::default();
+                self.refresh_dirty();
+                if loaded.missing.is_empty() {
+                    self.info(l(
+                        "Tüm dosyalar bağlandı; projeyi kaydetmeyi unutmayın",
+                        "All files relinked; don't forget to save the project",
+                    ));
+                } else {
+                    self.relink = Some(Relink {
+                        project: r.project,
+                        missing: loaded.missing,
+                        found: r.found,
+                    });
                 }
-                Err(e) => self.error(format!("{e:#}")),
             }
+            Err(e) => self.error(format!("{e:#}")),
         }
     }
 

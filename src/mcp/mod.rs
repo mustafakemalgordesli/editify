@@ -17,6 +17,7 @@ mod protocol;
 mod render;
 mod state;
 mod tools;
+mod tools_extra;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -292,8 +293,9 @@ impl EditorApp {
             || self.audio_choice.is_some()
             || self.file_confirm.is_some())
         .then_some(
-            "Editify is waiting for the user to answer a dialog in its window; \
-             ask the user to close it, then try again",
+            "Editify is waiting for the user to answer a dialog in its window \
+             (get_app_info shows which). A \"files not found\" dialog can be answered \
+             with relink_media; otherwise ask the user to close it, then try again",
         )
     }
 

@@ -76,14 +76,16 @@ fn handle(
     match local {
         Local::Reply(v) => Some(v),
         Local::Nothing => None,
-        Local::ToolCall { id, .. } => match forward(agent, conn, raw) {
-            Ok(v) => v,
-            Err(e) => Some(protocol::error(
-                &id,
-                protocol::INTERNAL_ERROR,
-                format!("{e:#}"),
-            )),
-        },
+        Local::ToolCall { id, .. } | Local::ReadResource { id, .. } => {
+            match forward(agent, conn, raw) {
+                Ok(v) => v,
+                Err(e) => Some(protocol::error(
+                    &id,
+                    protocol::INTERNAL_ERROR,
+                    format!("{e:#}"),
+                )),
+            }
+        }
     }
 }
 
