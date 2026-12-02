@@ -93,10 +93,7 @@ impl Voiceover {
     pub fn trim_start_to(&mut self, t: f64) {
         let end = self.end();
         // Can't go before the file's start, the timeline's start, or past the end.
-        let t = t
-            .max(self.start - self.offset)
-            .max(0.0)
-            .min(end - MIN_TAKE);
+        let t = t.max(self.start - self.offset).max(0.0).min(end - MIN_TAKE);
         self.offset += t - self.start;
         self.start = t;
         self.duration = end - t;
@@ -260,12 +257,21 @@ mod tests {
         assert!(g.contains("[ca][vob_sc]sidechaincompress"));
         assert!(g.ends_with("[va]"));
         // Starting at 3 s (mid-take): the first take is skipped into, not delayed.
-        assert_eq!(input_args(&[&a], 3.0), ["-ss", "1", "-t", "2", "-i", "/vo/take.wav"]);
+        assert_eq!(
+            input_args(&[&a], 3.0),
+            ["-ss", "1", "-t", "2", "-i", "/vo/take.wav"]
+        );
         // A trimmed take starts reading at its offset and stops at its end.
         let mut c = take(2.0, 3.0);
         c.offset = 4.0;
-        assert_eq!(input_args(&[&c], 0.0), ["-ss", "4", "-t", "3", "-i", "/vo/take.wav"]);
-        assert_eq!(input_args(&[&c], 3.0), ["-ss", "5", "-t", "2", "-i", "/vo/take.wav"]);
+        assert_eq!(
+            input_args(&[&c], 0.0),
+            ["-ss", "4", "-t", "3", "-i", "/vo/take.wav"]
+        );
+        assert_eq!(
+            input_args(&[&c], 3.0),
+            ["-ss", "5", "-t", "2", "-i", "/vo/take.wav"]
+        );
         let g = mix(&[&a], 0, "ca", "out", 3.0, 17.0, 0.0);
         assert!(
             g.contains("adelay=0:all=1") && !g.contains("sidechaincompress"),
@@ -438,7 +444,11 @@ mod tests {
         // Trim 3 s off the front: the take's later content stays put.
         v.trim_start_to(13.0);
         assert_eq!((v.start, v.offset, v.duration), (13.0, 3.0, 5.0));
-        assert_eq!(v.to_timeline(5.0), 15.0, "the word at file 5 s is still at 15 s");
+        assert_eq!(
+            v.to_timeline(5.0),
+            15.0,
+            "the word at file 5 s is still at 15 s"
+        );
         let shown: Vec<usize> = v.visible_captions().map(|(i, _)| i).collect();
         assert_eq!(shown, [1], "the trimmed-away line is hidden, not deleted");
         // Pulling the edge back can't go past the file's start.
@@ -458,7 +468,10 @@ mod tests {
         v.file_len = 9.0;
         let after = v.split_at(13.0).expect("splittable");
         assert_eq!((v.start, v.offset, v.duration), (10.0, 1.0, 3.0));
-        assert_eq!((after.start, after.offset, after.duration), (13.0, 4.0, 5.0));
+        assert_eq!(
+            (after.start, after.offset, after.duration),
+            (13.0, 4.0, 5.0)
+        );
         assert_eq!(v.file_at(12.0), 3.0);
         assert_eq!(after.file_at(13.0), 4.0);
         assert!(v.split_at(10.1).is_none(), "too close to the edge");

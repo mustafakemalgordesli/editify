@@ -9,6 +9,7 @@ use anyhow::{Context, Result, bail};
 
 use super::color::{BT709_TAGS, to_sdr_filter};
 use super::encoder::{self, VideoEncoder};
+use super::export_settings::Codec;
 use super::framing::video_chain;
 use super::music::mix;
 use super::{ChildHandle, kill};
@@ -70,7 +71,9 @@ pub fn export_format(project: &Project) -> (u32, u32, f64) {
 
 /// One clip's audio as `[a{i}]`: its filters (enhancement, speed), or
 /// silence for muted/silent clips, cut to exactly the clip's timeline length.
-fn clip_audio_chain(c: &crate::project::Clip, i: usize) -> String {
+/// `into`: timeline seconds of the clip already played before the stream
+/// starts (preview from the middle of a clip), so its fades stay in place.
+fn clip_audio_chain(c: &crate::project::Clip, i: usize, into: f64) -> String {
     let len = num(c.timeline_len());
     let mut g = String::new();
     if c.plays_audio() {
@@ -107,9 +110,12 @@ fn clip_audio_chain(c: &crate::project::Clip, i: usize) -> String {
         g.push_str("anullsrc=r=48000:cl=stereo");
     }
     // Pad/cut so audio always matches the video length of the segment.
-    g.push_str(&format!(
-        ",apad,atrim=duration={len},asetpts=PTS-STARTPTS[a{i}];"
-    ));
+    g.push_str(&format!(",apad,atrim=duration={len},asetpts=PTS-STARTPTS"));
+    if let Some(f) = c.fade_filter(into) {
+        g.push(',');
+        g.push_str(&f);
+    }
+    g.push_str(&format!("[a{i}];"));
     g
 }
 
@@ -130,7 +136,7 @@ pub fn timeline_audio_args(project: &Project, t: f64) -> Option<Vec<String>> {
     let mut concat = String::new();
     for (i, c) in clips.iter().enumerate() {
         a.extend(super::clip_input(c, c.in_s, c.source_len()));
-        g.push_str(&clip_audio_chain(c, i));
+        g.push_str(&clip_audio_chain(c, i, if i == 0 { into } else { 0.0 }));
         concat.push_str(&format!("[a{i}]"));
     }
     let n = clips.len();
@@ -269,7 +275,7 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
         }
         g.push_str(&format!("[v{i}];"));
 
-        g.push_str(&clip_audio_chain(c, i));
+        g.push_str(&clip_audio_chain(c, i, 0.0));
         concat.push_str(&format!("[v{i}][a{i}]"));
     }
     // With music, the joined voice track is mixed with it before output.
@@ -483,10 +489,20 @@ pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<Strin
     a.extend(crate::voiceover::input_args(&takes, 0.0));
     let pips = crate::pip::in_export(&project.pips, project.duration());
     a.extend(crate::pip::input_args(&pips, 0.0));
-    a.extend([
-        "-filter_complex".into(),
-        build_filter_graph(project, &titles),
-    ]);
+    let mut graph = build_filter_graph(project, &titles);
+    if project.export.codec == Codec::Gif {
+        // One palette for the whole animation (diff mode favours what moves),
+        // and no sound.
+        graph.push_str(
+            ";[outv]split[gv0][gv1];[gv0]palettegen=stats_mode=diff[gpal];\
+             [gv1][gpal]paletteuse=dither=bayer:bayer_scale=4[gifv];[outa]anullsink",
+        );
+        a.extend(["-filter_complex".into(), graph]);
+        a.extend(["-map", "[gifv]", "-loop", "0", "-f", "gif"].map(String::from));
+        a.push(out.to_string_lossy().into_owned());
+        return a;
+    }
+    a.extend(["-filter_complex".into(), graph]);
     a.extend(["-map", "[outv]", "-map", "[outa]"].map(String::from));
     let (w, h, fps) = export_format(project);
     a.extend(enc.args(w, h, fps, &project.export));
@@ -521,6 +537,12 @@ impl ExportJob {
             "Bu sistemde kullanılabilir bir H.264 kodlayıcı bulunamadı",
             "No usable H.264 encoder found on this system",
         ))?;
+        if project.export.codec == Codec::Hevc && !encoder::hevc() {
+            bail!(l(
+                "Bu sistemde HEVC kodlayıcı yok; MP4 (H.264) seçin",
+                "No HEVC encoder on this system; choose MP4 (H.264)",
+            ));
+        }
         let total = project.duration().max(0.001);
         let captions = project.has_captions();
         let mut child = command("ffmpeg")
@@ -766,6 +788,171 @@ mod tests {
             "duration {}",
             info.duration
         );
+    }
+
+    #[test]
+    fn fades_follow_the_clip_even_from_the_middle() {
+        let mut p = Project::default();
+        p.add("a.mp4".into(), info(1280, 720, true));
+        assert!(p.clips[0].fade_filter(0.0).is_none());
+        p.clips[0].fade_in = 1.0;
+        p.clips[0].fade_out = 2.0;
+        let f = p.clips[0].fade_filter(0.0).unwrap();
+        assert_eq!(
+            f,
+            "volume='clip((t+0)/1,0,1)*clip((10-t)/2,0,1)':eval=frame"
+        );
+        // Starting 4 s in: the fade-in is long done, the fade-out still ends
+        // the clip (6 s of stream left).
+        let mut late = p.clips[0].clone();
+        late.in_s = 4.0;
+        assert_eq!(
+            late.fade_filter(4.0).unwrap(),
+            "volume='clip((t+4)/1,0,1)*clip((6-t)/2,0,1)':eval=frame"
+        );
+    }
+
+    /// HEVC and GIF exports: right codec, size, frame rate; GIF has no sound.
+    #[test]
+    #[ignore]
+    fn hevc_and_gif_export() {
+        use crate::media::export_settings::Codec;
+        use crate::media::probe::probe;
+        let dir = std::env::temp_dir().join("editify_e2e");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("hd3.mp4");
+        let ok = command("ffmpeg")
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=s=1280x720:r=30:d=2",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=2",
+                "-shortest",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&src)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let mut p = Project::default();
+        p.add(src.clone(), probe(&src).unwrap());
+        let enc = crate::media::encoder::detect().unwrap();
+        let stream = |f: &Path, what: &str| {
+            let o = command("ffprobe")
+                .args(["-v", "error", "-select_streams", what, "-show_entries"])
+                .args([
+                    "stream=codec_name,width,height,r_frame_rate",
+                    "-of",
+                    "csv=p=0",
+                ])
+                .arg(f)
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        };
+        let run = |p: &Project, out: &Path| {
+            let st = command("ffmpeg")
+                .args(build_args(p, out, enc))
+                .stdout(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(st.success(), "{}", out.display());
+        };
+
+        if crate::media::encoder::hevc() {
+            p.export.codec = Codec::Hevc;
+            let out = dir.join("hevc.mp4");
+            run(&p, &out);
+            let v = stream(&out, "v:0");
+            eprintln!("hevc: {v}");
+            assert!(v.starts_with("hevc,1280,720"), "{v}");
+            assert!(stream(&out, "a:0").starts_with("aac"));
+        } else {
+            eprintln!("no HEVC encoder here; skipping the HEVC part");
+        }
+
+        p.export.codec = Codec::Gif;
+        let out = dir.join("anim.gif");
+        run(&p, &out);
+        let v = stream(&out, "v:0");
+        eprintln!("gif: {v}");
+        assert!(v.starts_with("gif,640,360,15/1"), "{v}");
+        assert_eq!(stream(&out, "a"), "");
+    }
+
+    /// Clip fades: silent at the very start and end, full in the middle.
+    #[test]
+    #[ignore]
+    fn clip_fades_export() {
+        use crate::media::probe::probe;
+        let dir = std::env::temp_dir().join("editify_e2e");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("tone4.mp4");
+        let ok = command("ffmpeg")
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=gray:s=160x120:r=25:d=4",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=4",
+                "-shortest",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&src)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let mut p = Project::default();
+        p.add(src.clone(), probe(&src).unwrap());
+        p.clips[0].fade_in = 1.0;
+        p.clips[0].fade_out = 1.0;
+        let out = dir.join("faded.mp4");
+        let st = command("ffmpeg")
+            .args(build_args(
+                &p,
+                &out,
+                crate::media::encoder::detect().unwrap(),
+            ))
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let audio = command("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(&out)
+            .args(["-ac", "1", "-ar", "48000", "-f", "f32le", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        let a: Vec<f32> = audio
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        let rms = |t0: f64, t1: f64| {
+            let s = &a[(t0 * 48_000.0) as usize..((t1 * 48_000.0) as usize).min(a.len())];
+            (s.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / s.len() as f64).sqrt()
+        };
+        let (start, mid, end) = (rms(0.0, 0.1), rms(1.8, 2.2), rms(3.85, 3.95));
+        eprintln!("rms start {start:.4}, middle {mid:.4}, end {end:.4}");
+        assert!(start < mid * 0.15, "fade in");
+        assert!(end < mid * 0.2, "fade out");
     }
 
     /// Export with the enhancement chain on: output must land on -14 LUFS.

@@ -111,10 +111,13 @@ impl EditorApp {
             }
             for v in &self.project.voiceovers {
                 if let CaptionJob::Transcribing { progress } = v.caption_job {
-                    let name = v.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let name = v
+                        .path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
                     ui.label(
-                        RichText::new(t!("Yazıya dökülüyor: {}", "Transcribing: {}", name))
-                            .small(),
+                        RichText::new(t!("Yazıya dökülüyor: {}", "Transcribing: {}", name)).small(),
                     );
                     ui.add(egui::ProgressBar::new(progress).show_percentage());
                 }
@@ -135,18 +138,28 @@ impl EditorApp {
         let style = &mut self.project.caption_style;
         let mut highlight = style.mode == Mode::Highlight;
         if ui
-            .checkbox(&mut highlight, l("Söylenen kelimeyi renklendir", "Colour the spoken word"))
+            .checkbox(
+                &mut highlight,
+                l("Söylenen kelimeyi renklendir", "Colour the spoken word"),
+            )
             .on_hover_text(l(
                 "O an söylenen kelime vurgu renginde ve biraz büyük görünür",
                 "The word being spoken shows in the highlight colour, a little larger",
             ))
             .changed()
         {
-            style.mode = if highlight { Mode::Highlight } else { Mode::Line };
+            style.mode = if highlight {
+                Mode::Highlight
+            } else {
+                Mode::Line
+            };
         }
         ui.checkbox(
             &mut style.reveal,
-            l("Kelimeler söylendikçe yazılsın", "Show words as they're spoken"),
+            l(
+                "Kelimeler söylendikçe yazılsın",
+                "Show words as they're spoken",
+            ),
         )
         .on_hover_text(l(
             "Satır kelime kelime belirir; kapalıyken satırın tamamı birden görünür",
@@ -228,7 +241,11 @@ impl EditorApp {
         };
         let clip_id = self.project.clips[idx].id;
         ui.horizontal(|ui| {
-            let title = if had_speech_lines { l("Klip satırları", "Clip lines") } else { l("Satırlar", "Lines") };
+            let title = if had_speech_lines {
+                l("Klip satırları", "Clip lines")
+            } else {
+                l("Satırlar", "Lines")
+            };
             ui.label(RichText::new(title).bold());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
@@ -315,7 +332,12 @@ impl EditorApp {
     /// Lines from speech tracks (voiceovers, imported speech), editable like
     /// clip lines. Returns whether there were any.
     fn speech_lines(&mut self, ui: &mut egui::Ui) -> bool {
-        if self.project.voiceovers.iter().all(|v| v.captions.is_empty()) {
+        if self
+            .project
+            .voiceovers
+            .iter()
+            .all(|v| v.captions.is_empty())
+        {
             return false;
         }
         ui.horizontal(|ui| {
@@ -323,7 +345,10 @@ impl EditorApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .small_button(l("SRT kaydet", "Save SRT"))
-                    .on_hover_text(l("Tüm timeline'ın altyazısı", "Subtitles for the whole timeline"))
+                    .on_hover_text(l(
+                        "Tüm timeline'ın altyazısı",
+                        "Subtitles for the whole timeline",
+                    ))
                     .clicked()
                 {
                     self.save_srt();

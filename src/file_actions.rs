@@ -83,7 +83,9 @@ impl EditorApp {
             voiceovers,
             voiceover_duck,
             pips,
+            markers,
         } = snapshot;
+        self.project.markers = markers;
         self.project.set_pips(pips);
         if self
             .selected_pip
@@ -160,7 +162,10 @@ impl EditorApp {
                     self.load_project(loaded.project, Some(path));
                     if loaded.missing.is_empty() {
                         let ps = crate::i18n::plural_s(n);
-                        self.info(t!("Proje açıldı ({n} klip)", "Project opened ({n} clip{ps})"));
+                        self.info(t!(
+                            "Proje açıldı ({n} klip)",
+                            "Project opened ({n} clip{ps})"
+                        ));
                     } else {
                         // Offer to find the files that moved.
                         let project = self.project_path.clone().expect("just opened");

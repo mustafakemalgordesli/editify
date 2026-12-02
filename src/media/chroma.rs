@@ -185,7 +185,7 @@ pub fn detect(clip: &Clip, src: f64) -> Result<Rgba> {
 fn dominant_screen(rgb: &[u8]) -> Result<Rgba> {
     let mut green = Vec::new();
     let mut blue = Vec::new();
-    for p in rgb.chunks_exact(3) {
+    for p in rgb.as_chunks::<3>().0 {
         let (r, g, b) = (p[0] as i32, p[1] as i32, p[2] as i32);
         if g > r + 30 && g > b + 30 {
             green.push([p[0], p[1], p[2]]);

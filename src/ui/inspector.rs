@@ -69,7 +69,12 @@ impl EditorApp {
             .frame(
                 egui::Frame::new()
                     .fill(super::theme::panel_bg(ui.visuals()))
-                    .inner_margin(egui::Margin { left: 14, right: 14, top: 14, bottom: 10 }),
+                    .inner_margin(egui::Margin {
+                        left: 14,
+                        right: 14,
+                        top: 14,
+                        bottom: 10,
+                    }),
             )
             .show(ui, |ui| {
                 super::clamped(ui, |ui| {
@@ -378,14 +383,40 @@ impl EditorApp {
                         c.volume.clear();
                         changed = true;
                     }
+                    let max = crate::project::MAX_FADE.min(c.timeline_len());
+                    ui.horizontal(|ui| {
+                        ui.label(l("Ses girişi", "Fade in"));
+                        changed |= ui
+                            .add(
+                                egui::DragValue::new(&mut c.fade_in)
+                                    .range(0.0..=max)
+                                    .speed(0.05)
+                                    .fixed_decimals(1)
+                                    .suffix(l(" sn", " s")),
+                            )
+                            .changed();
+                        ui.label(l("Ses çıkışı", "Fade out"));
+                        changed |= ui
+                            .add(
+                                egui::DragValue::new(&mut c.fade_out)
+                                    .range(0.0..=max)
+                                    .speed(0.05)
+                                    .fixed_decimals(1)
+                                    .suffix(l(" sn", " s")),
+                            )
+                            .changed();
+                    });
                 }
             }
             if ui
-                .add(super::icons::IconButton::with_text(super::icons::Icon::Rotate, t!(
-                    "90° döndür  (şu an {}°)",
-                    "Rotate 90°  (now {}°)",
-                    c.rotation.degrees()
-                )))
+                .add(super::icons::IconButton::with_text(
+                    super::icons::Icon::Rotate,
+                    t!(
+                        "90° döndür  (şu an {}°)",
+                        "Rotate 90°  (now {}°)",
+                        c.rotation.degrees()
+                    ),
+                ))
                 .clicked()
             {
                 c.rotation = c.rotation.next();
@@ -855,7 +886,10 @@ impl EditorApp {
             if ui
                 .add_enabled(
                     has_audio && !busy,
-                    super::icons::IconButton::with_text(super::icons::Icon::Scissors, l("Bu klibi kes", "Cut this clip")),
+                    super::icons::IconButton::with_text(
+                        super::icons::Icon::Scissors,
+                        l("Bu klibi kes", "Cut this clip"),
+                    ),
                 )
                 .clicked()
             {
@@ -906,7 +940,10 @@ impl EditorApp {
         });
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add(super::icons::IconButton::with_text(super::icons::Icon::Snowflake, l("Kareyi dondur", "Freeze frame")))
+                .add(super::icons::IconButton::with_text(
+                    super::icons::Icon::Snowflake,
+                    l("Kareyi dondur", "Freeze frame"),
+                ))
                 .on_hover_text(l(
                     "Playhead'deki kareyi 2 saniyelik durağan bir klip olarak ekler",
                     "Inserts the frame at the playhead as a 2-second still",
@@ -916,7 +953,10 @@ impl EditorApp {
                 action = Some("freeze");
             }
             if ui
-                .add(super::icons::IconButton::with_text(super::icons::Icon::Scissors, l("Playhead'de böl", "Split at playhead")))
+                .add(super::icons::IconButton::with_text(
+                    super::icons::Icon::Scissors,
+                    l("Playhead'de böl", "Split at playhead"),
+                ))
                 .on_hover_text("S")
                 .clicked()
             {
@@ -974,7 +1014,6 @@ impl EditorApp {
     }
 }
 
-
 /// The inspector with nothing selected: a quiet hint in the middle.
 fn empty_state(ui: &mut egui::Ui) {
     let weak = ui.visuals().weak_text_color();
@@ -982,7 +1021,11 @@ fn empty_state(ui: &mut egui::Ui) {
     ui.vertical_centered(|ui| {
         ui.label(super::icons::Icon::Sparkle.rich(28.0).color(weak));
         ui.add_space(4.0);
-        ui.label(RichText::new(l("Bir klip seçin", "Select a clip")).color(weak).size(14.0));
+        ui.label(
+            RichText::new(l("Bir klip seçin", "Select a clip"))
+                .color(weak)
+                .size(14.0),
+        );
         ui.label(
             RichText::new(l(
                 "Timeline'daki bir klibe tıklayınca ayarları burada görünür.",

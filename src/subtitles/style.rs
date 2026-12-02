@@ -144,7 +144,11 @@ mod tests {
     #[test]
     fn new_projects_start_plain_and_saved_highlights_stay() {
         let s = CaptionStyle::default();
-        assert_eq!((s.mode, s.reveal), (Mode::Line, false), "both effects off by default");
+        assert_eq!(
+            (s.mode, s.reveal),
+            (Mode::Line, false),
+            "both effects off by default"
+        );
         // Projects from earlier versions saved the highlight explicitly.
         let old: CaptionStyle = serde_json::from_str(r#"{"mode":"Highlight"}"#).unwrap();
         assert_eq!(old.mode, Mode::Highlight);

@@ -10,7 +10,12 @@ use crate::app::{EditorApp, InspectorTab, Section};
 use crate::i18n::l;
 
 impl Section {
-    pub const ALL: [Section; 4] = [Section::Media, Section::Audio, Section::Text, Section::Captions];
+    pub const ALL: [Section; 4] = [
+        Section::Media,
+        Section::Audio,
+        Section::Text,
+        Section::Captions,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -32,10 +37,19 @@ impl Section {
 
     fn hint(self) -> &'static str {
         match self {
-            Section::Media => l("Proje medyası ve kütüphane", "Project media and the library"),
-            Section::Audio => l("Seslendirme ve arka plan müziği", "Voiceover and background music"),
+            Section::Media => l(
+                "Proje medyası ve kütüphane",
+                "Project media and the library",
+            ),
+            Section::Audio => l(
+                "Seslendirme ve arka plan müziği",
+                "Voiceover and background music",
+            ),
             Section::Text => l("Yazılar, logolar ve resimler", "Texts, logos and images"),
-            Section::Captions => l("Otomatik altyazı ve stilleri", "Automatic subtitles and their style"),
+            Section::Captions => l(
+                "Otomatik altyazı ve stilleri",
+                "Automatic subtitles and their style",
+            ),
         }
     }
 
@@ -59,7 +73,10 @@ impl EditorApp {
     pub(crate) fn sync_section(&mut self) {
         if self.inspector_tab != self.last_tab {
             self.last_tab = self.inspector_tab;
-            if let Some(s) = Section::ALL.into_iter().find(|s| s.tab() == Some(self.inspector_tab)) {
+            if let Some(s) = Section::ALL
+                .into_iter()
+                .find(|s| s.tab() == Some(self.inspector_tab))
+            {
                 self.section = s;
                 self.section_open = true;
             }
@@ -74,7 +91,12 @@ impl EditorApp {
             .frame(
                 egui::Frame::new()
                     .fill(super::theme::panel_bg(ui.visuals()))
-                    .inner_margin(egui::Margin { left: 10, right: 10, top: 14, bottom: 10 }),
+                    .inner_margin(egui::Margin {
+                        left: 10,
+                        right: 10,
+                        top: 14,
+                        bottom: 10,
+                    }),
             )
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
@@ -106,7 +128,12 @@ impl EditorApp {
             .frame(
                 egui::Frame::new()
                     .fill(super::theme::panel_bg(ui.visuals()))
-                    .inner_margin(egui::Margin { left: 6, right: 14, top: 14, bottom: 10 }),
+                    .inner_margin(egui::Margin {
+                        left: 6,
+                        right: 14,
+                        top: 14,
+                        bottom: 10,
+                    }),
             )
             .show(ui, |ui| {
                 ui.label(RichText::new(self.section.label()).bold().size(15.0));
@@ -137,13 +164,21 @@ fn rail_row(ui: &mut egui::Ui, s: Section, active: bool) -> egui::Response {
         } else if resp.hovered() {
             (v.widgets.hovered.weak_bg_fill, v.strong_text_color())
         } else {
-            (egui::Color32::TRANSPARENT, v.widgets.noninteractive.fg_stroke.color)
+            (
+                egui::Color32::TRANSPARENT,
+                v.widgets.noninteractive.fg_stroke.color,
+            )
         };
         let p = ui.painter();
         p.rect(rect, 8.0, fill, egui::Stroke::NONE, StrokeKind::Inside);
-        let icon = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(20.0, 20.0));
+        let icon =
+            Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(20.0, 20.0));
         s.icon().paint(p, icon, fg);
-        let family = if active { super::theme::bold_family() } else { egui::FontFamily::Proportional };
+        let family = if active {
+            super::theme::bold_family()
+        } else {
+            egui::FontFamily::Proportional
+        };
         p.text(
             pos2(rect.left() + 40.0, rect.center().y),
             Align2::LEFT_CENTER,

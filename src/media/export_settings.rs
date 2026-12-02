@@ -77,6 +77,57 @@ impl Quality {
     }
 }
 
+/// What the export is encoded as.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Codec {
+    /// MP4 with H.264 video: plays everywhere.
+    #[default]
+    H264,
+    /// MP4 with H.265 (HEVC) video: about 40 % smaller at the same quality.
+    Hevc,
+    /// An animated GIF: no sound, small and capped at 15 fps.
+    Gif,
+}
+
+/// GIF frame rate cap.
+pub const GIF_MAX_FPS: f64 = 15.0;
+
+impl Codec {
+    pub const ALL: [Codec; 3] = [Self::H264, Self::Hevc, Self::Gif];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::H264 => "MP4 (H.264)",
+            Self::Hevc => "MP4 (HEVC)",
+            Self::Gif => "GIF",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::H264 => l(
+                "Her yerde oynar (önerilen)",
+                "Plays everywhere (recommended)",
+            ),
+            Self::Hevc => l(
+                "Aynı kalitede ~%40 daha küçük dosya; eski cihazlar oynatamayabilir",
+                "About 40% smaller at the same quality; older devices may not play it",
+            ),
+            Self::Gif => l(
+                "Sessiz, döngülü animasyon; en fazla 15 fps, uzun kenar kaliteye göre 480–800 px",
+                "Silent looping animation; up to 15 fps, long side 480–800 px by quality",
+            ),
+        }
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Gif => "gif",
+            _ => "mp4",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FrameRate {
     /// The first clip's frame rate.
@@ -115,6 +166,7 @@ pub struct ExportSettings {
     pub resolution: Resolution,
     pub quality: Quality,
     pub frame_rate: FrameRate,
+    pub codec: Codec,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,20 +207,26 @@ impl Preset {
                 resolution: Resolution::P720,
                 quality: Quality::Small,
                 frame_rate: FrameRate::F30,
+                codec: Codec::H264,
             },
             Self::Social => ExportSettings {
                 resolution: Resolution::P1080,
                 quality: Quality::High,
                 frame_rate: FrameRate::F30,
+                codec: Codec::H264,
             },
             Self::YouTube => ExportSettings {
                 resolution: Resolution::P1080,
                 quality: Quality::High,
                 frame_rate: FrameRate::Original,
+                codec: Codec::H264,
             },
         }
     }
 }
+
+/// HEVC's bitrate relative to H.264 for the same quality.
+const HEVC_SAVING: f64 = 0.6;
 
 fn even(v: f64) -> u32 {
     (((v / 2.0).round() as u32) * 2).max(2)
@@ -185,7 +243,18 @@ impl ExportSettings {
             }
             None => (w, h),
         };
-        (w, h, self.frame_rate.fps().unwrap_or(fps))
+        let fps = self.frame_rate.fps().unwrap_or(fps);
+        if self.codec != Codec::Gif {
+            return (w, h, fps);
+        }
+        // GIFs stay small: a capped long side (never larger) and frame rate.
+        let long = match self.quality {
+            Quality::Small => 480.0,
+            Quality::Balanced => 640.0,
+            Quality::High => 800.0,
+        };
+        let k = (long / w.max(h) as f64).min(1.0);
+        (even(w as f64 * k), even(h as f64 * k), fps.min(GIF_MAX_FPS))
     }
 
     /// Whether this makes the picture larger than the project's own size.
@@ -195,13 +264,20 @@ impl ExportSettings {
 
     /// The video bitrate for a `w`x`h` export at `fps`, in kbit/s.
     pub fn video_kbps(&self, w: u32, h: u32, fps: f64) -> u32 {
-        let bps = w as f64 * h as f64 * fps.clamp(1.0, 120.0) * self.quality.bits_per_pixel();
+        let mut bps = w as f64 * h as f64 * fps.clamp(1.0, 120.0) * self.quality.bits_per_pixel();
+        if self.codec == Codec::Hevc {
+            bps *= HEVC_SAVING;
+        }
         ((bps / 1000.0) as u32).clamp(800, 60_000)
     }
 
     /// Estimated file size in bytes for `seconds` of video (plus 192 kbit/s
     /// audio). An upper bound: encoders spend fewer bits on simple pictures.
     pub fn estimated_bytes(&self, (w, h, fps): (u32, u32, f64), seconds: f64) -> u64 {
+        if self.codec == Codec::Gif {
+            // Palette GIFs land around a third of a byte per pixel per frame.
+            return (w as f64 * h as f64 * fps * seconds.max(0.0) * 0.35) as u64;
+        }
         let kbps = self.video_kbps(w, h, fps) as f64 + 192.0;
         (kbps * 1000.0 / 8.0 * seconds.max(0.0)) as u64
     }
@@ -287,6 +363,32 @@ mod tests {
             assert_eq!(p.settings().preset(), Some(p));
         }
         assert_eq!(ExportSettings::default().preset(), None);
+    }
+
+    #[test]
+    fn hevc_and_gif_settings() {
+        let hevc = ExportSettings {
+            codec: Codec::Hevc,
+            ..ExportSettings::default()
+        };
+        let h264 = ExportSettings::default();
+        assert!(hevc.video_kbps(1920, 1080, 30.0) < h264.video_kbps(1920, 1080, 30.0));
+        assert_eq!(hevc.apply((1920, 1080, 30.0)), (1920, 1080, 30.0));
+
+        let gif = ExportSettings {
+            codec: Codec::Gif,
+            ..ExportSettings::default()
+        };
+        assert_eq!(gif.apply((1920, 1080, 30.0)), (640, 360, 15.0));
+        assert_eq!(gif.apply((1080, 1920, 24.0)), (360, 640, 15.0));
+        // Small sources aren't enlarged; low frame rates stay.
+        assert_eq!(gif.apply((320, 240, 10.0)), (320, 240, 10.0));
+        assert_eq!(Codec::Gif.extension(), "gif");
+        // Old project files without a codec read as H.264.
+        let old: ExportSettings =
+            serde_json::from_str(r#"{"resolution":"P720","quality":"Small","frame_rate":"F30"}"#)
+                .unwrap();
+        assert_eq!(old.codec, Codec::H264);
     }
 
     /// Presets change the exported size, frame rate and bitrate:

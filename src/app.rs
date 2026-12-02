@@ -83,10 +83,21 @@ struct ActiveVideo {
     started: Instant,
 }
 
+/// Progress (0..1) or the result of preparing a reversed clip copy.
+type ReverseMsg = (
+    crate::media::reverse::Key,
+    Option<f32>,
+    Option<Result<PathBuf, String>>,
+);
+/// An update check's result: (started by the user, latest release if newer).
+type UpdateMsg = (bool, Result<Option<crate::update::Release>, String>);
+
 pub struct EditorApp {
     pub(crate) project: Project,
     pub(crate) selected: Option<u64>,
     pub(crate) selected_title: Option<u64>,
+    /// What Copy / Cut last took (pasted with Paste, ⌘V).
+    pub(crate) clipboard: Option<Copied>,
     /// Title being dragged in the preview.
     pub(crate) title_drag: Option<u64>,
     pub(crate) title_textures: HashMap<u64, TitleTexture>,
@@ -182,16 +193,8 @@ pub struct EditorApp {
     pub(crate) pip_players: HashMap<u64, PipPlayer>,
     /// Reversed copies of clips set to play backwards.
     pub(crate) reversing: HashMap<crate::media::reverse::Key, Reversing>,
-    rev_tx: Sender<(
-        crate::media::reverse::Key,
-        Option<f32>,
-        Option<Result<PathBuf, String>>,
-    )>,
-    rev_rx: Receiver<(
-        crate::media::reverse::Key,
-        Option<f32>,
-        Option<Result<PathBuf, String>>,
-    )>,
+    rev_tx: Sender<ReverseMsg>,
+    rev_rx: Receiver<ReverseMsg>,
     /// PiP being dragged in the preview.
     pub(crate) pip_drag: Option<u64>,
     /// Microphone names, listed when the audio tab is first shown.
@@ -211,7 +214,7 @@ pub struct EditorApp {
     /// A newer release found by the update check (hidden once dismissed).
     pub(crate) update_available: Option<crate::update::Release>,
     /// A running update check: (started by the user, result).
-    update_rx: Option<Receiver<(bool, Result<Option<crate::update::Release>, String>)>>,
+    update_rx: Option<Receiver<UpdateMsg>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -270,6 +273,23 @@ pub enum Waveform {
     Failed,
 }
 
+/// A copied timeline item, pasted at the playhead.
+#[derive(Clone)]
+pub enum Copied {
+    Clip(crate::project::Clip),
+    Title(crate::titles::Title),
+    Pip(crate::pip::Pip),
+}
+
+/// Put on the system clipboard by Copy, so ⌘V reaches Editify (the window
+/// only reports a paste when the clipboard holds text) and so copying text
+/// elsewhere afterwards means a paste no longer pastes the old item.
+const CLIPBOARD_MARK: &str = "Editify item";
+/// How far J jumps back.
+const JUMP_BACK: f64 = 5.0;
+/// M on a marker (within this many seconds) removes it.
+const MARKER_NEAR: f64 = 0.05;
+
 /// The sections of the left rail; each opens its panel beside the rail.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Section {
@@ -303,7 +323,7 @@ impl EditorApp {
         let ffmpeg_ok = ffmpeg_available();
         if ffmpeg_ok {
             // Encoder detection runs test encodes; do it before the first export.
-            std::thread::spawn(crate::media::encoder::detect);
+            std::thread::spawn(crate::media::encoder::hevc); // detects the H.264 encoder too
         }
         let message = (!ffmpeg_ok).then(|| {
             (
@@ -325,6 +345,7 @@ impl EditorApp {
             project: Project::default(),
             selected: None,
             selected_title: None,
+            clipboard: None,
             title_drag: None,
             title_textures: HashMap::new(),
             template_previews: None,
@@ -436,7 +457,9 @@ impl EditorApp {
 
     fn update_update_check(&mut self) {
         let Some(rx) = &self.update_rx else { return };
-        let Ok((manual, result)) = rx.try_recv() else { return };
+        let Ok((manual, result)) = rx.try_recv() else {
+            return;
+        };
         self.update_rx = None;
         match result {
             Ok(Some(r)) => {
@@ -569,7 +592,9 @@ impl EditorApp {
     }
 
     fn update_sync(&mut self) {
-        let Some((id, rx)) = &self.sync_job else { return };
+        let Some((id, rx)) = &self.sync_job else {
+            return;
+        };
         let Ok(result) = rx.try_recv() else { return };
         let id = *id;
         self.sync_job = None;
@@ -584,7 +609,10 @@ impl EditorApp {
                 v.duration = p.duration;
                 self.project.touch();
                 self.selected_voiceover = Some(id);
-                crate::logs::info(&format!("Synced take {id}: start {:.3}, peak {:.1}", p.start, p.score));
+                crate::logs::info(&format!(
+                    "Synced take {id}: start {:.3}, peak {:.1}",
+                    p.start, p.score
+                ));
                 self.info(t!(
                     "Eşlendi: kayıt {} konumuna taşındı ({:+.2} sn)",
                     "Synced: the take now starts at {} ({:+.2} s)",
@@ -599,7 +627,10 @@ impl EditorApp {
     /// Splits the selected take at the playhead. Returns false if no take
     /// is selected under the playhead.
     pub(crate) fn split_take_at_playhead(&mut self) -> bool {
-        let Some(i) = self.selected_voiceover.and_then(|id| self.project.voiceover_index(id)) else {
+        let Some(i) = self
+            .selected_voiceover
+            .and_then(|id| self.project.voiceover_index(id))
+        else {
             return false;
         };
         let t = self.playhead;
@@ -783,7 +814,7 @@ impl EditorApp {
                     for (path, r) in files {
                         match r {
                             Ok(duration) => {
-                                self.project.add_media(&[path.clone()]);
+                                self.project.add_media(std::slice::from_ref(&path));
                                 let id = self.project.add_voiceover(crate::voiceover::Voiceover {
                                     path,
                                     start: t,
@@ -943,6 +974,101 @@ impl EditorApp {
         }
     }
 
+    /// What Delete would remove (the selected text, take or PiP in its tab,
+    /// else the selected clip), as something that can be copied.
+    fn selection_to_copy(&self) -> Option<Copied> {
+        if let Some(i) = self
+            .selected_title
+            .filter(|_| self.inspector_tab == InspectorTab::Text)
+            .and_then(|id| self.project.title_index(id))
+        {
+            return Some(Copied::Title(self.project.titles[i].clone()));
+        }
+        if let Some(i) = self
+            .selected_pip
+            .filter(|_| self.inspector_tab == InspectorTab::Clip)
+            .and_then(|id| self.project.pip_index(id))
+        {
+            return Some(Copied::Pip(self.project.pips[i].clone()));
+        }
+        if self.inspector_tab == InspectorTab::Music {
+            return None; // takes aren't copied
+        }
+        self.selected_index()
+            .map(|i| Copied::Clip(self.project.clips[i].clone()))
+    }
+
+    /// ⌘C / ⌘X: copies (and with `cut`, deletes) the selected item.
+    pub(crate) fn copy_selected(&mut self, ctx: &egui::Context, cut: bool) {
+        let Some(item) = self.selection_to_copy() else {
+            return;
+        };
+        self.clipboard = Some(item);
+        ctx.copy_text(CLIPBOARD_MARK.to_owned());
+        if cut {
+            self.delete_key();
+        }
+    }
+
+    /// ⌘V: pastes the copied item. A clip goes right after the clip under the
+    /// playhead; a text or PiP starts at the playhead.
+    pub(crate) fn paste(&mut self, clipboard_text: &str) {
+        if clipboard_text.trim() != CLIPBOARD_MARK {
+            return; // something else was copied since
+        }
+        let Some(item) = self.clipboard.clone() else {
+            return;
+        };
+        match item {
+            Copied::Clip(c) => {
+                let at = match self.project.locate(self.playhead) {
+                    Some((i, _)) => i + 1,
+                    None => self.project.clips.len(),
+                };
+                self.place_clip(at, c);
+            }
+            Copied::Title(t) => {
+                let id = self.project.paste_title(t, self.playhead);
+                self.selected_title = Some(id);
+            }
+            Copied::Pip(p) => {
+                let id = self.project.paste_pip(p, self.playhead);
+                self.selected_pip = Some(id);
+                self.seek(self.playhead);
+            }
+        }
+    }
+
+    /// ⌘D: a copy of the selected item right after it (a clip), or starting
+    /// where it ends (a text or PiP).
+    pub(crate) fn duplicate_selected(&mut self) {
+        match self.selection_to_copy() {
+            Some(Copied::Clip(c)) => {
+                let at = self.project.index_of(c.id).map_or(0, |i| i + 1);
+                self.place_clip(at, c);
+            }
+            Some(Copied::Title(t)) => {
+                let end = t.end;
+                self.selected_title = Some(self.project.paste_title(t, end));
+            }
+            Some(Copied::Pip(p)) => {
+                let end = p.start + p.clip.timeline_len();
+                self.selected_pip = Some(self.project.paste_pip(p, end));
+                self.seek(self.playhead);
+            }
+            None => {}
+        }
+    }
+
+    fn place_clip(&mut self, at: usize, c: crate::project::Clip) {
+        let id = self.project.insert_copy(at, c);
+        self.selected = Some(id);
+        self.selected_pip = None;
+        if let Some(i) = self.project.index_of(id) {
+            self.seek(self.project.clip_start(i) + 0.01);
+        }
+    }
+
     /// Sets the selected clip's in (`is_in`) or out point to the playhead.
     pub(crate) fn mark(&mut self, is_in: bool) {
         let Some((i, src)) = self.project.locate(self.playhead) else {
@@ -1005,9 +1131,10 @@ impl EditorApp {
 
     /// Asks where to save, then starts exporting with the project's settings.
     fn run_export(&mut self, ctx: &egui::Context) {
+        let ext = self.project.export.codec.extension();
         let Some(out) = rfd::FileDialog::new()
-            .set_file_name("editify_export.mp4")
-            .add_filter("MP4", &["mp4"])
+            .set_file_name(format!("editify_export.{ext}"))
+            .add_filter(ext.to_uppercase(), &[ext])
             .save_file()
         else {
             return;
@@ -1518,7 +1645,6 @@ impl EditorApp {
 
     // ---------- audio enhancement ----------
 
-    /// Collects finished analyses and starts new ones for clips that need them.
     // ---------- reverse ----------
 
     /// Clip `idx` as it plays: from its reversed copy when it's set to play
@@ -1691,7 +1817,7 @@ impl EditorApp {
         let t_start = r.t_start;
         match r.stop() {
             Ok(take) if take.duration >= 0.2 => {
-                self.project.add_media(&[take.path.clone()]);
+                self.project.add_media(std::slice::from_ref(&take.path));
                 let id = self.project.add_voiceover(crate::voiceover::Voiceover {
                     path: take.path,
                     start: t_start,
@@ -1871,6 +1997,29 @@ impl EditorApp {
             if n {
                 self.request(PendingAction::New);
             }
+            let (copy, cut, paste, d) = ctx.input(|i| {
+                let mut copy = false;
+                let mut cut = false;
+                let mut paste = None;
+                for e in &i.events {
+                    match e {
+                        egui::Event::Copy => copy = true,
+                        egui::Event::Cut => cut = true,
+                        egui::Event::Paste(text) => paste = Some(text.clone()),
+                        _ => {}
+                    }
+                }
+                (copy, cut, paste, i.key_pressed(Key::D))
+            });
+            if copy || cut {
+                self.copy_selected(ctx, cut);
+            }
+            if let Some(text) = paste {
+                self.paste(&text);
+            }
+            if d {
+                self.duplicate_selected();
+            }
             // Plain shortcuts below must not fire with Cmd held (Cmd+S is not split).
             return;
         }
@@ -1913,6 +2062,43 @@ impl EditorApp {
         if home {
             self.seek(0.0);
         }
+        let (j, k_down, k, key_l, m, prev_m, next_m) = ctx.input(|i| {
+            (
+                i.key_pressed(Key::J),
+                i.key_down(Key::K),
+                i.key_pressed(Key::K),
+                i.key_pressed(Key::L),
+                i.key_pressed(Key::M),
+                i.key_pressed(Key::OpenBracket),
+                i.key_pressed(Key::CloseBracket),
+            )
+        });
+        // J / K / L: K pauses; L plays; J jumps back 5 s (playing on if it
+        // was). With K held, J / L step one frame back / forward.
+        if k {
+            self.pause();
+        }
+        if k_down && (j || key_l) {
+            self.pause();
+            let frame = 1.0 / 30.0;
+            self.seek(self.playhead + if key_l { frame } else { -frame });
+        } else {
+            if j {
+                self.seek(self.playhead - JUMP_BACK);
+            }
+            if key_l && !self.playing {
+                self.toggle_play();
+            }
+        }
+        if m {
+            self.project.toggle_marker(self.playhead, MARKER_NEAR);
+        }
+        if let Some(t) = (prev_m || next_m)
+            .then(|| self.project.marker_from(self.playhead, next_m))
+            .flatten()
+        {
+            self.seek(t);
+        }
         let step = if shift { 1.0 } else { 1.0 / 30.0 };
         if left {
             self.seek(self.playhead - step);
@@ -1924,7 +2110,9 @@ impl EditorApp {
 
     /// Resolution, quality, frame rate and presets, with the expected result.
     fn export_settings_modal(&mut self, ctx: &egui::Context) {
-        use crate::media::export_settings::{FrameRate, Preset, Quality, Resolution, human_size};
+        use crate::media::export_settings::{
+            Codec, FrameRate, Preset, Quality, Resolution, human_size,
+        };
         if !self.export_dialog {
             return;
         }
@@ -1971,6 +2159,29 @@ impl EditorApp {
                     ui.horizontal(|ui| {
                         for f in FrameRate::ALL {
                             ui.selectable_value(&mut s.frame_rate, f, f.label());
+                        }
+                    });
+                    ui.end_row();
+                    ui.label(l("Biçim", "Format"));
+                    ui.horizontal(|ui| {
+                        let hevc = crate::media::encoder::hevc_known();
+                        for c in Codec::ALL {
+                            let ok = c != Codec::Hevc || hevc == Some(true);
+                            let hint = match (c, hevc) {
+                                (Codec::Hevc, None) => {
+                                    l("Kodlayıcı denetleniyor…", "Checking the encoder…")
+                                }
+                                (Codec::Hevc, Some(false)) => l(
+                                    "Bu sistemde HEVC kodlayıcı yok",
+                                    "No HEVC encoder on this system",
+                                ),
+                                _ => c.hint(),
+                            };
+                            ui.add_enabled_ui(ok, |ui| {
+                                ui.selectable_value(&mut s.codec, c, c.label())
+                                    .on_hover_text(hint)
+                                    .on_disabled_hover_text(hint);
+                            });
                         }
                     });
                     ui.end_row();

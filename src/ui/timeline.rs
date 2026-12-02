@@ -17,6 +17,7 @@ const PIP_LANE: f32 = 18.0;
 const PIP_COLOR: Color32 = Color32::from_rgb(0x14, 0x8F, 0x96);
 const VO_COLOR: Color32 = Color32::from_rgb(0xD0, 0x5A, 0x38);
 const TITLE_LANE: f32 = 18.0;
+const MARKER: Color32 = Color32::from_rgb(0x3B, 0x9A, 0xE8);
 const TITLE_COLOR: Color32 = Color32::from_rgb(0x95, 0x6A, 0xE8);
 /// Width of the grab zone at each clip edge.
 const EDGE: f32 = 7.0;
@@ -132,7 +133,12 @@ impl EditorApp {
             .frame(
                 egui::Frame::new()
                     .fill(super::theme::panel_bg(ui.visuals()))
-                    .inner_margin(egui::Margin { left: 12, right: 12, top: 6, bottom: 10 }),
+                    .inner_margin(egui::Margin {
+                        left: 12,
+                        right: 12,
+                        top: 6,
+                        bottom: 10,
+                    }),
             )
             .show(ui, |ui| {
                 self.toolbar(ui);
@@ -151,11 +157,20 @@ impl EditorApp {
             ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout))
         };
         let has_clips = !self.project.clips.is_empty();
-        let tool = |icon: Icon| IconButton::new(icon).ghost().min_size(vec2(32.0, 30.0)).icon_size(18.0);
+        let tool = |icon: Icon| {
+            IconButton::new(icon)
+                .ghost()
+                .min_size(vec2(32.0, 30.0))
+                .icon_size(18.0)
+        };
 
         // Left: play, back to start, record, time.
         let mut left = zone(ui, row, egui::Layout::left_to_right(egui::Align::Center));
-        let play_icon = if self.playing { Icon::Pause } else { Icon::Play };
+        let play_icon = if self.playing {
+            Icon::Pause
+        } else {
+            Icon::Play
+        };
         if left
             .add_enabled(has_clips, tool(play_icon).icon_size(20.0))
             .on_hover_text(l("Oynat / Duraklat (Space)", "Play / Pause (Space)"))
@@ -190,7 +205,11 @@ impl EditorApp {
         }
         left.add_space(8.0);
         let weak = left.visuals().weak_text_color();
-        left.label(egui::RichText::new(fmt_time(self.playhead)).monospace().strong());
+        left.label(
+            egui::RichText::new(fmt_time(self.playhead))
+                .monospace()
+                .strong(),
+        );
         left.label(
             egui::RichText::new(format!("/ {}", fmt_time(self.project.duration())))
                 .monospace()
@@ -200,7 +219,11 @@ impl EditorApp {
         // Middle: editing tools, centred under the preview.
         let mid_w = 5.0 * 32.0 + 6.0 * ui.spacing().item_spacing.x + 8.0;
         let mid_rect = egui::Rect::from_center_size(row.center(), vec2(mid_w, row.height()));
-        let mut mid = zone(ui, mid_rect, egui::Layout::left_to_right(egui::Align::Center));
+        let mut mid = zone(
+            ui,
+            mid_rect,
+            egui::Layout::left_to_right(egui::Align::Center),
+        );
         if mid
             .add_enabled(has_clips, tool(Icon::Scissors))
             .on_hover_text(l("Playhead'de böl (S)", "Split at the playhead (S)"))
@@ -225,14 +248,22 @@ impl EditorApp {
         mid.separator();
         if mid
             .add_enabled(self.history.can_undo(), tool(Icon::Undo))
-            .on_hover_text(t!("Geri al ({})", "Undo ({})", crate::util::shortcut("Z", false)))
+            .on_hover_text(t!(
+                "Geri al ({})",
+                "Undo ({})",
+                crate::util::shortcut("Z", false)
+            ))
             .clicked()
         {
             self.undo();
         }
         if mid
             .add_enabled(self.history.can_redo(), tool(Icon::Redo))
-            .on_hover_text(t!("Yinele ({})", "Redo ({})", crate::util::shortcut("Z", true)))
+            .on_hover_text(t!(
+                "Yinele ({})",
+                "Redo ({})",
+                crate::util::shortcut("Z", true)
+            ))
             .clicked()
         {
             self.redo();
@@ -247,7 +278,11 @@ impl EditorApp {
         {
             self.timeline_view = View::default();
         }
-        if right.add(tool(Icon::ZoomIn)).on_hover_text(l("Yakınlaştır", "Zoom in")).clicked() {
+        if right
+            .add(tool(Icon::ZoomIn))
+            .on_hover_text(l("Yakınlaştır", "Zoom in"))
+            .clicked()
+        {
             self.timeline_view.zoom = (self.timeline_view.zoom * 1.5).min(MAX_ZOOM);
         }
         right.spacing_mut().slider_width = 110.0;
@@ -257,10 +292,20 @@ impl EditorApp {
                     .logarithmic(true)
                     .show_value(false),
             )
-            .on_hover_text(t!("Yakınlaştır ({} + kaydırma tekerleği)", "Zoom ({} + scroll wheel)",
-                if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" }
+            .on_hover_text(t!(
+                "Yakınlaştır ({} + kaydırma tekerleği)",
+                "Zoom ({} + scroll wheel)",
+                if cfg!(target_os = "macos") {
+                    "⌘"
+                } else {
+                    "Ctrl"
+                }
             ));
-        if right.add(tool(Icon::ZoomOut)).on_hover_text(l("Uzaklaştır", "Zoom out")).clicked() {
+        if right
+            .add(tool(Icon::ZoomOut))
+            .on_hover_text(l("Uzaklaştır", "Zoom out"))
+            .clicked()
+        {
             self.timeline_view.zoom = (self.timeline_view.zoom / 1.5).max(1.0);
         }
         ui.add_space(4.0);
@@ -326,6 +371,29 @@ impl EditorApp {
                 );
             }
             t += step;
+        }
+
+        // Markers (M): a flag on the ruler and a faint line through the lanes.
+        for &m in &self.project.markers {
+            let x = x_of(m);
+            if x < rect.left() || x > rect.right() {
+                continue;
+            }
+            painter.line_segment(
+                [pos2(x, rect.top() + RULER_H), pos2(x, rect.bottom())],
+                Stroke::new(1.0, MARKER.gamma_multiply(0.45)),
+            );
+            painter.add(Shape::convex_polygon(
+                vec![
+                    pos2(x - 4.5, rect.top() + RULER_H - 9.0),
+                    pos2(x + 4.5, rect.top() + RULER_H - 9.0),
+                    pos2(x + 4.5, rect.top() + RULER_H - 3.0),
+                    pos2(x, rect.top() + RULER_H),
+                    pos2(x - 4.5, rect.top() + RULER_H - 3.0),
+                ],
+                MARKER,
+                Stroke::NONE,
+            ));
         }
 
         // With music, a thin lane under the clips shows where it plays.
@@ -502,7 +570,11 @@ impl EditorApp {
                     } else {
                         Rect::from_min_max(pos2(r.right() - edge, r.top()), r.max)
                     };
-                    let er_resp = ui.interact(er, ui.scope_id().with(("vo_edge", v.id, front)), Sense::drag());
+                    let er_resp = ui.interact(
+                        er,
+                        ui.scope_id().with(("vo_edge", v.id, front)),
+                        Sense::drag(),
+                    );
                     if er_resp.hovered() || er_resp.dragged() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                     }
@@ -513,7 +585,7 @@ impl EditorApp {
                     if er_resp.dragged()
                         && let Some(pos) = er_resp.interact_pointer_pos()
                     {
-                        vo_trim = Some((vi, front, t_of(pos.x) as f64));
+                        vo_trim = Some((vi, front, t_of(pos.x)));
                     }
                 }
                 let fill = if resp.hovered() || resp.dragged() {
@@ -1262,6 +1334,57 @@ impl EditorApp {
     }
 }
 
+/// An empty timeline: a video lane and an audio lane that say what to drop.
+fn empty_lanes(painter: &egui::Painter, v: &egui::Visuals, track: Rect) {
+    use super::icons::Icon;
+    let weak = v.weak_text_color();
+    let fill = v.widgets.inactive.weak_bg_fill.gamma_multiply(0.55);
+    let video_h = (track.height() * 0.6).min(64.0);
+    let video = Rect::from_min_size(
+        track.min + vec2(PAD, 6.0),
+        vec2(track.width() - 2.0 * PAD, video_h),
+    );
+    let audio = Rect::from_min_size(
+        pos2(video.left(), video.bottom() + 6.0),
+        vec2(
+            video.width(),
+            (video_h * 0.55)
+                .min(track.bottom() - video.bottom() - 6.0)
+                .max(0.0),
+        ),
+    );
+    for (lane, icon, text) in [
+        (
+            video,
+            Icon::Media,
+            l("Medyayı buraya bırakın", "Drop media here"),
+        ),
+        (
+            audio,
+            Icon::Music,
+            l("Sesi buraya bırakın", "Drop audio here"),
+        ),
+    ] {
+        if lane.height() < 14.0 {
+            continue;
+        }
+        painter.rect_filled(lane, CornerRadius::same(6), fill);
+        let y = lane.center().y;
+        icon.paint(
+            painter,
+            Rect::from_center_size(pos2(lane.left() + 20.0, y), vec2(15.0, 15.0)),
+            weak,
+        );
+        painter.text(
+            pos2(lane.left() + 34.0, y),
+            Align2::LEFT_CENTER,
+            text,
+            FontId::new(12.5, super::theme::bold_family()),
+            weak,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1331,36 +1454,5 @@ mod tests {
         assert_eq!(ruler_step(1000.0), 0.1);
         assert_eq!(ruler_step(10.0), 10.0);
         assert_eq!(ruler_step(0.001), 7200.0);
-    }
-}
-
-/// An empty timeline: a video lane and an audio lane that say what to drop.
-fn empty_lanes(painter: &egui::Painter, v: &egui::Visuals, track: Rect) {
-    use super::icons::Icon;
-    let weak = v.weak_text_color();
-    let fill = v.widgets.inactive.weak_bg_fill.gamma_multiply(0.55);
-    let video_h = (track.height() * 0.6).min(64.0);
-    let video = Rect::from_min_size(track.min + vec2(PAD, 6.0), vec2(track.width() - 2.0 * PAD, video_h));
-    let audio = Rect::from_min_size(
-        pos2(video.left(), video.bottom() + 6.0),
-        vec2(video.width(), (video_h * 0.55).min(track.bottom() - video.bottom() - 6.0).max(0.0)),
-    );
-    for (lane, icon, text) in [
-        (video, Icon::Media, l("Medyayı buraya bırakın", "Drop media here")),
-        (audio, Icon::Music, l("Sesi buraya bırakın", "Drop audio here")),
-    ] {
-        if lane.height() < 14.0 {
-            continue;
-        }
-        painter.rect_filled(lane, CornerRadius::same(6), fill);
-        let y = lane.center().y;
-        icon.paint(painter, Rect::from_center_size(pos2(lane.left() + 20.0, y), vec2(15.0, 15.0)), weak);
-        painter.text(
-            pos2(lane.left() + 34.0, y),
-            Align2::LEFT_CENTER,
-            text,
-            FontId::new(12.5, super::theme::bold_family()),
-            weak,
-        );
     }
 }

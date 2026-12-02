@@ -20,7 +20,8 @@ pub fn add_fonts(defs: &mut FontDefinitions) {
     for (name, data) in [("phosphor", PHOSPHOR), ("phosphor-fill", PHOSPHOR_FILL)] {
         defs.font_data
             .insert(name.into(), Arc::new(FontData::from_static(data)));
-        defs.families.insert(FontFamily::Name(name.into()), vec![name.into()]);
+        defs.families
+            .insert(FontFamily::Name(name.into()), vec![name.into()]);
     }
     // Outline icons also work inside ordinary text ("{icon} Label").
     for fam in [FontFamily::Proportional, FontFamily::Name("bold".into())] {
@@ -65,11 +66,32 @@ pub enum Icon {
 impl Icon {
     #[cfg(test)]
     pub const ALL: [Icon; 27] = [
-        Icon::Play, Icon::Pause, Icon::Stop, Icon::Record, Icon::ToStart, Icon::Undo,
-        Icon::Redo, Icon::Refresh, Icon::Rotate, Icon::Close, Icon::Diamond,
-        Icon::DiamondFilled, Icon::Scissors, Icon::Snowflake, Icon::Media, Icon::Music,
-        Icon::Text, Icon::Captions, Icon::Trash, Icon::ZoomIn,
-        Icon::ZoomOut, Icon::Fit, Icon::Menu, Icon::Export, Icon::Plus, Icon::Folder,
+        Icon::Play,
+        Icon::Pause,
+        Icon::Stop,
+        Icon::Record,
+        Icon::ToStart,
+        Icon::Undo,
+        Icon::Redo,
+        Icon::Refresh,
+        Icon::Rotate,
+        Icon::Close,
+        Icon::Diamond,
+        Icon::DiamondFilled,
+        Icon::Scissors,
+        Icon::Snowflake,
+        Icon::Media,
+        Icon::Music,
+        Icon::Text,
+        Icon::Captions,
+        Icon::Trash,
+        Icon::ZoomIn,
+        Icon::ZoomOut,
+        Icon::Fit,
+        Icon::Menu,
+        Icon::Export,
+        Icon::Plus,
+        Icon::Folder,
         Icon::Sparkle,
     ];
 
@@ -121,7 +143,13 @@ impl Icon {
     pub fn paint(self, p: &egui::Painter, rect: Rect, color: Color32) {
         let (ch, fill) = self.glyph();
         let size = rect.width().min(rect.height());
-        p.text(rect.center(), Align2::CENTER_CENTER, ch, FontId::new(size, family(fill)), color);
+        p.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            ch,
+            FontId::new(size, family(fill)),
+            color,
+        );
     }
 }
 
@@ -193,10 +221,9 @@ impl Widget for IconButton {
         let height = if self.small {
             ui.text_style_height(&egui::TextStyle::Body) + 2.0
         } else {
-            spacing
-                .interact_size
-                .y
-                .max(ui.text_style_height(&egui::TextStyle::Button) + 2.0 * spacing.button_padding.y)
+            spacing.interact_size.y.max(
+                ui.text_style_height(&egui::TextStyle::Button) + 2.0 * spacing.button_padding.y,
+            )
         }
         .max(self.min_size.y);
         let icon = self.icon_size.unwrap_or((height * 0.64).round());
@@ -207,7 +234,12 @@ impl Widget for IconButton {
         };
         let gap = spacing.icon_spacing.max(6.0);
         let galley = self.text.map(|t| {
-            t.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button)
+            t.into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Button,
+            )
         });
         let text_w = galley.as_ref().map_or(0.0, |g| g.size().x + gap);
         let size = vec2(pad_x * 2.0 + icon + text_w, height).max(self.min_size);
@@ -228,7 +260,8 @@ impl Widget for IconButton {
             // Icon and text as one block, centred in the button.
             let block = icon + text_w;
             let left = rect.center().x - block / 2.0;
-            let icon_rect = Rect::from_center_size(pos2(left + icon / 2.0, rect.center().y), Vec2::splat(icon));
+            let icon_rect =
+                Rect::from_center_size(pos2(left + icon / 2.0, rect.center().y), Vec2::splat(icon));
             self.icon.paint(ui.painter(), icon_rect, color);
             if let Some(g) = galley {
                 let pos = pos2(left + icon + gap, rect.center().y - g.size().y / 2.0);

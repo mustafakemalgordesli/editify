@@ -54,6 +54,14 @@ struct FileClip {
     speed_ramp: crate::keyframes::Track,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     reversed: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    fade_in: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    fade_out: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 fn is_still(t: &crate::keyframes::Track) -> bool {
@@ -102,6 +110,8 @@ fn file_clip(c: &crate::project::Clip) -> FileClip {
         volume: c.volume.clone(),
         speed_ramp: c.speed_ramp.clone(),
         reversed: c.reversed,
+        fade_in: c.fade_in,
+        fade_out: c.fade_out,
     }
 }
 
@@ -129,6 +139,8 @@ struct ProjectFile {
     voiceover_duck: f32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pips: Vec<FilePip>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    markers: Vec<f64>,
     /// In a recovery file: the project file this autosave belongs to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     autosave_of: Option<PathBuf>,
@@ -148,6 +160,7 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
         media: project.media.clone(),
         voiceovers: project.voiceovers.clone(),
         voiceover_duck: project.voiceover_duck,
+        markers: project.markers.clone(),
         pips: project
             .pips
             .iter()
@@ -307,6 +320,15 @@ fn from_json(
             c.volume = fc.volume.sanitized();
             c.speed_ramp = fc.speed_ramp.sanitized();
             c.reversed = fc.reversed;
+            let fade = |v: f64| {
+                if v.is_finite() {
+                    v.clamp(0.0, crate::project::MAX_FADE)
+                } else {
+                    0.0
+                }
+            };
+            c.fade_in = fade(fc.fade_in);
+            c.fade_out = fade(fc.fade_out);
             c.effects = fc
                 .effects
                 .iter()
@@ -400,6 +422,12 @@ fn from_json(
             _ => missing.push(v.path.clone()),
         }
     }
+    project.markers = file
+        .markers
+        .into_iter()
+        .filter(|m| m.is_finite() && *m >= 0.0)
+        .collect();
+    project.markers.sort_by(f64::total_cmp);
     project.voiceover_duck = if file.voiceover_duck.is_finite() {
         file.voiceover_duck.clamp(0.0, 1.0)
     } else {
@@ -573,6 +601,7 @@ mod tests {
             ..Default::default()
         });
         p.voiceover_duck = 0.4;
+        p.markers = vec![1.5, 4.0];
         let pid = p.add_pip(media.clone(), info(10.0), 1.5);
         {
             let pi = p.pip_index(pid).unwrap();
@@ -589,6 +618,8 @@ mod tests {
         p.clips[0].speed_ramp.set(0.0, 2.0);
         p.clips[0].speed_ramp.set(2.0, 0.5);
         p.clips[0].reversed = true;
+        p.clips[0].fade_in = 0.5;
+        p.clips[0].fade_out = 1.25;
         p.clips[0].volume.set(0.0, -20.0);
         p.clips[0].volume.set(1.0, 0.0);
         let unused = dir.join("broll.mp4");
@@ -666,9 +697,12 @@ mod tests {
             (take.as_path(), 1.25, 3.5, -2.0)
         );
         assert_eq!(loaded.project.voiceover_duck, 0.4);
+        assert_eq!(loaded.project.markers, vec![1.5, 4.0]);
         assert_eq!(loaded.project.clips[0].volume.keys().len(), 2);
         assert_eq!(loaded.project.clips[0].speed_ramp.keys().len(), 2);
         assert!(loaded.project.clips[0].reversed);
+        assert_eq!(loaded.project.clips[0].fade_in, 0.5);
+        assert_eq!(loaded.project.clips[0].fade_out, 1.25);
         let pp = &loaded.project.pips[0];
         assert!((pp.anim.x.value_at(1.0, 0.0) - 0.5).abs() < 1e-5);
         assert_eq!((pp.start, pp.clip.in_s, pp.clip.out_s), (1.5, 2.0, 4.0));

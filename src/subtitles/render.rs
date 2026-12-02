@@ -326,6 +326,7 @@ pub(crate) fn ascent(font: &FontRef, px: f32) -> f32 {
 }
 
 /// Adds the glyph coverage of `text` (left edge `x`, on `baseline`) to `target`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_text(
     font: &FontRef,
     px: f32,
@@ -407,7 +408,10 @@ mod tests {
         let first = colored_pixels(&render(&text, Some(0), &s, 1280, 720), s.text);
         let two = colored_pixels(&render(&text, Some(1), &s, 1280, 720), s.text);
         let all = colored_pixels(&render(&text, Some(2), &s, 1280, 720), s.text);
-        assert!(first > 0 && first < two && two < all, "{first} < {two} < {all}");
+        assert!(
+            first > 0 && first < two && two < all,
+            "{first} < {two} < {all}"
+        );
         // Off: the whole line from the first word.
         let plain = CaptionStyle::default();
         let whole = colored_pixels(&render(&text, Some(0), &plain, 1280, 720), plain.text);

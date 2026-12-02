@@ -421,7 +421,10 @@ mod tests {
         for v in [dark(), soft_light()] {
             let body = contrast(v.widgets.noninteractive.fg_stroke.color, panel_bg(&v));
             assert!(body >= 7.0, "body text contrast {body:.1}");
-            let button = contrast(v.widgets.inactive.fg_stroke.color, v.widgets.inactive.bg_fill);
+            let button = contrast(
+                v.widgets.inactive.fg_stroke.color,
+                v.widgets.inactive.bg_fill,
+            );
             assert!(button >= 7.0, "button text contrast {button:.1}");
             let weak = contrast(v.weak_text_color(), panel_bg(&v));
             assert!(weak >= 3.0, "secondary text contrast {weak:.1}");
@@ -456,6 +459,9 @@ mod tests {
             assert_ne!(f.glyph_id(ch).0, 0, "missing {ch}");
         }
         let axes = FontData::from_static(INTER).variation_axes();
-        assert!(axes.iter().any(|a| format!("{a:?}").contains("wght")), "{axes:?}");
+        assert!(
+            axes.iter().any(|a| format!("{a:?}").contains("wght")),
+            "{axes:?}"
+        );
     }
 }
