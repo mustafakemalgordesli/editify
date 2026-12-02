@@ -8,6 +8,7 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 
 ## 1. Installation and first launch
 - [ ] **Windows:** `Editify-…-windows-x64-setup.exe` installs; at SmartScreen, "More info → Run anyway" works. Editify appears in the Start menu.
+- [ ] **Windows:** the installer asks for administrator permission (UAC) and installs into `C:\Program Files\Editify`; choosing another folder (e.g. `C:\Program Files\Something`) also works, with no "Error opening file for writing".
 - [ ] **Windows:** `…-portable.zip` unzips and `Editify.exe` opens on double-click (no black console window behind it).
 - [ ] **macOS:** the `.dmg` opens and Editify drags into Applications; on first launch the "Open Anyway" step works.
 - [ ] The app opens in English; the title reads "Untitled — Editify"; no error at the top (especially not "ffmpeg is missing").

@@ -8,6 +8,7 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 
 ## 1. Kurulum ve ilk açılış
 - [ ] **Windows:** `Editify-…-windows-x64-setup.exe` kurulur; SmartScreen'de "Ek bilgi → Yine de çalıştır" çalışır. Başlat menüsünde Editify görünür.
+- [ ] **Windows:** kurulum yönetici izni ister (UAC) ve `C:\Program Files\Editify` klasörüne kurar; başka bir klasör seçmek (ör. `C:\Program Files\Başka`) de çalışır, "Error opening file for writing" hatası çıkmaz.
 - [ ] **Windows:** `…-portable.zip` açılır, `Editify.exe` çift tıklayınca açılır (arkada siyah konsol penceresi **açılmamalı**).
 - [ ] **macOS:** `.dmg` açılır, Uygulamalar'a sürüklenir; ilk açılışta "Yine de Aç" adımı çalışır.
 - [ ] Uygulama İngilizce açılır; başlıkta "Untitled — Editify", üstte hata mesajı yok (özellikle "ffmpeg bulunamadı" çıkmamalı).
