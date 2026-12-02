@@ -66,8 +66,10 @@ fn main() -> eframe::Result {
             .with_drag_and_drop(true)
             // Editify's own icon; without it eframe shows egui's logo while running.
             .with_icon(
-                eframe::icon_data::from_png_bytes(include_bytes!("../packaging/icons/icon_256.png"))
-                    .expect("bundled icon is a valid PNG"),
+                eframe::icon_data::from_png_bytes(include_bytes!(
+                    "../packaging/icons/icon_256.png"
+                ))
+                .expect("bundled icon is a valid PNG"),
             ),
         ..Default::default()
     };

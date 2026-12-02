@@ -8,6 +8,7 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 
 ## 1. Installation and first launch
 - [ ] **Windows:** `Editify-…-windows-x64-setup.exe` installs; at SmartScreen, "More info → Run anyway" works. Editify appears in the Start menu.
+- [ ] **Windows:** the installer asks for administrator permission (UAC) and installs into `C:\Program Files\Editify`; choosing another folder (e.g. `C:\Program Files\Something`) also works, with no "Error opening file for writing".
 - [ ] **Windows:** `…-portable.zip` unzips and `Editify.exe` opens on double-click (no black console window behind it).
 - [ ] **macOS:** the `.dmg` opens and Editify drags into Applications; on first launch the "Open Anyway" step works.
 - [ ] The app opens in English; the title reads "Untitled — Editify"; no error at the top (especially not "ffmpeg is missing").
@@ -30,6 +31,10 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 - [ ] Project → Projects… → "Delete…" another project: only its .editify file is deleted; videos and the library stay.
 
 ## 4. Editing
+- [ ] ⌘C / ⌘V on a clip pastes a copy after the clip under the playhead (with its settings and subtitles); ⌘X cuts, ⌘D duplicates. The same works for a selected text or PiP.
+- [ ] M adds a marker at the playhead (M again removes it); [ and ] jump between markers; markers survive save and reopen.
+- [ ] J / K / L: back 5 s / pause / play; holding K and tapping J or L steps one frame.
+- [ ] Clip inspector → Fade in / Fade out: the clip's sound fades at its start and end, in the preview and the export.
 - [ ] S splits, Delete deletes, dragging clips reorders them.
 - [ ] Dragging a clip's edge trims it; the preview shows the edge frame.
 - [ ] Ctrl (⌘ on macOS) + wheel zooms the timeline; "Fit" works.
@@ -95,6 +100,7 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 - [ ] The app opens in English by default (on a Turkish system too). Project → Language / Dil → Türkçe: menus, buttons, tooltips and messages switch to Turkish at once and stay Turkish after a restart. "System language" follows the OS.
 
 ## 13. Export
+- [ ] Format → MP4 (HEVC): the file is smaller than H.264 at the same settings and plays (greyed out if there's no HEVC encoder). Format → GIF: a silent, looping GIF.
 - [ ] "Export" opens its settings; choosing "WhatsApp" lowers the size estimate; the file comes out at 720p.
 - [ ] "Export" → progress bar → "Done" → "Show in folder / Show in Finder" opens the file.
 - [ ] The MP4 plays on a phone and a computer; subtitles, music and colours look like the preview.

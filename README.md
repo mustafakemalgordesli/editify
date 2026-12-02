@@ -54,12 +54,15 @@ You don't need to install anything else. The first time you use automatic subtit
 - Transitions between clips: 18 kinds (crossfade; through black / white / grey; dissolve; pixelate; zoom; wipe / slide / soft wipe in 4 directions; circle; masks; clock wipe; curtains) (see below)
 - Video effects: blur, sharpen, RGB split, shake, pulse, film grain, VHS, pixelate, mirror, negative, echo trail; several per clip (see below)
 - Undo / redo (100 steps). A whole drag or slider move counts as one step.
+- Copy, cut, paste and duplicate clips, texts and PiPs (⌘C / ⌘X / ⌘V / ⌘D). A pasted clip goes after the clip under the playhead; a pasted text or PiP starts at the playhead. Settings and subtitles come along.
+- Timeline markers (M) and J / K / L playback keys (see Shortcuts)
 - Save and open projects as `.editify` files. Unsaved changes show a `•` in the window title, and you're asked before starting a new project, opening another, or quitting (closing the window, ⌘Q / Ctrl+Q, Alt+F4).
 - Autosave and crash recovery (see below)
 - HDR (HLG/PQ) videos from iPhones and other phones are converted to SDR automatically, so colours don't look washed out
-- Export to MP4 (H.264 + AAC) with a progress bar and a cancel button.
-  **Export** first opens its settings: resolution (Original, 720p, 1080p, 4K), quality (Small file, Balanced, High), frame rate (Original, 24, 30, 60) and presets (**WhatsApp**: 720p, small file; **Instagram / TikTok**: 1080p, high; **YouTube**: 1080p, high, original fps). The resulting size, length and an upper-bound file size estimate are shown. Settings are saved with the project and don't slow down the preview.
+- Export to MP4 (H.264 or HEVC + AAC) or an animated GIF, with a progress bar and a cancel button.
+  **Export** first opens its settings: resolution (Original, 720p, 1080p, 4K), quality (Small file, Balanced, High), frame rate (Original, 24, 30, 60), format and presets (**WhatsApp**: 720p, small file; **Instagram / TikTok**: 1080p, high; **YouTube**: 1080p, high, original fps). The resulting size, length and an upper-bound file size estimate are shown. Settings are saved with the project and don't slow down the preview.
   The "Original" size comes from the chosen format or the first clip; other clips are fitted to it.
+  **Format:** **MP4 (H.264)** plays everywhere. **MP4 (HEVC)** is about 40% smaller at the same quality, but older devices may not play it; it's greyed out if the computer has no HEVC encoder. **GIF** is a silent, looping animation, capped at 15 fps with the long side at 480 / 640 / 800 px for Small / Balanced / High.
 
 ## Automatic audio enhancement
 Tick **Enhance automatically** in the inspector and the clip's sound is analysed in the background. Settings are chosen from the measurements, and the same chain is used in the preview and the export:
@@ -101,6 +104,8 @@ Subtitles belong to their clip or speech track: trimming, speeding up or moving 
 - **Trim from the edges:** grab a clip's left or right edge and drag. The preview shows the edge frame. On clips with subtitles the edge snaps to word boundaries (hold Alt to trim freely). Each drag undoes in one step.
 - **Waveforms:** each clip shows its sound's waveform, so you can see speech and silences before cutting.
 - **Subtitle marks:** yellow ticks on a clip's top edge show where subtitle lines start.
+- **Markers:** **M** puts a blue marker at the playhead (M on a marker removes it); **[** and **]** jump to the previous / next one. Markers stay at their second when clips change, like texts, and are saved with the project.
+- **Sound fades:** clip inspector → **Fade in** / **Fade out** (seconds) fades the clip's own sound at its start and end. Splitting keeps the fade in on the first part and the fade out on the last.
 
 ## Text
 **Text** section → **+ Text**: adds a 3-second text starting at the playhead. Or pick one of the **Templates** (each shown as a real preview): Big title, Lower third, Subscribe, Highlight, Quote, Cinematic, Handwritten, Neon. A template is a fully styled text you then edit.
@@ -243,6 +248,11 @@ How it works: cut points come from the sound itself (its energy level), so words
 | Delete / Backspace | Delete the selected clip (or the selected text, PiP or take in its section) |
 | ← / → | One frame back / forward (1 s with Shift) |
 | Home | Go to start |
+| J / K / L | Jump back 5 s / pause / play. Hold K and tap J or L for one frame back / forward |
+| M | Add a marker at the playhead (or remove the one there) |
+| [ / ] | Previous / next marker |
+| ⌘C / ⌘X / ⌘V | Copy / cut / paste the selected clip (or the selected text or PiP in its section) |
+| ⌘D | Duplicate the selected clip, text or PiP |
 
 On Windows use Ctrl instead of ⌘.
 

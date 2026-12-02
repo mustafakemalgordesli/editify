@@ -84,8 +84,10 @@ fn clip_sound(project: &Project) -> Result<Vec<f32>> {
     p.voiceovers.clear();
     p.music = None;
     p.pips.clear();
-    let args = crate::media::export::timeline_audio_args(&p, 0.0)
-        .context(l("Timeline'da klip yok", "There are no clips on the timeline"))?;
+    let args = crate::media::export::timeline_audio_args(&p, 0.0).context(l(
+        "Timeline'da klip yok",
+        "There are no clips on the timeline",
+    ))?;
     let samples = decode(args)?;
     if samples.iter().all(|s| s.abs() < 1e-4) {
         bail!(l(
@@ -114,7 +116,16 @@ fn decode(inputs: Vec<String>) -> Result<Vec<f32>> {
     let mut child = command("ffmpeg")
         .args(["-hide_banner", "-nostdin", "-loglevel", "error"])
         .args(&inputs)
-        .args(["-vn", "-ac", "1", "-ar", &RATE.to_string(), "-f", "f32le", "-"])
+        .args([
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            &RATE.to_string(),
+            "-f",
+            "f32le",
+            "-",
+        ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -131,10 +142,16 @@ fn decode(inputs: Vec<String>) -> Result<Vec<f32>> {
         let _ = e.read_to_string(&mut err);
     }
     if !child.wait()?.success() {
-        bail!(t!("Ses okunamadı: {}", "Couldn't read the sound: {}", err.trim()));
+        bail!(t!(
+            "Ses okunamadı: {}",
+            "Couldn't read the sound: {}",
+            err.trim()
+        ));
     }
     Ok(bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .collect())
 }
@@ -183,7 +200,7 @@ pub fn envelope(x: &[f32]) -> Vec<f32> {
 pub fn locate(reference: &[f32], probe: &[f32]) -> Option<(f64, f32)> {
     let (r, p) = (reference.len(), probe.len());
     // At least ~2 s of overlap (or the whole probe if shorter).
-    let min_overlap = p.min(500).max(1);
+    let min_overlap = p.clamp(1, 500);
     if r < min_overlap || p < 25 {
         return None;
     }
@@ -202,7 +219,11 @@ pub fn locate(reference: &[f32], probe: &[f32]) -> Option<(f64, f32)> {
     }
     fft(&mut a, true);
     let corr = |lag: isize| -> f64 {
-        let k = if lag >= 0 { lag as usize } else { n - (-lag) as usize };
+        let k = if lag >= 0 {
+            lag as usize
+        } else {
+            n - (-lag) as usize
+        };
         a[k].0
     };
     let lo = -((p - min_overlap) as isize);
@@ -280,7 +301,10 @@ mod tests {
     struct Lcg(u64);
     impl Lcg {
         fn next(&mut self) -> f32 {
-            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             ((self.0 >> 33) as f32 / (1u64 << 31) as f32) * 2.0 - 1.0
         }
     }
@@ -314,11 +338,16 @@ mod tests {
         let mut rng = Lcg(99);
         for (i, o) in out.iter_mut().enumerate() {
             let j = i as isize - d;
-            let v = if j >= 0 && (j as usize) < voice.len() { voice[j as usize] } else { 0.0 };
+            let v = if j >= 0 && (j as usize) < voice.len() {
+                voice[j as usize]
+            } else {
+                0.0
+            };
             lp += 0.35 * (v - lp);
             let t = i as f32 / RATE as f32;
-            let music = 0.12 * ((2.0 * std::f32::consts::PI * 220.0 * t).sin()
-                + (2.0 * std::f32::consts::PI * 277.0 * t).sin());
+            let music = 0.12
+                * ((2.0 * std::f32::consts::PI * 220.0 * t).sin()
+                    + (2.0 * std::f32::consts::PI * 277.0 * t).sin());
             *o = 0.25 * lp + music + 0.01 * rng.next();
         }
         out
@@ -353,7 +382,11 @@ mod tests {
         let t = lag * HOP as f64 / RATE as f64;
         assert!((t + 1.5).abs() < 0.004, "found {t:.4} s, score {score}");
         // Placing it trims the extra 1.5 s off the front.
-        let take = Voiceover { duration: 20.0, file_len: 20.0, ..Default::default() };
+        let take = Voiceover {
+            duration: 20.0,
+            file_len: 20.0,
+            ..Default::default()
+        };
         let p = place(&take, t, score).unwrap();
         assert_eq!(p.start, 0.0);
         assert!((p.offset - 1.5).abs() < 0.004 && (p.duration - 18.5).abs() < 0.004);
@@ -394,15 +427,37 @@ mod tests {
                 .success();
             assert!(ok, "ffmpeg {args:?}");
         };
-        ff(&["-i", voice.to_str().unwrap(), "-c:a", "aac", take_file.to_str().unwrap()]);
         ff(&[
-            "-f", "lavfi", "-i", "testsrc2=s=320x180:d=14",
-            "-i", voice.to_str().unwrap(),
-            "-f", "lavfi", "-i", "sine=220:d=14,volume=0.15",
+            "-i",
+            voice.to_str().unwrap(),
+            "-c:a",
+            "aac",
+            take_file.to_str().unwrap(),
+        ]);
+        ff(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=320x180:d=14",
+            "-i",
+            voice.to_str().unwrap(),
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=220:d=14,volume=0.15",
             "-filter_complex",
             "[1]adelay=3200:all=1,lowpass=2500,aecho=0.8:0.6:40:0.3,volume=0.35[v];[v][2]amix=2:duration=longest:normalize=0[a]",
-            "-map", "0", "-map", "[a]", "-t", "14", "-c:v", "mpeg4",
-            "-c:a", "aac", cam.to_str().unwrap(),
+            "-map",
+            "0",
+            "-map",
+            "[a]",
+            "-t",
+            "14",
+            "-c:v",
+            "mpeg4",
+            "-c:a",
+            "aac",
+            cam.to_str().unwrap(),
         ]);
         let mut p = Project::default();
         p.add(cam.clone(), crate::media::probe::probe(&cam).unwrap());

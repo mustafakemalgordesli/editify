@@ -170,7 +170,7 @@ impl EditorApp {
         ui.separator();
 
         // ---- keyframes ----
-        let at = p.visible_at(playhead).then(|| playhead - p.start);
+        let at = p.visible_at(playhead).then_some(playhead - p.start);
         let pos = p.pos;
         super::keyframe_ui::anim_rows(ui, &mut p.anim, pos, at);
         ui.separator();
@@ -216,7 +216,10 @@ impl EditorApp {
                         e.amount = pct / 100.0;
                     }
                 }
-                if ui.add(super::icons::IconButton::new(super::icons::Icon::Close).small()).clicked() {
+                if ui
+                    .add(super::icons::IconButton::new(super::icons::Icon::Close).small())
+                    .clicked()
+                {
                     remove = Some(k);
                 }
             });

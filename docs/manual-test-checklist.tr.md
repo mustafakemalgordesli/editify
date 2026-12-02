@@ -8,6 +8,7 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 
 ## 1. Kurulum ve ilk açılış
 - [ ] **Windows:** `Editify-…-windows-x64-setup.exe` kurulur; SmartScreen'de "Ek bilgi → Yine de çalıştır" çalışır. Başlat menüsünde Editify görünür.
+- [ ] **Windows:** kurulum yönetici izni ister (UAC) ve `C:\Program Files\Editify` klasörüne kurar; başka bir klasör seçmek (ör. `C:\Program Files\Başka`) de çalışır, "Error opening file for writing" hatası çıkmaz.
 - [ ] **Windows:** `…-portable.zip` açılır, `Editify.exe` çift tıklayınca açılır (arkada siyah konsol penceresi **açılmamalı**).
 - [ ] **macOS:** `.dmg` açılır, Uygulamalar'a sürüklenir; ilk açılışta "Yine de Aç" adımı çalışır.
 - [ ] Uygulama İngilizce açılır; başlıkta "Untitled — Editify", üstte hata mesajı yok (özellikle "ffmpeg bulunamadı" çıkmamalı).
@@ -30,6 +31,10 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Proje → Projeler… → başka bir projeyi "Sil…": yalnızca .editify dosyası silinir, videolar ve kütüphane yerinde kalır.
 
 ## 3. Düzenleme
+- [ ] Bir klipte ⌘C / ⌘V: kopya, playhead'in altındaki klibin arkasına (ayarları ve altyazılarıyla) yapışır; ⌘X keser, ⌘D çoğaltır. Seçili yazı ya da PiP için de aynısı çalışır.
+- [ ] M playhead'e işaret koyar (tekrar M kaldırır); [ ve ] işaretler arasında gezer; işaretler kaydedip yeniden açınca durur.
+- [ ] J / K / L: 5 sn geri / duraklat / oynat; K basılıyken J ya da L bir kare adımlar.
+- [ ] Klip paneli → Açılış / Kapanış (fade): klibin sesi başında ve sonunda yumuşar, önizlemede ve dışa aktarımda.
 - [ ] S ile bölme, Delete ile silme, klipleri sürükleyerek sıralama.
 - [ ] Klip kenarını sürükleyerek kırpma; önizleme kenar karesini gösterir.
 - [ ] Ctrl (macOS'ta ⌘) + tekerlek ile yakınlaştırma, "Sığdır".
@@ -110,6 +115,7 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Project → Language / Dil → Türkçe: tüm menüler, düğmeler, ipuçları ve mesajlar anında Türkçe olur; uygulamayı kapatıp açınca da Türkçe kalır. "System language" seçince sistem diline uyar.
 
 ## 6. Dışa aktarma
+- [ ] Format → MP4 (HEVC): aynı ayarlarla H.264'ten küçük dosya olur ve oynar (HEVC kodlayıcı yoksa gri). Format → GIF: sessiz, dönen bir GIF.
 - [ ] "Dışa Aktar" ayar penceresini açar; "WhatsApp" seçince boyut tahmini küçülür; çıkan dosya 720p.
 - [ ] "Dışa Aktar" → ilerleme çubuğu → "Tamamlandı" → "Klasörde göster / Finder'da göster" dosyayı açar.
 - [ ] Çıkan MP4 telefonda ve bilgisayarda oynar; altyazı, müzik ve renkler önizlemedeki gibi.

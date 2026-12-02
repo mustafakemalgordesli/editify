@@ -187,14 +187,11 @@ pub fn subtitles(args: &[String]) -> Result<()> {
         .collect();
     std::fs::write(&output, to_srt(&items))
         .with_context(|| t!("{} yazılamadı", "Couldn't write {}", output.display()))?;
-    eprintln!(
-        "{}",
-        {
-            let (n, out) = (items.len(), output.display());
-            let ps = crate::i18n::plural_s(n);
-            t!("{n} satır → {out}", "{n} line{ps} → {out}")
-        }
-    );
+    eprintln!("{}", {
+        let (n, out) = (items.len(), output.display());
+        let ps = crate::i18n::plural_s(n);
+        t!("{n} satır → {out}", "{n} line{ps} → {out}")
+    });
     Ok(())
 }
 

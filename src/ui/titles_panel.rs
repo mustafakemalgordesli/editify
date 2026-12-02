@@ -335,7 +335,7 @@ impl EditorApp {
         });
 
         ui.add_space(6.0);
-        let at = (playhead >= t.start && playhead < t.end).then(|| playhead - t.start);
+        let at = (playhead >= t.start && playhead < t.end).then_some(playhead - t.start);
         let pos = t.pos;
         super::keyframe_ui::anim_rows(ui, &mut t.anim, pos, at);
 
@@ -388,7 +388,9 @@ impl EditorApp {
             .show(ui, |ui| {
                 let previews = &self.template_previews.as_ref().expect("made above").1;
                 // Two cards per row, as wide as the (indented) panel allows.
-                let w = ((ui.available_width() - 6.0) / 2.0).floor().clamp(80.0, 116.0);
+                let w = ((ui.available_width() - 6.0) / 2.0)
+                    .floor()
+                    .clamp(80.0, 116.0);
                 let size = egui::vec2(w, 58.0);
                 egui::Grid::new("templates")
                     .num_columns(2)

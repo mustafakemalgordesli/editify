@@ -5,7 +5,7 @@
 use std::process::Stdio;
 use std::sync::OnceLock;
 
-use super::export_settings::ExportSettings;
+use super::export_settings::{Codec, ExportSettings};
 use crate::util::command;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,8 +37,25 @@ impl VideoEncoder {
         }
     }
 
-    /// Encoder arguments for an output of `w`x`h` at `fps` and the chosen quality.
+    /// The same family's HEVC encoder, if there is one.
+    pub fn hevc_name(self) -> Option<&'static str> {
+        match self {
+            Self::VideoToolbox => Some("hevc_videotoolbox"),
+            Self::MediaFoundation => Some("hevc_mf"),
+            Self::OpenH264 => None,
+            Self::X264 => Some("libx265"),
+        }
+    }
+
+    /// Encoder arguments for an output of `w`x`h` at `fps` and the chosen
+    /// quality. With `settings.codec` set to HEVC this encoder's HEVC sibling
+    /// is used (check [`hevc`] first).
     pub fn args(self, w: u32, h: u32, fps: f64, settings: &ExportSettings) -> Vec<String> {
+        if settings.codec == Codec::Hevc
+            && let Some(name) = self.hevc_name()
+        {
+            return self.hevc_args(name, w, h, fps, settings);
+        }
         let mut a = vec!["-c:v".to_string(), self.ffmpeg_name().to_string()];
         let bitrate = format!("{}k", settings.video_kbps(w, h, fps));
         let crf = settings.quality.crf().to_string();
@@ -56,6 +73,35 @@ impl VideoEncoder {
         a.extend(["-pix_fmt", "yuv420p"].map(String::from));
         a
     }
+
+    fn hevc_args(
+        self,
+        name: &str,
+        w: u32,
+        h: u32,
+        fps: f64,
+        settings: &ExportSettings,
+    ) -> Vec<String> {
+        let mut a = vec!["-c:v".to_string(), name.to_string()];
+        let bitrate = format!("{}k", settings.video_kbps(w, h, fps));
+        match self {
+            // x265's CRF scale sits ~4 above x264's for similar quality.
+            Self::X264 => {
+                let crf = (settings.quality.crf() + 4).to_string();
+                a.extend(["-preset", "medium", "-crf", &crf].map(String::from));
+            }
+            Self::VideoToolbox => a.extend(
+                ["-b:v", &bitrate, "-profile:v", "main", "-allow_sw", "1"].map(String::from),
+            ),
+            Self::MediaFoundation => {
+                a.extend(["-b:v", &bitrate, "-rate_control", "cbr"].map(String::from))
+            }
+            Self::OpenH264 => a.extend(["-b:v", &bitrate].map(String::from)),
+        }
+        // hvc1 so Apple players (QuickTime, iPhone) open the file.
+        a.extend(["-tag:v", "hvc1", "-pix_fmt", "yuv420p"].map(String::from));
+        a
+    }
 }
 
 fn listed_encoders() -> String {
@@ -70,6 +116,10 @@ fn listed_encoders() -> String {
 /// Listed encoders can still fail (e.g. Media Foundation without a usable
 /// encoder on a stripped-down Windows), so each candidate does a tiny test encode.
 fn works(enc: VideoEncoder) -> bool {
+    test_encode(enc, &ExportSettings::default())
+}
+
+fn test_encode(enc: VideoEncoder, settings: &ExportSettings) -> bool {
     command("ffmpeg")
         .args([
             "-hide_banner",
@@ -81,7 +131,7 @@ fn works(enc: VideoEncoder) -> bool {
             "-i",
         ])
         .arg("color=c=black:s=320x240:d=0.2")
-        .args(enc.args(320, 240, 25.0, &ExportSettings::default()))
+        .args(enc.args(320, 240, 25.0, settings))
         .args(["-f", "null", "-"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -101,6 +151,32 @@ fn pick(listed: &str, works: impl Fn(VideoEncoder) -> bool) -> Option<VideoEncod
 pub fn detect() -> Option<VideoEncoder> {
     static CHOICE: OnceLock<Option<VideoEncoder>> = OnceLock::new();
     *CHOICE.get_or_init(|| pick(&listed_encoders(), works))
+}
+
+static HEVC_OK: OnceLock<bool> = OnceLock::new();
+
+/// Whether HEVC export works here (the detected encoder's HEVC sibling is
+/// listed and passes a test encode). Detected once per run; blocks the first
+/// time, so the app checks it in the background at start.
+pub fn hevc() -> bool {
+    *HEVC_OK.get_or_init(|| {
+        let Some(enc) = detect() else { return false };
+        let listed = listed_encoders();
+        enc.hevc_name()
+            .is_some_and(|n| listed.split_whitespace().any(|w| w == n))
+            && test_encode(
+                enc,
+                &ExportSettings {
+                    codec: Codec::Hevc,
+                    ..ExportSettings::default()
+                },
+            )
+    })
+}
+
+/// [`hevc`]'s answer if it has finished checking (never blocks).
+pub fn hevc_known() -> Option<bool> {
+    HEVC_OK.get().copied()
 }
 
 #[cfg(test)]

@@ -20,7 +20,13 @@ impl EditorApp {
             let (elapsed, level) = (r.elapsed(), r.level());
             ui.horizontal(|ui| {
                 if ui
-                    .add(super::icons::IconButton::with_text(super::icons::Icon::Stop, l("Kaydı durdur", "Stop recording")).color(RECORD_RED))
+                    .add(
+                        super::icons::IconButton::with_text(
+                            super::icons::Icon::Stop,
+                            l("Kaydı durdur", "Stop recording"),
+                        )
+                        .color(RECORD_RED),
+                    )
                     .clicked()
                 {
                     self.pause();
@@ -57,7 +63,11 @@ impl EditorApp {
             if ui
                 .add_enabled(
                     !self.project.clips.is_empty(),
-                    super::icons::IconButton::with_text(super::icons::Icon::Record, l("Kayda başla", "Record")).color(RECORD_RED),
+                    super::icons::IconButton::with_text(
+                        super::icons::Icon::Record,
+                        l("Kayda başla", "Record"),
+                    )
+                    .color(RECORD_RED),
                 )
                 .on_hover_text(l(
                     "Playhead'den oynatarak mikrofondan kaydeder (R)",
@@ -156,11 +166,11 @@ impl EditorApp {
                     .max_decimals(0)
                     .suffix("%"),
             )
-                .on_hover_text(l(
-                    "Seslendirme sırasında videonun kendi sesi ne kadar kısılsın",
-                    "How much the video's own sound is turned down under a voiceover",
-                ))
-                .changed()
+            .on_hover_text(l(
+                "Seslendirme sırasında videonun kendi sesi ne kadar kısılsın",
+                "How much the video's own sound is turned down under a voiceover",
+            ))
+            .changed()
             {
                 self.project.voiceover_duck = pct / 100.0;
                 self.project.touch();
@@ -172,7 +182,11 @@ impl EditorApp {
         let mut seek = None;
         for v in &self.project.voiceovers {
             let selected = self.selected_voiceover == Some(v.id);
-            let name = v.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = v
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             let label = format!("{}  {name} ({})", fmt_time(v.start), fmt_time(v.duration));
             if ui.selectable_label(selected, label).clicked() {
                 self.selected_voiceover = Some(v.id);
@@ -211,11 +225,10 @@ impl EditorApp {
                         .suffix(l(" sn", " s")),
                 );
                 ui.end_row();
-                ui.label(l("Baştan kırp", "Trim start"))
-                    .on_hover_text(l(
-                        "Dosyanın başından atlanan kısım; kaydın geri kalanı yerinde kalır",
-                        "How much of the file's start is skipped; the rest of the take stays in place",
-                    ));
+                ui.label(l("Baştan kırp", "Trim start")).on_hover_text(l(
+                    "Dosyanın başından atlanan kısım; kaydın geri kalanı yerinde kalır",
+                    "How much of the file's start is skipped; the rest of the take stays in place",
+                ));
                 let mut trim = v.offset;
                 if ui
                     .add(
@@ -235,7 +248,10 @@ impl EditorApp {
                 if ui
                     .add(
                         egui::DragValue::new(&mut len)
-                            .range(crate::voiceover::MIN_TAKE..=(v.file_len() - v.offset).max(crate::voiceover::MIN_TAKE))
+                            .range(
+                                crate::voiceover::MIN_TAKE
+                                    ..=(v.file_len() - v.offset).max(crate::voiceover::MIN_TAKE),
+                            )
                             .speed(0.02)
                             .max_decimals(2)
                             .suffix(l(" sn", " s")),

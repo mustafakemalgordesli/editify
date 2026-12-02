@@ -129,6 +129,9 @@ pub struct Clip {
     pub speed_ramp: crate::keyframes::Track,
     /// Play backwards (from a reversed copy made in the background).
     pub reversed: bool,
+    /// Sound fade in / fade out lengths, in timeline seconds (0 = none).
+    pub fade_in: f64,
+    pub fade_out: f64,
 }
 
 /// A stretch of a clip played at one speed.
@@ -383,6 +386,25 @@ impl Clip {
 
     /// The volume curve, for after the speed change (the clock is then the
     /// clip's timeline time).
+    /// The sound fades as a `volume` filter on the clip's audio, which runs
+    /// from timeline time `into` within the clip (0 unless playback starts
+    /// part-way into it) to the clip's end.
+    pub fn fade_filter(&self, into: f64) -> Option<String> {
+        let (fi, fo) = (self.fade_in.max(0.0), self.fade_out.max(0.0));
+        if fi <= 0.0 && fo <= 0.0 {
+            return None;
+        }
+        let total = into + self.timeline_len();
+        let mut parts = Vec::new();
+        if fi > 0.0 {
+            parts.push(format!("clip((t+{})/{},0,1)", num(into), num(fi)));
+        }
+        if fo > 0.0 {
+            parts.push(format!("clip(({}-t)/{},0,1)", num(total - into), num(fo)));
+        }
+        Some(format!("volume='{}':eval=frame", parts.join("*")))
+    }
+
     pub fn volume_filter(&self) -> Option<String> {
         self.volume.is_animated().then(|| {
             format!(
@@ -416,9 +438,14 @@ pub struct Project {
     /// Text overlays, in timeline time.
     pub titles: Vec<crate::titles::Title>,
     next_title_id: u64,
+    /// Timeline markers (seconds, sorted), set with M.
+    pub markers: Vec<f64>,
     /// Bumped on every edit, so cached preview streams know to restart.
     pub revision: u64,
 }
+
+/// Longest sound fade on a clip, in seconds.
+pub const MAX_FADE: f64 = 10.0;
 
 impl Project {
     pub fn add(&mut self, path: PathBuf, info: MediaInfo) {
@@ -451,6 +478,8 @@ impl Project {
             volume: Default::default(),
             speed_ramp: Default::default(),
             reversed: false,
+            fade_in: 0.0,
+            fade_out: 0.0,
         });
         self.touch();
     }
@@ -541,6 +570,30 @@ impl Project {
             voiceovers: self.voiceovers.clone(),
             pips: self.pips.clone(),
             voiceover_duck: self.voiceover_duck,
+            markers: self.markers.clone(),
+        }
+    }
+
+    /// Adds a marker at `t`, or removes the one already within `near` of it.
+    pub fn toggle_marker(&mut self, t: f64, near: f64) {
+        match self.markers.iter().position(|m| (m - t).abs() <= near) {
+            Some(i) => {
+                self.markers.remove(i);
+            }
+            None => {
+                self.markers.push(t.max(0.0));
+                self.markers.sort_by(f64::total_cmp);
+            }
+        }
+    }
+
+    /// The first marker after `t` (`forward`) or before it.
+    pub fn marker_from(&self, t: f64, forward: bool) -> Option<f64> {
+        const EPS: f64 = 1e-3;
+        if forward {
+            self.markers.iter().copied().find(|&m| m > t + EPS)
+        } else {
+            self.markers.iter().rev().copied().find(|&m| m < t - EPS)
         }
     }
 
@@ -789,6 +842,10 @@ impl Project {
             piece.captions.retain(|c| c.end() > s && c.start() < e);
             if n + 1 < keep.len() {
                 piece.transition.kind = TransitionKind::None;
+                piece.fade_out = 0.0;
+            }
+            if n > 0 {
+                piece.fade_in = 0.0;
             }
             self.clips.insert(idx + n, piece);
         }
@@ -844,11 +901,46 @@ impl Project {
         second.volume = second.volume.shifted(-c.tau_at(src));
         second.speed_ramp = second.speed_ramp.shifted(-(src - c.in_s));
         self.clips[i].out_s = src;
+        self.clips[i].fade_out = 0.0;
+        second.fade_in = 0.0;
         // The original transition stays at the original end (on the second half).
         self.clips[i].transition.kind = TransitionKind::None;
         self.clips.insert(i + 1, second);
         self.touch();
         true
+    }
+
+    /// Puts a copy of `clip` (with a new id) at timeline position `idx`
+    /// (clamped) and returns the new id. Settings and subtitles come along.
+    pub fn insert_copy(&mut self, idx: usize, mut clip: Clip) -> u64 {
+        self.next_id += 1;
+        clip.id = self.next_id;
+        clip.caption_job = CaptionJob::Idle;
+        let idx = idx.min(self.clips.len());
+        self.clips.insert(idx, clip);
+        self.touch();
+        self.next_id
+    }
+
+    /// Adds a copy of `title` moved to start at timeline time `start`, keeping
+    /// its length; returns the new id.
+    pub fn paste_title(&mut self, mut title: crate::titles::Title, start: f64) -> u64 {
+        let len = title.end - title.start;
+        title.start = start.max(0.0);
+        title.end = title.start + len;
+        self.add_title(title)
+    }
+
+    /// Adds a copy of `pip` (with a new id) starting at timeline time `start`;
+    /// returns the new id.
+    pub fn paste_pip(&mut self, mut pip: crate::pip::Pip, start: f64) -> u64 {
+        self.next_id += 1;
+        pip.clip.id = self.next_id;
+        pip.clip.caption_job = CaptionJob::Idle;
+        pip.start = start.max(0.0);
+        self.pips.push(pip);
+        self.touch();
+        self.next_id
     }
 
     pub fn move_clip(&mut self, from: usize, to: usize) {
@@ -965,6 +1057,51 @@ mod tests {
         assert_eq!(p.duration(), 14.0);
         // Too close to a boundary.
         assert!(!p.split_at(4.01));
+    }
+
+    #[test]
+    fn markers_toggle_and_navigate() {
+        let mut p = project();
+        p.toggle_marker(5.0, 0.05);
+        p.toggle_marker(2.0, 0.05);
+        assert_eq!(p.markers, vec![2.0, 5.0]);
+        assert_eq!(p.marker_from(2.0, true), Some(5.0));
+        assert_eq!(p.marker_from(5.0, false), Some(2.0));
+        assert_eq!(p.marker_from(5.0, true), None);
+        p.toggle_marker(5.03, 0.05); // on a marker: removes it
+        assert_eq!(p.markers, vec![2.0]);
+    }
+
+    #[test]
+    fn pasted_copies_get_new_ids_and_keep_settings() {
+        let mut p = project();
+        p.clips[0].speed = 2.0;
+        let src = p.clips[0].clone();
+        let id = p.insert_copy(1, src.clone());
+        assert_eq!(p.clips.len(), 3);
+        assert_eq!(p.clips[1].id, id);
+        assert_ne!(id, src.id);
+        assert_eq!(p.clips[1].speed, 2.0);
+        assert_eq!(p.duration(), 14.0);
+
+        let t = p.add_title(crate::titles::Title {
+            start: 1.0,
+            end: 4.0,
+            ..Default::default()
+        });
+        let copy = p.titles[p.title_index(t).unwrap()].clone();
+        let t2 = p.paste_title(copy, 6.0);
+        let pasted = &p.titles[p.title_index(t2).unwrap()];
+        assert_ne!(t, t2);
+        assert_eq!((pasted.start, pasted.end), (6.0, 9.0));
+
+        let pip = p.add_pip("c.mp4".into(), info(3.0), 0.0);
+        let copy = p.pips[p.pip_index(pip).unwrap()].clone();
+        let pip2 = p.paste_pip(copy, 5.0);
+        assert_ne!(pip, pip2);
+        assert_eq!(p.pips[p.pip_index(pip2).unwrap()].start, 5.0);
+        // Ids stay unique across clips and PiPs.
+        assert!(p.clips.iter().all(|c| c.id != pip2));
     }
 
     #[test]
@@ -1416,17 +1553,25 @@ mod tests {
 
     #[test]
     fn music_becomes_a_speech_track() {
-        let mut p = Project::default();
-        p.music = Some(crate::media::music::Music {
-            path: "/a/talk.m4a".into(),
-            duration: 42.0,
+        let mut p = Project {
+            music: Some(crate::media::music::Music {
+                path: "/a/talk.m4a".into(),
+                duration: 42.0,
+                ..Default::default()
+            }),
             ..Default::default()
-        });
+        };
         let id = p.music_to_speech().expect("there was music");
         assert!(p.music.is_none());
         let v = &p.voiceovers[p.voiceover_index(id).unwrap()];
-        assert_eq!((v.path.to_str().unwrap(), v.start, v.duration), ("/a/talk.m4a", 0.0, 42.0));
-        assert!(p.voiceover_duck > 0.0, "the video's sound dips under the speech");
+        assert_eq!(
+            (v.path.to_str().unwrap(), v.start, v.duration),
+            ("/a/talk.m4a", 0.0, 42.0)
+        );
+        assert!(
+            p.voiceover_duck > 0.0,
+            "the video's sound dips under the speech"
+        );
         assert!(p.music_to_speech().is_none());
     }
 

@@ -54,12 +54,15 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Klipler arası geçişler: 18 tür (çapraz, siyah/beyaz/gri geçiş, çözülme, pikselleşme, yakınlaşma, silme/kaydırma/yumuşak silme 4 yönde, daire, maske, saat yönü, perde) (aşağıya bakın)
 - Video efektleri: bulanıklık, keskinlik, RGB ayrışma, sarsıntı, nabız, film greni, VHS, pikselleştirme, ayna, negatif, hayalet iz; klip başına birden çok (aşağıya bakın)
 - Geri al / yinele (100 adım). Bir sürükleme ya da kaydırıcı hareketi tek adım sayılır.
+- Klip, yazı ve PiP'leri kopyalama, kesme, yapıştırma ve çoğaltma (⌘C / ⌘X / ⌘V / ⌘D). Yapıştırılan klip playhead'in altındaki klibin arkasına gelir; yazı ya da PiP playhead'den başlar. Ayarlar ve altyazılar da kopyalanır.
+- Timeline işaretleri (M) ve J / K / L oynatma tuşları (Kısayollar'a bakın)
 - Projeyi `.editify` dosyası olarak kaydetme ve açma. Kaydedilmemiş değişiklik varsa pencere başlığında `•` görünür; yeni proje açarken, başka proje açarken ya da çıkarken (pencereyi kapatma, ⌘Q / Ctrl+Q, Alt+F4) sorulur.
 - Otomatik kaydetme ve çökme sonrası kurtarma (aşağıya bakın)
 - iPhone ve diğer telefonların HDR (HLG/PQ) videoları otomatik olarak SDR'ye dönüştürülür; renkler soluk çıkmaz
-- MP4 olarak dışa aktarma (H.264 + AAC). İlerleme çubuğu ve iptal düğmesi var.
-  **Dışa Aktar** önce ayarları açar: çözünürlük (Orijinal, 720p, 1080p, 4K), kalite (Küçük dosya, Dengeli, Yüksek), kare hızı (Orijinal, 24, 30, 60) ve hazır ayarlar (**WhatsApp**: 720p küçük dosya; **Instagram / TikTok**: 1080p yüksek; **YouTube**: 1080p yüksek, orijinal fps). Çıkacak boyut, süre ve en fazla dosya boyutu tahmini gösterilir. Ayarlar projeyle kaydedilir; önizlemeyi yavaşlatmaz.
+- MP4 (H.264 ya da HEVC + AAC) ya da hareketli GIF olarak dışa aktarma. İlerleme çubuğu ve iptal düğmesi var.
+  **Dışa Aktar** önce ayarları açar: çözünürlük (Orijinal, 720p, 1080p, 4K), kalite (Küçük dosya, Dengeli, Yüksek), kare hızı (Orijinal, 24, 30, 60), biçim ve hazır ayarlar (**WhatsApp**: 720p küçük dosya; **Instagram / TikTok**: 1080p yüksek; **YouTube**: 1080p yüksek, orijinal fps). Çıkacak boyut, süre ve en fazla dosya boyutu tahmini gösterilir. Ayarlar projeyle kaydedilir; önizlemeyi yavaşlatmaz.
   "Orijinal" boyut seçilen formattan ya da ilk klipten gelir; diğer klipler bu boyuta oturtulur.
+  **Biçim:** **MP4 (H.264)** her yerde oynar. **MP4 (HEVC)** aynı kalitede yaklaşık %40 daha küçüktür ama eski cihazlar oynatamayabilir; bilgisayarda HEVC kodlayıcı yoksa soluk görünür. **GIF** sessiz, döngülü bir animasyondur; en fazla 15 fps, uzun kenarı Küçük / Dengeli / Yüksek için 480 / 640 / 800 px.
 
 ## Otomatik ses iyileştirme
 Inspector'daki **Otomatik iyileştir** kutusunu işaretleyince klibin sesi arka planda analiz edilir. Ayarlar ölçüme göre seçilir ve aynı zincir hem önizlemede hem dışa aktarmada uygulanır:
@@ -101,6 +104,8 @@ Altyazılar klibe ya da konuşma kaydına bağlıdır: kırpar, hızlandırır y
 - **Kenardan kırpma:** bir klibin sol ya da sağ kenarını tutup sürükle. Önizleme kenardaki kareyi gösterir. Altyazısı olan kliplerde kenar kelime sınırlarına yapışır (serbest kırpmak için Alt'a bas). Her sürükleme tek adımda geri alınır.
 - **Dalga formu:** her klibin üstünde sesinin dalga formu görünür; konuşma ve sessizlikleri kesmeden önce görebilirsin.
 - **Altyazı işaretleri:** klibin üst kenarındaki sarı çizgiler altyazı satırlarının başladığı yerleri gösterir.
+- **İşaretler:** **M** playhead'e mavi bir işaret koyar (işaretin üstünde M onu kaldırır); **[** ve **]** önceki / sonraki işarete atlar. İşaretler, yazılar gibi klipler değişince aynı saniyede kalır ve projeyle kaydedilir.
+- **Ses geçişleri:** klip denetçisi → **Ses girişi** / **Ses çıkışı** (saniye), klibin kendi sesini başında ve sonunda yumuşakça açar / kısar. Bölünce giriş ilk parçada, çıkış son parçada kalır.
 
 ## Yazılar
 **Yazı** bölümü → **+ Yazı**: playhead'den başlayan 3 saniyelik bir yazı ekler. Ya da **Şablonlar**dan birini seç (her biri gerçek önizlemeyle görünür): Büyük başlık, Alt bant, Abone ol, Vurgulu, Alıntı, Sinematik, El yazısı, Neon. Şablon, düzenleyebileceğin hazır biçimli bir yazıdır.
@@ -239,6 +244,11 @@ Nasıl çalışır: kesim noktaları sesin kendisinden (enerji seviyesinden) bul
 | Delete / Backspace | Seçili klibi sil |
 | ← / → | 1 kare geri / ileri (Shift ile 1 sn) |
 | Home | Başa dön |
+| J / K / L | 5 sn geri atla / duraklat / oynat. K basılıyken J ya da L: 1 kare geri / ileri |
+| M | Playhead'e işaret koy (oradaki işareti kaldır) |
+| [ / ] | Önceki / sonraki işaret |
+| ⌘C / ⌘X / ⌘V | Seçili klibi (ya da kendi bölümünde seçili yazı veya PiP'i) kopyala / kes / yapıştır |
+| ⌘D | Seçili klibi, yazıyı ya da PiP'i çoğalt |
 
 ## Otomatik kaydetme ve kurtarma
 - Kaydedilmemiş değişiklik varsa çalışma **30 saniyede bir** otomatik saklanır. Üst çubukta "✓ otomatik kayıt: az önce" görünür.

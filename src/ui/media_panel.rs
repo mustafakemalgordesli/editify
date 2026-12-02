@@ -63,7 +63,10 @@ impl EditorApp {
         let weak = ui.visuals().weak_text_color();
         ui.horizontal(|ui| {
             if ui
-                .add(super::icons::IconButton::with_text(super::icons::Icon::Plus, l("Dosyalar", "Files")))
+                .add(super::icons::IconButton::with_text(
+                    super::icons::Icon::Plus,
+                    l("Dosyalar", "Files"),
+                ))
                 .on_hover_text(l(
                     "Birden çok dosya seçebilirsiniz",
                     "You can select many files at once",
@@ -73,7 +76,10 @@ impl EditorApp {
                 self.open_dialog();
             }
             if ui
-                .add(super::icons::IconButton::with_text(super::icons::Icon::Folder, l("Klasör", "Folder")))
+                .add(super::icons::IconButton::with_text(
+                    super::icons::Icon::Folder,
+                    l("Klasör", "Folder"),
+                ))
                 .on_hover_text(l(
                     "Klasördeki (ve alt klasörlerdeki) tüm video ve ses dosyaları",
                     "Every video and audio file in the folder (and its subfolders)",
@@ -380,7 +386,10 @@ impl EditorApp {
             }
             if kind == Some(Kind::Audio)
                 && ui
-                    .button(l("Konuşma olarak ekle (altyazı alır)", "Add as speech (gets subtitles)"))
+                    .button(l(
+                        "Konuşma olarak ekle (altyazı alır)",
+                        "Add as speech (gets subtitles)",
+                    ))
                     .clicked()
             {
                 action = Some(RowAction::Speech(path.to_path_buf()));

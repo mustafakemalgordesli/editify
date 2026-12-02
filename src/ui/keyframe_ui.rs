@@ -32,7 +32,8 @@ pub fn key_row(
         let here = track.key_near(at).is_some();
         // Leave room for the value box and the two keyframe buttons.
         let s = ui.spacing().item_spacing.x;
-        ui.spacing_mut().slider_width = (ui.available_width() - 58.0 - 2.0 * (22.0 + s) - s).max(40.0);
+        ui.spacing_mut().slider_width =
+            (ui.available_width() - 58.0 - 2.0 * (22.0 + s) - s).max(40.0);
         let mut v = track.value_at(at, base);
         let slider = if pct {
             let mut p = v * 100.0;
@@ -51,7 +52,11 @@ pub fn key_row(
             track.set(at, v);
             changed = true;
         }
-        let diamond = if here { super::icons::Icon::DiamondFilled } else { super::icons::Icon::Diamond };
+        let diamond = if here {
+            super::icons::Icon::DiamondFilled
+        } else {
+            super::icons::Icon::Diamond
+        };
         if ui
             .add(super::icons::IconButton::new(diamond).small())
             .on_hover_text(l(
@@ -64,7 +69,10 @@ pub fn key_row(
             changed = true;
         }
         if ui
-            .add_enabled(here, super::icons::IconButton::new(super::icons::Icon::Close).small())
+            .add_enabled(
+                here,
+                super::icons::IconButton::new(super::icons::Icon::Close).small(),
+            )
             .on_hover_text(l("Bu keyframe'i sil", "Delete this keyframe"))
             .clicked()
         {
