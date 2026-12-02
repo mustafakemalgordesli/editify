@@ -570,14 +570,26 @@ impl EditorApp {
             .and_then(|p| p.file_stem())
             .map(|s| format!("{}.srt", s.to_string_lossy()))
             .unwrap_or_else(|| l("altyazi.srt", "subtitles.srt").into());
-        let Some(path) = rfd::FileDialog::new()
+        if let Some(path) = rfd::FileDialog::new()
             .set_file_name(name)
             .add_filter("SubRip", &["srt"])
             .save_file()
-        else {
+        {
+            self.write_srt(&path);
+        }
+    }
+
+    /// Writes every subtitle, in timeline time, to an .srt file.
+    pub(crate) fn write_srt(&mut self, path: &std::path::Path) {
+        let items = self.project.timeline_captions();
+        if items.is_empty() {
+            self.error(l(
+                "Kaydedilecek altyazı yok",
+                "There are no subtitles to save",
+            ));
             return;
-        };
-        match std::fs::write(&path, to_srt(&items)) {
+        }
+        match std::fs::write(path, to_srt(&items)) {
             Ok(()) => self.info(t!(
                 "Altyazı kaydedildi: {}",
                 "Subtitles saved: {}",

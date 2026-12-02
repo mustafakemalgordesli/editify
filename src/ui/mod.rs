@@ -1,6 +1,7 @@
 pub mod icons;
 mod inspector;
 mod keyframe_ui;
+mod mcp_panel;
 mod media_panel;
 mod music_panel;
 mod pip_panel;

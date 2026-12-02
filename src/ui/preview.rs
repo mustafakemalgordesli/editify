@@ -51,6 +51,13 @@ impl EditorApp {
                         self.projects_open = true;
                         ui.close();
                     }
+                    if ui
+                        .button(l("Yapay zekâ kontrolü (MCP)…", "AI control (MCP)…"))
+                        .clicked()
+                    {
+                        self.mcp_open = true;
+                        ui.close();
+                    }
                     ui.separator();
                     if ui
                         .checkbox(
@@ -180,6 +187,27 @@ impl EditorApp {
                         self.project.touch();
                     }
                     ui.separator();
+                    if self.mcp.is_some() {
+                        let text = match self.mcp_recent_tool() {
+                            Some(tool) => {
+                                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+                                t!("● YZ: {tool}", "● AI: {tool}")
+                            }
+                            None => l("● YZ", "● AI").to_string(),
+                        };
+                        if ui
+                            .add(egui::Button::new(
+                                RichText::new(text).color(super::theme::accent(ui.visuals()).0),
+                            ).frame(false))
+                            .on_hover_text(l(
+                                "Yapay zekâ kontrolü açık",
+                                "AI control is on",
+                            ))
+                            .clicked()
+                        {
+                            self.mcp_open = true;
+                        }
+                    }
                     if let Some(r) = self.update_available.clone() {
                         ui.menu_button(
                             RichText::new(t!("Yeni sürüm: {}", "New version: {}", r.version))

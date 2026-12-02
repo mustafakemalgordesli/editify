@@ -115,6 +115,202 @@ fn file_clip(c: &crate::project::Clip) -> FileClip {
     }
 }
 
+/// Copies stored clip edits onto `c`, keeping every value in range (the
+/// source may have changed since saving, or the edits came from outside).
+fn apply_clip_edits(c: &mut crate::project::Clip, fc: FileClip) {
+    let dur = c.info.duration;
+    // The source may have changed since saving; keep the trim valid.
+    c.in_s = fc.in_s.clamp(0.0, (dur - MIN_LEN).max(0.0));
+    c.out_s = fc.out_s.clamp(c.in_s + MIN_LEN, dur.max(c.in_s + MIN_LEN));
+    c.speed = if fc.speed.is_finite() {
+        fc.speed.clamp(0.25, 4.0)
+    } else {
+        1.0
+    };
+    c.muted = fc.muted;
+    c.rotation = Rotation::from_degrees(fc.rotation);
+    c.enhance = fc.enhance;
+    c.captions = fc.captions;
+    c.framing = (fc.framing.0.clamp(-1.0, 1.0), fc.framing.1.clamp(-1.0, 1.0));
+    c.transition = fc.transition;
+    c.key = fc.key;
+    let mut g = fc.grade;
+    for v in [
+        &mut g.brightness,
+        &mut g.contrast,
+        &mut g.saturation,
+        &mut g.warmth,
+    ] {
+        *v = if v.is_finite() {
+            v.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+    }
+    g.amount = if g.amount.is_finite() {
+        g.amount.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    g.vignette = if g.vignette.is_finite() {
+        g.vignette.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    c.grade = g;
+    c.motion = fc.motion;
+    c.volume = fc.volume.sanitized();
+    c.speed_ramp = fc.speed_ramp.sanitized();
+    c.reversed = fc.reversed;
+    let fade = |v: f64| {
+        if v.is_finite() {
+            v.clamp(0.0, crate::project::MAX_FADE)
+        } else {
+            0.0
+        }
+    };
+    c.fade_in = fade(fc.fade_in);
+    c.fade_out = fade(fc.fade_out);
+    c.effects = fc
+        .effects
+        .iter()
+        .map(|e| crate::media::effects::Effect {
+            amount: if e.amount.is_finite() {
+                e.amount.clamp(0.0, 1.0)
+            } else {
+                0.5
+            },
+            ..*e
+        })
+        .collect();
+    c.transition.duration = c
+        .transition
+        .duration
+        .clamp(transition::MIN_DURATION, transition::MAX_DURATION);
+}
+
+/// Copies stored PiP edits onto `p`, keeping every value in range.
+fn apply_pip_edits(p: &mut crate::pip::Pip, fp: FilePip) {
+    let dur = p.clip.info.duration;
+    p.start = if fp.start.is_finite() {
+        fp.start.max(0.0)
+    } else {
+        p.start
+    };
+    let c = &mut p.clip;
+    c.in_s = fp.clip.in_s.clamp(0.0, (dur - MIN_LEN).max(0.0));
+    c.out_s = fp
+        .clip
+        .out_s
+        .clamp(c.in_s + MIN_LEN, dur.max(c.in_s + MIN_LEN));
+    c.speed = if fp.clip.speed.is_finite() {
+        fp.clip.speed.clamp(0.25, 4.0)
+    } else {
+        1.0
+    };
+    c.muted = fp.clip.muted;
+    c.rotation = Rotation::from_degrees(fp.clip.rotation);
+    c.grade = fp.clip.grade;
+    c.effects = fp.clip.effects;
+    p.pos = (fp.pos.0.clamp(0.0, 1.0), fp.pos.1.clamp(0.0, 1.0));
+    p.size = fp.size.clamp(0.05, 1.0);
+    p.shape = fp.shape;
+    p.border = if fp.border.is_finite() {
+        fp.border.clamp(0.0, 0.2)
+    } else {
+        0.0
+    };
+    p.border_color = fp.border_color;
+    p.anim = fp.anim.sanitized();
+    p.volume_db = if fp.volume_db.is_finite() {
+        fp.volume_db.clamp(-30.0, 12.0)
+    } else {
+        0.0
+    };
+}
+
+/// Keeps a title's values in range (after loading or an outside edit).
+/// Its start and end must be finite.
+pub(crate) fn sanitize_title(t: &mut Title) {
+    t.start = t.start.max(0.0);
+    t.end = t.end.max(t.start + crate::titles::MIN_LEN);
+    let max_size = if t.image.is_some() { 1.0 } else { 0.3 };
+    t.size = if t.size.is_finite() {
+        t.size.clamp(0.02, max_size)
+    } else {
+        0.08
+    };
+    t.opacity = if t.opacity.is_finite() {
+        t.opacity.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    t.pos = (t.pos.0.clamp(0.0, 1.0), t.pos.1.clamp(0.0, 1.0));
+    t.anim = t.anim.sanitized();
+}
+
+/// Keeps a take's values in range. Its start and duration must be finite.
+pub(crate) fn sanitize_voiceover(v: &mut crate::voiceover::Voiceover) {
+    v.start = v.start.max(0.0);
+    // Offsets from a damaged file fall back to the untrimmed take.
+    if !(v.offset.is_finite() && v.offset >= 0.0) {
+        v.offset = 0.0;
+    }
+    if !(v.file_len.is_finite() && v.file_len >= 0.0) {
+        v.file_len = 0.0;
+    }
+    v.volume_db = if v.volume_db.is_finite() {
+        v.volume_db.clamp(-30.0, 12.0)
+    } else {
+        0.0
+    };
+}
+
+/// A clip's edits as JSON (the same fields a project file stores).
+pub(crate) fn clip_edits_json(c: &crate::project::Clip) -> serde_json::Value {
+    serde_json::to_value(file_clip(c)).unwrap_or_default()
+}
+
+/// A PiP's edits as JSON (the same fields a project file stores).
+pub(crate) fn pip_edits_json(p: &crate::pip::Pip) -> serde_json::Value {
+    serde_json::to_value(file_pip(p)).unwrap_or_default()
+}
+
+/// Changes the fields named in `patch` (same shape as [`clip_edits_json`]);
+/// the rest stay. The media file can't be swapped this way.
+pub(crate) fn patch_clip(c: &mut crate::project::Clip, patch: &serde_json::Value) -> Result<()> {
+    let mut v = serde_json::to_value(file_clip(c))?;
+    crate::util::merge_json(&mut v, patch);
+    let mut fc: FileClip = serde_json::from_value(v).context("invalid clip fields")?;
+    fc.path = c.path.clone();
+    apply_clip_edits(c, fc);
+    Ok(())
+}
+
+/// Changes the fields named in `patch` (same shape as [`pip_edits_json`]).
+pub(crate) fn patch_pip(p: &mut crate::pip::Pip, patch: &serde_json::Value) -> Result<()> {
+    let mut v = serde_json::to_value(file_pip(p))?;
+    crate::util::merge_json(&mut v, patch);
+    let mut fp: FilePip = serde_json::from_value(v).context("invalid picture-in-picture fields")?;
+    fp.clip.path = p.clip.path.clone();
+    apply_pip_edits(p, fp);
+    Ok(())
+}
+
+fn file_pip(p: &crate::pip::Pip) -> FilePip {
+    FilePip {
+        clip: file_clip(&p.clip),
+        start: p.start,
+        pos: p.pos,
+        size: p.size,
+        shape: p.shape,
+        border: p.border,
+        border_color: p.border_color,
+        volume_db: p.volume_db,
+        anim: p.anim.clone(),
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 struct ProjectFile {
     version: u32,
@@ -161,21 +357,7 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
         voiceovers: project.voiceovers.clone(),
         voiceover_duck: project.voiceover_duck,
         markers: project.markers.clone(),
-        pips: project
-            .pips
-            .iter()
-            .map(|p| FilePip {
-                clip: file_clip(&p.clip),
-                start: p.start,
-                pos: p.pos,
-                size: p.size,
-                shape: p.shape,
-                border: p.border,
-                border_color: p.border_color,
-                volume_db: p.volume_db,
-                anim: p.anim.clone(),
-            })
-            .collect(),
+        pips: project.pips.iter().map(file_pip).collect(),
     };
     Ok(serde_json::to_string_pretty(&file)?)
 }
@@ -262,7 +444,6 @@ fn from_json(
                 continue;
             }
         };
-        let dur = info.duration;
         // The key's background image/video is looked up like the clips.
         let mut key = fc.key;
         if let Some(k) = &mut key
@@ -276,76 +457,7 @@ fn from_json(
                 }
             }
         }
-        project.add_with(path, info, |c| {
-            // The source may have changed since saving; keep the trim valid.
-            c.in_s = fc.in_s.clamp(0.0, (dur - MIN_LEN).max(0.0));
-            c.out_s = fc.out_s.clamp(c.in_s + MIN_LEN, dur.max(c.in_s + MIN_LEN));
-            c.speed = if fc.speed.is_finite() {
-                fc.speed.clamp(0.25, 4.0)
-            } else {
-                1.0
-            };
-            c.muted = fc.muted;
-            c.rotation = Rotation::from_degrees(fc.rotation);
-            c.enhance = fc.enhance;
-            c.captions = fc.captions;
-            c.framing = (fc.framing.0.clamp(-1.0, 1.0), fc.framing.1.clamp(-1.0, 1.0));
-            c.transition = fc.transition;
-            c.key = key;
-            let mut g = fc.grade;
-            for v in [
-                &mut g.brightness,
-                &mut g.contrast,
-                &mut g.saturation,
-                &mut g.warmth,
-            ] {
-                *v = if v.is_finite() {
-                    v.clamp(-1.0, 1.0)
-                } else {
-                    0.0
-                };
-            }
-            g.amount = if g.amount.is_finite() {
-                g.amount.clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            g.vignette = if g.vignette.is_finite() {
-                g.vignette.clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            c.grade = g;
-            c.motion = fc.motion;
-            c.volume = fc.volume.sanitized();
-            c.speed_ramp = fc.speed_ramp.sanitized();
-            c.reversed = fc.reversed;
-            let fade = |v: f64| {
-                if v.is_finite() {
-                    v.clamp(0.0, crate::project::MAX_FADE)
-                } else {
-                    0.0
-                }
-            };
-            c.fade_in = fade(fc.fade_in);
-            c.fade_out = fade(fc.fade_out);
-            c.effects = fc
-                .effects
-                .iter()
-                .map(|e| crate::media::effects::Effect {
-                    amount: if e.amount.is_finite() {
-                        e.amount.clamp(0.0, 1.0)
-                    } else {
-                        0.5
-                    },
-                    ..*e
-                })
-                .collect();
-            c.transition.duration = c
-                .transition
-                .duration
-                .clamp(transition::MIN_DURATION, transition::MAX_DURATION);
-        });
+        project.add_with(path, info, |c| apply_clip_edits(c, FileClip { key, ..fc }));
     }
     // Media-area files are found like clips; missing ones stay listed (shown as missing).
     project.media = file
@@ -364,59 +476,16 @@ fn from_json(
         if !(fp.start.is_finite() && fp.size.is_finite()) {
             continue;
         }
-        let dur = info.duration;
         let id = project.add_pip(path, info, fp.start.max(0.0));
         let i = project.pip_index(id).expect("just added");
-        let p = &mut project.pips[i];
-        let c = &mut p.clip;
-        c.in_s = fp.clip.in_s.clamp(0.0, (dur - MIN_LEN).max(0.0));
-        c.out_s = fp
-            .clip
-            .out_s
-            .clamp(c.in_s + MIN_LEN, dur.max(c.in_s + MIN_LEN));
-        c.speed = if fp.clip.speed.is_finite() {
-            fp.clip.speed.clamp(0.25, 4.0)
-        } else {
-            1.0
-        };
-        c.muted = fp.clip.muted;
-        c.rotation = Rotation::from_degrees(fp.clip.rotation);
-        c.grade = fp.clip.grade;
-        c.effects = fp.clip.effects;
-        p.pos = (fp.pos.0.clamp(0.0, 1.0), fp.pos.1.clamp(0.0, 1.0));
-        p.size = fp.size.clamp(0.05, 1.0);
-        p.shape = fp.shape;
-        p.border = if fp.border.is_finite() {
-            fp.border.clamp(0.0, 0.2)
-        } else {
-            0.0
-        };
-        p.border_color = fp.border_color;
-        p.anim = fp.anim.sanitized();
-        p.volume_db = if fp.volume_db.is_finite() {
-            fp.volume_db.clamp(-30.0, 12.0)
-        } else {
-            0.0
-        };
+        apply_pip_edits(&mut project.pips[i], fp);
     }
     // Takes are found like clips; a missing recording is reported and dropped.
     for mut v in file.voiceovers {
         match find(&v.path) {
             Some(p) if v.start.is_finite() && v.duration.is_finite() && v.duration > 0.0 => {
                 v.path = p;
-                v.start = v.start.max(0.0);
-                // Offsets from a damaged file fall back to the untrimmed take.
-                if !(v.offset.is_finite() && v.offset >= 0.0) {
-                    v.offset = 0.0;
-                }
-                if !(v.file_len.is_finite() && v.file_len >= 0.0) {
-                    v.file_len = 0.0;
-                }
-                v.volume_db = if v.volume_db.is_finite() {
-                    v.volume_db.clamp(-30.0, 12.0)
-                } else {
-                    0.0
-                };
+                sanitize_voiceover(&mut v);
                 project.add_voiceover(v);
             }
             _ => missing.push(v.path.clone()),
@@ -437,17 +506,7 @@ fn from_json(
         if !(t.start.is_finite() && t.end.is_finite()) {
             continue;
         }
-        t.start = t.start.max(0.0);
-        t.end = t.end.max(t.start + crate::titles::MIN_LEN);
-        let max_size = if t.image.is_some() { 1.0 } else { 0.3 };
-        t.size = t.size.clamp(0.02, max_size);
-        t.opacity = if t.opacity.is_finite() {
-            t.opacity.clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        t.pos = (t.pos.0.clamp(0.0, 1.0), t.pos.1.clamp(0.0, 1.0));
-        t.anim = t.anim.sanitized();
+        sanitize_title(&mut t);
         // An image overlay's file is looked up like the clips.
         if let Some(img) = &t.image {
             match find(img) {
@@ -557,6 +616,50 @@ mod tests {
         let d = std::env::temp_dir().join(format!("editify_pf_{name}_{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn patches_change_only_named_fields_and_stay_in_range() {
+        let mut p = Project::default();
+        p.add(PathBuf::from("/media/a.mp4"), info(10.0));
+        let c = &mut p.clips[0];
+        c.muted = true;
+        patch_clip(
+            c,
+            &serde_json::json!({
+                "speed": 99.0,
+                "out_s": 50.0,
+                "grade": {"preset": "Warm"},
+                "effects": [{"kind": "Blur", "amount": 3.0}],
+                "path": "/elsewhere.mp4",
+                "rotation": 90
+            }),
+        )
+        .unwrap();
+        assert_eq!(c.speed, 4.0);
+        assert_eq!(c.out_s, 10.0);
+        assert!(c.muted, "untouched fields stay");
+        assert_eq!(c.grade.preset, Preset::Warm);
+        assert_eq!(c.effects[0].amount, 1.0);
+        assert_eq!(
+            c.path,
+            PathBuf::from("/media/a.mp4"),
+            "the file can't be swapped"
+        );
+        assert_eq!(c.rotation, Rotation::R90);
+        assert!(patch_clip(c, &serde_json::json!({"speed": "fast"})).is_err());
+
+        let id = p.add_pip(PathBuf::from("/media/b.mp4"), info(5.0), 1.0);
+        let i = p.pip_index(id).unwrap();
+        patch_pip(
+            &mut p.pips[i],
+            &serde_json::json!({"start": 2.5, "size": 9.0, "clip": {"muted": true}}),
+        )
+        .unwrap();
+        assert_eq!(p.pips[i].start, 2.5);
+        assert_eq!(p.pips[i].size, 1.0);
+        assert!(p.pips[i].clip.muted);
+        assert_eq!(p.pips[i].id(), id);
     }
 
     #[test]

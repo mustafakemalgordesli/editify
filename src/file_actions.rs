@@ -46,6 +46,12 @@ impl EditorApp {
         if down || (!active && self.project.revision == self.checked_rev) {
             return;
         }
+        self.commit_history_now();
+    }
+
+    /// Records the current edits as an undo step right away (for changes
+    /// that don't come from the mouse or keyboard, e.g. AI control).
+    pub(crate) fn commit_history_now(&mut self) {
         let snap = self.project.snapshot();
         self.history.commit(&snap);
         self.dirty = !same_edits(&self.saved, &snap);
@@ -149,7 +155,7 @@ impl EditorApp {
         }
     }
 
-    fn perform(&mut self, action: PendingAction) {
+    pub(crate) fn perform(&mut self, action: PendingAction) {
         match action {
             PendingAction::New => {
                 self.load_project(Project::default(), None);
@@ -238,7 +244,7 @@ impl EditorApp {
         self.save_to(path)
     }
 
-    fn save_to(&mut self, path: PathBuf) -> bool {
+    pub(crate) fn save_to(&mut self, path: PathBuf) -> bool {
         match project_file::save(&self.project, &path) {
             Ok(()) => {
                 self.saved = self.project.snapshot();

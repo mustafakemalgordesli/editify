@@ -53,6 +53,7 @@ You don't need to install anything else. The first time you use automatic subtit
 - Green / blue screen removal: replace the background with a colour, an image or a video (see below)
 - Transitions between clips: 18 kinds (crossfade; through black / white / grey; dissolve; pixelate; zoom; wipe / slide / soft wipe in 4 directions; circle; masks; clock wipe; curtains) (see below)
 - Video effects: blur, sharpen, RGB split, shake, pulse, film grain, VHS, pixelate, mirror, negative, echo trail; several per clip (see below)
+- AI control: assistants like Claude or Cursor can edit through MCP, live in the window (see below)
 - Undo / redo (100 steps). A whole drag or slider move counts as one step.
 - Copy, cut, paste and duplicate clips, texts and PiPs (⌘C / ⌘X / ⌘V / ⌘D). A pasted clip goes after the clip under the playhead; a pasted text or PiP starts at the playhead. Settings and subtitles come along.
 - Timeline markers (M) and J / K / L playback keys (see Shortcuts)
@@ -235,6 +236,24 @@ The **Auto-cut** section in the clip inspector cleans up gaps in talking-head vi
 
 How it works: cut points come from the sound itself (its energy level), so words aren't clipped. If the clip has no subtitles, the speech is transcribed first, with a prompt that makes Whisper write filler sounds too. Only pieces of sound made up entirely of filler are cut; a filler stuck to a word stays, to be safe. Cuts are applied as normal splits and deletes: they undo in one step (⌘Z / Ctrl+Z) and subtitles stay in sync.
 
+## AI control (MCP)
+AI assistants can drive Editify through the [Model Context Protocol](https://modelcontextprotocol.io): import media, cut, add texts and subtitles, change colours and effects, export… while you watch. Every change shows in the window and can be undone (⌘Z / Ctrl+Z), one step per command.
+
+**Turn it on:** **Project → AI control (MCP)…** → "Let AI assistants control Editify". It's off by default and the choice is remembered. The window also shows ready-to-copy setup lines. While it's on, the top bar shows **● AI** (and the command running).
+
+**Add it to your assistant** (use the path to your Editify; the AI control window shows the exact line):
+- **Claude Code:** `claude mcp add editify -- "/Applications/Editify.app/Contents/MacOS/editify" mcp`
+- **Claude Desktop / Cursor** (`claude_desktop_config.json` / `.cursor/mcp.json`):
+  ```json
+  {"mcpServers": {"editify": {"command": "C:\\Program Files\\Editify\\editify.exe", "args": ["mcp"]}}}
+  ```
+
+`editify mcp` talks to the assistant over stdin/stdout and forwards commands to the open editor. If Editify isn't open, the first command starts it with AI control on for that session. Clients that speak HTTP can connect directly to `http://127.0.0.1:47160/mcp` with the `Authorization: Bearer …` token shown in the window (a new token each launch).
+
+**Safety:** the server listens on this computer only (127.0.0.1), needs the token, and refuses requests from web pages. While a dialog in Editify waits for your answer, edits are refused until you close it.
+
+**Tools** (50): project state and jobs; new / open / save, undo / redo; import media, add to the timeline as video, picture-in-picture, speech, music or logo; seek, play, pause, select; split, delete, duplicate, move, freeze frame, markers; every clip setting (trim, speed, speed ramp and volume keyframes, reverse, rotation, fades, audio enhancement, framing, colour grade, effects, transitions, green screen); texts (templates, every style field, keyframe animation); PiP, music and speech take settings, audio sync, voiceover recording; subtitles (create, edit, style, save as .srt); auto-cut; export settings, export and cancel; waiting for background jobs; and **render_frame**, which returns a picture of any moment exactly as the export would draw it, so the assistant can check its work.
+
 ## Shortcuts
 | Key | Action |
 |---|---|
@@ -317,6 +336,7 @@ src/
   captions.rs        subtitle and auto-cut jobs (in the background), preview layer, SRT
   autocut.rs         auto-cut: sound islands, filler detection, cut plan
   cli.rs             `editify enhance` / `editify subtitles` commands
+  mcp/               AI control: MCP protocol, local HTTP server, `editify mcp` stdio bridge, tools
   util.rs            finding the bundled ffmpeg, platform helpers, time formatting
   logs.rs            the local log file (editify.log) and crash capture
   update.rs          the daily check for a newer release on GitHub

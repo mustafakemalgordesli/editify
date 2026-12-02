@@ -215,6 +215,10 @@ pub struct EditorApp {
     pub(crate) update_available: Option<crate::update::Release>,
     /// A running update check: (started by the user, result).
     update_rx: Option<Receiver<UpdateMsg>>,
+    /// The AI control (MCP) server, while it's on.
+    pub(crate) mcp: Option<crate::mcp::Handle>,
+    /// The AI control window is open.
+    pub(crate) mcp_open: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -425,8 +429,27 @@ impl EditorApp {
             recovery_offer: crate::autosave::find_recovery(),
             update_available: None,
             update_rx: None,
+            mcp: None,
+            mcp_open: false,
         }
         .with_startup_update_check()
+        .with_mcp()
+    }
+
+    /// Starts AI control if the user turned it on; otherwise notes that
+    /// Editify is open (so `editify mcp` can say how to turn it on).
+    fn with_mcp(mut self) -> Self {
+        if self.settings.mcp_enabled {
+            self.set_mcp(true, false);
+        } else {
+            crate::mcp::write_discovery(None, None);
+        }
+        self
+    }
+
+    /// `--mcp`: AI control on for this run (started by `editify mcp`).
+    pub fn enable_mcp_for_session(&mut self) {
+        self.set_mcp(true, false);
     }
 
     fn with_startup_update_check(mut self) -> Self {
@@ -1130,7 +1153,7 @@ impl EditorApp {
     }
 
     /// Asks where to save, then starts exporting with the project's settings.
-    fn run_export(&mut self, ctx: &egui::Context) {
+    fn run_export(&mut self, _ctx: &egui::Context) {
         let ext = self.project.export.codec.extension();
         let Some(out) = rfd::FileDialog::new()
             .set_file_name(format!("editify_export.{ext}"))
@@ -1139,10 +1162,38 @@ impl EditorApp {
         else {
             return;
         };
+        if let Err(e) = self.export_to(out) {
+            self.error(e);
+        }
+    }
+
+    /// Starts exporting to `out` with the project's settings (the same checks
+    /// as the Export button). The error is ready to show.
+    pub(crate) fn export_to(&mut self, out: PathBuf) -> Result<(), String> {
+        if self
+            .export
+            .as_ref()
+            .is_some_and(|j| matches!(j.status(), ExportStatus::Running(_)))
+        {
+            return Err(l(
+                "Bir dışa aktarma zaten sürüyor",
+                "An export is already running",
+            )
+            .into());
+        }
+        self.message = None;
+        self.start_export();
+        if let Some((m, true)) = &self.message {
+            return Err(m.clone());
+        }
+        self.export_dialog = false;
         self.pause();
-        match ExportJob::start(&self.playable_project(), out, ctx.clone()) {
-            Ok(job) => self.export = Some(job),
-            Err(e) => self.error(t!(
+        match ExportJob::start(&self.playable_project(), out, self.ctx.clone()) {
+            Ok(job) => {
+                self.export = Some(job);
+                Ok(())
+            }
+            Err(e) => Err(t!(
                 "Dışa aktarma başlatılamadı: {e}",
                 "Couldn't start the export: {e}"
             )),
@@ -2293,28 +2344,42 @@ impl EditorApp {
 
 impl eframe::App for EditorApp {
     fn on_exit(&mut self) {
+        self.mcp = None;
+        crate::mcp::clear_discovery();
         self.shutdown_captions();
         self.autosave_on_exit();
+    }
+
+    /// Runs before every frame, and also while the window is hidden or
+    /// covered (then without a frame): background results and AI control
+    /// keep working when Editify isn't in front.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let ai_edit = self.drain_mcp();
+        self.update_enhance(ctx);
+        self.update_voiceovers(ctx);
+        self.update_reverse(ctx);
+        self.update_captions(ctx);
+        self.update_autocut();
+        self.update_waveforms();
+        self.media_cache.update(ctx);
+        self.update_loaded();
+        self.update_update_check();
+        self.update_sync();
+        if ai_edit {
+            // Its own undo step, even if the user edits in the same frame
+            // (or the window is hidden and no frame runs).
+            self.commit_history_now();
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.window_housekeeping(&ctx);
         self.handle_input(&ctx);
-        self.update_enhance(&ctx);
-        self.update_voiceovers(&ctx);
-        self.update_reverse(&ctx);
-        self.update_captions(&ctx);
-        self.update_autocut();
-        self.update_waveforms();
-        self.media_cache.update(&ctx);
-        self.update_loaded();
         self.tick(&ctx);
         self.update_caption_overlay(&ctx);
         self.update_titles(&ctx);
         self.update_pips(&ctx);
-        self.update_update_check();
-        self.update_sync();
 
         self.sync_section();
         self.top_bar(ui);
@@ -2331,6 +2396,7 @@ impl eframe::App for EditorApp {
         self.export_modal(&ctx);
         self.confirm_modal(&ctx);
         self.recovery_modal(&ctx);
+        self.mcp_modal(&ctx);
         self.commit_history(&ctx);
         self.autosave_tick(&ctx);
     }
