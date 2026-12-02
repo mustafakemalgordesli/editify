@@ -1,6 +1,7 @@
 //! The Voiceover section of the audio tab: recording, the microphone, and
 //! the takes' settings.
 
+use crate::ui::theme::Bold;
 use eframe::egui::{self, Color32, RichText};
 
 use crate::app::EditorApp;
@@ -12,7 +13,7 @@ pub const RECORD_RED: Color32 = Color32::from_rgb(0xE0, 0x3C, 0x3C);
 impl EditorApp {
     pub(crate) fn voiceover_panel(&mut self, ui: &mut egui::Ui) {
         let weak = ui.visuals().weak_text_color();
-        ui.label(RichText::new(l("Seslendirme", "Voiceover")).strong());
+        ui.label(RichText::new(l("Seslendirme", "Voiceover")).bold());
 
         // ---- recording ----
         if let Some(r) = &self.recorder {

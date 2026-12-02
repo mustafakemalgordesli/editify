@@ -1,5 +1,6 @@
 //! The project manager: recent projects to open, forget or delete.
 
+use crate::ui::theme::Bold;
 use eframe::egui::{self, RichText};
 
 use crate::app::{EditorApp, FileConfirm};
@@ -46,7 +47,7 @@ impl EditorApp {
                                 } else {
                                     name
                                 };
-                                ui.label(RichText::new(title).strong());
+                                ui.label(RichText::new(title).bold());
                                 let info = if exists {
                                     let age = std::fs::metadata(p)
                                         .and_then(|m| m.modified())

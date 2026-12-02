@@ -1,14 +1,34 @@
-//! Icons drawn as vector shapes. Unicode symbols (▶ ● ⏮ ↶ ✕ …) come from
-//! fallback fonts with their own sizes and baselines, so they sat off-centre
-//! or filled the whole button, and some (✕) were missing entirely. These are
-//! always centred in the button with the same padding.
-
-use std::f32::consts::PI;
+//! Icons from the bundled Phosphor icon font (MIT, see LICENSES/): one
+//! consistent line style everywhere, centred in their buttons. Playback
+//! icons use Phosphor's filled variant so they read at a glance.
 
 use eframe::egui::{
-    self, Color32, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, Widget,
-    WidgetText, pos2, vec2,
+    self, Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Rect, Response, Sense,
+    StrokeKind, Ui, Vec2, Widget, WidgetText, pos2, vec2,
 };
+use std::sync::Arc;
+
+static PHOSPHOR: &[u8] = include_bytes!("../../assets/fonts/Phosphor.ttf");
+static PHOSPHOR_FILL: &[u8] = include_bytes!("../../assets/fonts/Phosphor-Fill.ttf");
+
+fn family(fill: bool) -> FontFamily {
+    FontFamily::Name(if fill { "phosphor-fill" } else { "phosphor" }.into())
+}
+
+/// Registers the two icon fonts as their own families.
+pub fn add_fonts(defs: &mut FontDefinitions) {
+    for (name, data) in [("phosphor", PHOSPHOR), ("phosphor-fill", PHOSPHOR_FILL)] {
+        defs.font_data
+            .insert(name.into(), Arc::new(FontData::from_static(data)));
+        defs.families.insert(FontFamily::Name(name.into()), vec![name.into()]);
+    }
+    // Outline icons also work inside ordinary text ("{icon} Label").
+    for fam in [FontFamily::Proportional, FontFamily::Name("bold".into())] {
+        if let Some(list) = defs.families.get_mut(&fam) {
+            list.push("phosphor".into());
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
@@ -26,152 +46,83 @@ pub enum Icon {
     DiamondFilled,
     Scissors,
     Snowflake,
+    // Navigation and tools.
+    Media,
+    Music,
+    Text,
+    Captions,
+    Trash,
+    ZoomIn,
+    ZoomOut,
+    Fit,
+    Menu,
+    Export,
+    Plus,
+    Folder,
+    Sparkle,
 }
 
 impl Icon {
-    /// Paints the icon to fill `rect` (a square works best).
-    pub fn paint(self, p: &egui::Painter, rect: Rect, color: Color32) {
-        p.extend(self.shapes(rect, color));
-    }
+    #[cfg(test)]
+    pub const ALL: [Icon; 27] = [
+        Icon::Play, Icon::Pause, Icon::Stop, Icon::Record, Icon::ToStart, Icon::Undo,
+        Icon::Redo, Icon::Refresh, Icon::Rotate, Icon::Close, Icon::Diamond,
+        Icon::DiamondFilled, Icon::Scissors, Icon::Snowflake, Icon::Media, Icon::Music,
+        Icon::Text, Icon::Captions, Icon::Trash, Icon::ZoomIn,
+        Icon::ZoomOut, Icon::Fit, Icon::Menu, Icon::Export, Icon::Plus, Icon::Folder,
+        Icon::Sparkle,
+    ];
 
-    /// The icon's shapes, fitted into `rect`.
-    pub fn shapes(self, rect: Rect, color: Color32) -> Vec<Shape> {
-        let mut out = Vec::new();
-        let p = &mut out;
-        let c = rect.center();
-        let h = rect.width().min(rect.height()) / 2.0;
-        // Unit coordinates: -1..1 maps onto the square.
-        let at = |x: f32, y: f32| pos2(c.x + x * h, c.y + y * h);
-        let line = Stroke::new((h * 0.24).max(1.3), color);
+    /// The Phosphor codepoint, and whether it comes from the filled font.
+    fn glyph(self) -> (char, bool) {
         match self {
-            Icon::Play => {
-                // Shifted right so it looks centred (a triangle's mass sits left).
-                p.push(Shape::convex_polygon(
-                    vec![at(-0.55, -0.8), at(0.85, 0.0), at(-0.55, 0.8)],
-                    color,
-                    Stroke::NONE,
-                ));
-            }
-            Icon::Pause => {
-                let r = h * 0.12;
-                p.push(Shape::rect_filled(Rect::from_min_max(at(-0.65, -0.8), at(-0.2, 0.8)), r, color));
-                p.push(Shape::rect_filled(Rect::from_min_max(at(0.2, -0.8), at(0.65, 0.8)), r, color));
-            }
-            Icon::Stop => {
-                p.push(Shape::rect_filled(Rect::from_min_max(at(-0.68, -0.68), at(0.68, 0.68)), h * 0.16, color));
-            }
-            Icon::Record => {
-                p.push(Shape::circle_filled(c, h * 0.72, color));
-            }
-            Icon::ToStart => {
-                p.push(Shape::rect_filled(Rect::from_min_max(at(-0.8, -0.75), at(-0.5, 0.75)), h * 0.06, color));
-                p.push(Shape::convex_polygon(
-                    vec![at(0.8, -0.75), at(0.8, 0.75), at(-0.42, 0.0)],
-                    color,
-                    Stroke::NONE,
-                ));
-            }
-            Icon::Undo | Icon::Redo => {
-                // A half-turn arrow over the top, ending in a head pointing down.
-                let flip = if self == Icon::Undo { 1.0 } else { -1.0 };
-                let centre = at(0.12 * flip, 0.2);
-                let (a0, a1) = if self == Icon::Undo {
-                    (0.35 * PI, -PI)
-                } else {
-                    (0.65 * PI, 2.0 * PI)
-                };
-                arrow_arc(p, centre, h * 0.62, a0, a1, line, color, h);
-            }
-            Icon::Refresh | Icon::Rotate => {
-                let (a0, a1) = if self == Icon::Refresh {
-                    (-0.2 * PI, 1.45 * PI)
-                } else {
-                    (0.55 * PI, 1.95 * PI)
-                };
-                arrow_arc(p, c, h * 0.62, a0, a1, line, color, h);
-            }
-            Icon::Close => {
-                let s = 0.58;
-                p.push(Shape::line_segment([at(-s, -s), at(s, s)], line));
-                p.push(Shape::line_segment([at(-s, s), at(s, -s)], line));
-            }
-            Icon::Diamond | Icon::DiamondFilled => {
-                let pts = vec![at(0.0, -0.78), at(0.78, 0.0), at(0.0, 0.78), at(-0.78, 0.0)];
-                if self == Icon::DiamondFilled {
-                    p.push(Shape::convex_polygon(pts, color, Stroke::NONE));
-                } else {
-                    p.push(Shape::closed_line(pts, Stroke::new(line.width * 0.8, color)));
-                }
-            }
-            Icon::Scissors => {
-                let thin = Stroke::new(line.width * 0.8, color);
-                p.push(Shape::circle_stroke(at(-0.48, 0.5), h * 0.3, thin));
-                p.push(Shape::circle_stroke(at(0.48, 0.5), h * 0.3, thin));
-                p.push(Shape::line_segment([at(-0.28, 0.27), at(0.55, -0.85)], thin));
-                p.push(Shape::line_segment([at(0.28, 0.27), at(-0.55, -0.85)], thin));
-            }
-            Icon::Snowflake => {
-                let thin = Stroke::new(line.width * 0.75, color);
-                for k in 0..3 {
-                    let a = PI / 2.0 + k as f32 * PI / 3.0;
-                    let d = vec2(a.cos(), a.sin()) * h * 0.85;
-                    p.push(Shape::line_segment([c - d, c + d], thin));
-                    // Small branches near both ends.
-                    for end in [d, -d] {
-                        let base = c + end * 0.62;
-                        let dir = end.normalized();
-                        for side in [-1.0f32, 1.0] {
-                            let rot = side * PI / 4.0;
-                            let b = vec2(
-                                dir.x * rot.cos() - dir.y * rot.sin(),
-                                dir.x * rot.sin() + dir.y * rot.cos(),
-                            );
-                            p.push(Shape::line_segment([base, base + b * h * 0.28], thin));
-                        }
-                    }
-                }
-            }
+            Icon::Play => ('\u{E3D0}', true),
+            Icon::Pause => ('\u{E39E}', true),
+            Icon::Stop => ('\u{E46C}', true),
+            Icon::Record => ('\u{E3EE}', true),
+            Icon::ToStart => ('\u{E5A4}', true),
+            Icon::Undo => ('\u{E08A}', false),
+            Icon::Redo => ('\u{E08C}', false),
+            Icon::Refresh => ('\u{E094}', false),
+            Icon::Rotate => ('\u{E036}', false),
+            Icon::Close => ('\u{E4F6}', false),
+            Icon::Diamond => ('\u{E1EC}', false),
+            Icon::DiamondFilled => ('\u{E1EC}', true),
+            Icon::Scissors => ('\u{EAE0}', false),
+            Icon::Snowflake => ('\u{E5AA}', false),
+            Icon::Media => ('\u{E2CA}', false),
+            Icon::Music => ('\u{E340}', false),
+            Icon::Text => ('\u{E6EE}', false),
+            Icon::Captions => ('\u{E1A4}', false),
+            Icon::Trash => ('\u{E4A6}', false),
+            Icon::ZoomIn => ('\u{E310}', false),
+            Icon::ZoomOut => ('\u{E30E}', false),
+            Icon::Fit => ('\u{E1D0}', false),
+            Icon::Menu => ('\u{E2F0}', false),
+            Icon::Export => ('\u{EAF0}', false),
+            Icon::Plus => ('\u{E3D4}', false),
+            Icon::Folder => ('\u{E24A}', false),
+            Icon::Sparkle => ('\u{E6A2}', false),
         }
-        out
     }
-}
 
-/// An arc from angle `a0` to `a1` (radians, screen coordinates: y down)
-/// with an arrowhead at `a1` pointing along the direction of travel.
-#[allow(clippy::too_many_arguments)]
-fn arrow_arc(
-    p: &mut Vec<Shape>,
-    centre: Pos2,
-    r: f32,
-    a0: f32,
-    a1: f32,
-    stroke: Stroke,
-    color: Color32,
-    h: f32,
-) {
-    let n = 24;
-    let pts: Vec<Pos2> = (0..=n)
-        .map(|i| {
-            let a = a0 + (a1 - a0) * i as f32 / n as f32;
-            centre + vec2(a.cos(), a.sin()) * r
-        })
-        .collect();
-    let end = *pts.last().expect("arc has points");
-    let sign = (a1 - a0).signum();
-    let dir = vec2(-a1.sin(), a1.cos()) * sign;
-    let normal = vec2(-dir.y, dir.x);
-    // Stop the line under the arrowhead so its end doesn't poke out.
-    let mut body = pts;
-    if let Some(last) = body.last_mut() {
-        *last = end - dir * h * 0.1;
+    /// The outline icon's character, to put in a label: `format!("{} Save", Icon::Folder.ch())`.
+    pub fn ch(self) -> char {
+        self.glyph().0
     }
-    p.push(Shape::line(body, stroke));
-    let size = h * 0.42;
-    p.push(Shape::convex_polygon(
-        vec![end + dir * size, end + normal * size * 0.85, end - normal * size * 0.85],
-        color,
-        Stroke::NONE,
-    ));
+
+    /// The icon as text, for mixing into labels and menu titles.
+    pub fn rich(self, size: f32) -> egui::RichText {
+        let (ch, fill) = self.glyph();
+        egui::RichText::new(ch.to_string()).font(FontId::new(size, family(fill)))
+    }
+
+    /// Paints the icon centred in `rect`, sized to its smaller side.
+    pub fn paint(self, p: &egui::Painter, rect: Rect, color: Color32) {
+        let (ch, fill) = self.glyph();
+        let size = rect.width().min(rect.height());
+        p.text(rect.center(), Align2::CENTER_CENTER, ch, FontId::new(size, family(fill)), color);
+    }
 }
 
 /// A button showing an icon, optionally followed by text. Works with
@@ -181,6 +132,8 @@ pub struct IconButton {
     text: Option<WidgetText>,
     color: Option<Color32>,
     small: bool,
+    frame: bool,
+    icon_size: Option<f32>,
     min_size: Vec2,
 }
 
@@ -191,6 +144,8 @@ impl IconButton {
             text: None,
             color: None,
             small: false,
+            frame: true,
+            icon_size: None,
             min_size: Vec2::ZERO,
         }
     }
@@ -220,6 +175,16 @@ impl IconButton {
         self
     }
 
+    /// A toolbar button: no background until hovered.
+    pub fn ghost(mut self) -> Self {
+        self.frame = false;
+        self
+    }
+
+    pub fn icon_size(mut self, s: f32) -> Self {
+        self.icon_size = Some(s);
+        self
+    }
 }
 
 impl Widget for IconButton {
@@ -228,11 +193,19 @@ impl Widget for IconButton {
         let height = if self.small {
             ui.text_style_height(&egui::TextStyle::Body) + 2.0
         } else {
-            spacing.interact_size.y.max(ui.text_style_height(&egui::TextStyle::Button) + 2.0 * spacing.button_padding.y)
+            spacing
+                .interact_size
+                .y
+                .max(ui.text_style_height(&egui::TextStyle::Button) + 2.0 * spacing.button_padding.y)
+        }
+        .max(self.min_size.y);
+        let icon = self.icon_size.unwrap_or((height * 0.64).round());
+        let pad_x = if self.small {
+            (height - icon) / 2.0
+        } else {
+            spacing.button_padding.x.max((height - icon) / 2.0)
         };
-        let icon = (height * 0.56).round();
-        let pad_x = if self.small { (height - icon) / 2.0 } else { spacing.button_padding.x.max((height - icon) / 2.0) };
-        let gap = spacing.icon_spacing.max(5.0);
+        let gap = spacing.icon_spacing.max(6.0);
         let galley = self.text.map(|t| {
             t.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button)
         });
@@ -241,9 +214,16 @@ impl Widget for IconButton {
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
         if ui.is_rect_visible(rect) {
             let v = ui.style().interact(&resp);
-            let fill = v.weak_bg_fill;
-            ui.painter()
-                .rect(rect.expand(v.expansion), v.corner_radius, fill, v.bg_stroke, StrokeKind::Inside);
+            let show_bg = self.frame || resp.hovered() || resp.is_pointer_button_down_on();
+            if show_bg {
+                ui.painter().rect(
+                    rect.expand(v.expansion),
+                    v.corner_radius,
+                    v.weak_bg_fill,
+                    v.bg_stroke,
+                    StrokeKind::Inside,
+                );
+            }
             let color = self.color.unwrap_or(v.fg_stroke.color);
             // Icon and text as one block, centred in the button.
             let block = icon + text_w;
@@ -262,24 +242,17 @@ impl Widget for IconButton {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ab_glyph::{Font, FontRef};
 
-    /// Every icon stays inside its square (with a little room for line width).
+    /// Every icon exists in the font it is drawn from.
     #[test]
-    fn icons_stay_inside_their_box() {
-        let rect = Rect::from_min_size(pos2(100.0, 100.0), Vec2::splat(20.0));
-        let all = [
-            Icon::Play, Icon::Pause, Icon::Stop, Icon::Record, Icon::ToStart, Icon::Undo,
-            Icon::Redo, Icon::Refresh, Icon::Rotate, Icon::Close, Icon::Diamond,
-            Icon::DiamondFilled, Icon::Scissors, Icon::Snowflake,
-        ];
-        for icon in all {
-            let bounds = icon
-                .shapes(rect, Color32::WHITE)
-                .iter()
-                .fold(Rect::NOTHING, |b, s| b.union(s.visual_bounding_rect()));
-            assert!(rect.expand(1.5).contains_rect(bounds), "{icon:?} spills out: {bounds:?}");
-            let off = bounds.center() - rect.center();
-            assert!(off.x.abs() < 2.5 && off.y.abs() < 2.5, "{icon:?} off-centre by {off:?}");
+    fn every_icon_has_a_glyph() {
+        let regular = FontRef::try_from_slice(PHOSPHOR).expect("valid font");
+        let filled = FontRef::try_from_slice(PHOSPHOR_FILL).expect("valid font");
+        for icon in Icon::ALL {
+            let (ch, fill) = icon.glyph();
+            let font = if fill { &filled } else { &regular };
+            assert_ne!(font.glyph_id(ch).0, 0, "{icon:?} is missing");
         }
     }
 }

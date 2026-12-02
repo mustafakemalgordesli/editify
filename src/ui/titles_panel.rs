@@ -1,5 +1,6 @@
 //! Inspector tab for text and image overlays (logos, watermarks).
 
+use crate::ui::theme::Bold;
 use eframe::egui::{self, RichText};
 
 use super::subtitles_panel::{color_row, color32};
@@ -116,7 +117,7 @@ impl EditorApp {
         let is_image = t.image.is_some();
         if let Some(p) = &t.image {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(t.display_name()).strong());
+                ui.label(RichText::new(t.display_name()).bold());
                 if ui.small_button(l("Değiştir…", "Change…")).clicked() {
                     replace_image = true;
                 }

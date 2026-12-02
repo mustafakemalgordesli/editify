@@ -1,3 +1,4 @@
+use crate::ui::theme::Bold;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -162,7 +163,11 @@ pub struct EditorApp {
     load_rx: Receiver<Loaded>,
     pub(crate) media_cache: crate::media_bin::MediaCache,
     pub(crate) library: crate::library::Library,
-    pub(crate) media_panel: bool,
+    /// The left rail's section, whether its panel is open, and the
+    /// inspector tab seen last frame (to open the matching section).
+    pub(crate) section: Section,
+    pub(crate) section_open: bool,
+    pub(crate) last_tab: InspectorTab,
     pub(crate) media_tab: MediaTab,
     /// Selected files in the media panel.
     pub(crate) media_selection: Vec<PathBuf>,
@@ -265,6 +270,15 @@ pub enum Waveform {
     Failed,
 }
 
+/// The sections of the left rail; each opens its panel beside the rail.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Section {
+    Media,
+    Audio,
+    Text,
+    Captions,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum InspectorTab {
     #[default]
@@ -363,7 +377,9 @@ impl EditorApp {
             load_rx,
             media_cache: Default::default(),
             library: crate::library::Library::open(crate::library::default_root()),
-            media_panel: true,
+            section: Section::Media,
+            section_open: true,
+            last_tab: InspectorTab::Clip,
             media_tab: MediaTab::Project,
             media_selection: Vec::new(),
             file_confirm: None,
@@ -504,7 +520,8 @@ impl EditorApp {
         for f in &files {
             self.media_cache.request(&self.ctx, f);
         }
-        self.media_panel = true;
+        self.section = Section::Media;
+        self.section_open = true;
         self.media_tab = MediaTab::Project;
         self.info(t!(
             "{added} dosya proje medyasına eklendi",
@@ -877,6 +894,52 @@ impl EditorApp {
             let n = self.project.clips.len();
             self.selected = (n > 0).then(|| self.project.clips[i.min(n - 1)].id);
             self.seek(self.playhead.min(self.project.duration()));
+        }
+    }
+
+    /// S / the Split tool: splits the selected take (Audio tab) or the clip
+    /// under the playhead.
+    pub(crate) fn split_key(&mut self) {
+        // With a take selected in the Audio tab, S splits the take.
+        let take_first = self.inspector_tab == InspectorTab::Music;
+        if !(take_first && self.split_take_at_playhead()) {
+            self.split_at_playhead();
+        }
+    }
+
+    /// Delete / the Delete tool: removes what is selected in the current tab
+    /// (a text, a take, a PiP) or else the selected clip.
+    pub(crate) fn delete_key(&mut self) {
+        let title = self
+            .selected_title
+            .filter(|_| self.inspector_tab == InspectorTab::Text)
+            .and_then(|id| self.project.title_index(id));
+        let take = self
+            .selected_voiceover
+            .filter(|_| self.inspector_tab == InspectorTab::Music)
+            .and_then(|id| self.project.voiceover_index(id));
+        match (title, take) {
+            (Some(i), _) => {
+                self.project.titles.remove(i);
+                self.selected_title = None;
+            }
+            (None, Some(i)) => {
+                self.project.voiceovers.remove(i);
+                self.project.touch();
+                self.selected_voiceover = None;
+            }
+            _ => match self
+                .selected_pip
+                .filter(|_| self.inspector_tab == InspectorTab::Clip)
+                .and_then(|id| self.project.pip_index(id))
+            {
+                Some(i) => {
+                    self.project.pips.remove(i);
+                    self.project.touch();
+                    self.selected_pip = None;
+                }
+                None => self.delete_selected(),
+            },
         }
     }
 
@@ -1836,44 +1899,10 @@ impl EditorApp {
             self.toggle_play();
         }
         if s {
-            // With a take selected in the Audio tab, S splits the take.
-            let take_first = self.inspector_tab == InspectorTab::Music;
-            if !(take_first && self.split_take_at_playhead()) {
-                self.split_at_playhead();
-            }
+            self.split_key();
         }
         if del {
-            let title = self
-                .selected_title
-                .filter(|_| self.inspector_tab == InspectorTab::Text)
-                .and_then(|id| self.project.title_index(id));
-            let take = self
-                .selected_voiceover
-                .filter(|_| self.inspector_tab == InspectorTab::Music)
-                .and_then(|id| self.project.voiceover_index(id));
-            match (title, take) {
-                (Some(i), _) => {
-                    self.project.titles.remove(i);
-                    self.selected_title = None;
-                }
-                (None, Some(i)) => {
-                    self.project.voiceovers.remove(i);
-                    self.project.touch();
-                    self.selected_voiceover = None;
-                }
-                _ => match self
-                    .selected_pip
-                    .filter(|_| self.inspector_tab == InspectorTab::Clip)
-                    .and_then(|id| self.project.pip_index(id))
-                {
-                    Some(i) => {
-                        self.project.pips.remove(i);
-                        self.project.touch();
-                        self.selected_pip = None;
-                    }
-                    None => self.delete_selected(),
-                },
-            }
+            self.delete_key();
         }
         if key_i {
             self.mark(true);
@@ -1956,7 +1985,7 @@ impl EditorApp {
                     crate::util::num((fps * 100.0).round() / 100.0),
                     crate::util::fmt_time(duration)
                 ))
-                .strong(),
+                .bold(),
             );
             if s.upscales(own) {
                 ui.label(
@@ -2076,10 +2105,12 @@ impl eframe::App for EditorApp {
         self.update_update_check();
         self.update_sync();
 
+        self.sync_section();
         self.top_bar(ui);
-        self.inspector(ui);
         self.timeline(ui);
-        self.media_panel(ui);
+        self.rail(ui);
+        self.section_panel(ui);
+        self.inspector(ui);
         self.preview(ui);
         self.projects_modal(&ctx);
         self.relink_modal(&ctx);

@@ -1,3 +1,4 @@
+use crate::ui::theme::Bold;
 use eframe::egui::{self, RichText};
 
 use crate::app::EditorApp;
@@ -18,7 +19,7 @@ impl EditorApp {
     pub(crate) fn music_panel(&mut self, ui: &mut egui::Ui) {
         self.voiceover_panel(ui);
         let weak = ui.visuals().weak_text_color();
-        ui.label(RichText::new(l("Arka plan müziği", "Background music")).strong());
+        ui.label(RichText::new(l("Arka plan müziği", "Background music")).bold());
         let Some(m) = &mut self.project.music else {
             ui.label(
                 RichText::new(l("Videonun altında çalar; biri konuşurken sesi otomatik kısılır. mp3, m4a, wav, flac, ogg.", "Plays under the video and gets quieter automatically while someone speaks. mp3, m4a, wav, flac, ogg."))

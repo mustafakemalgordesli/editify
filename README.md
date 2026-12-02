@@ -27,7 +27,9 @@ Download the file for your platform from the [GitHub Releases page](https://gith
 You don't need to install anything else. The first time you use automatic subtitles, the speech recognition model is downloaded once from inside the app (~550 MB); after that it works offline.
 
 ## Features
-- Light and dark themes: the light theme isn't white but soft, warm greys that are easy on the eyes (text is dark grey, not black). It follows the system's light/dark mode by default; **Project → Theme** picks System / Light / Dark and remembers it. The preview area stays black in both themes.
+- A modern interface: the Inter typeface, Phosphor line icons, flat rounded controls and Editify's coral as the single accent colour (solid on Export, a soft tint on selected tabs and options).
+  Layout: a rail on the left (**Media**, **Audio**, **Text**, **Captions**) opens each section's panel beside it (click the open one again to close it and give the preview more room); the selected clip's settings are on the right; the toolbar above the timeline has playback, Split, Freeze frame, Delete, Undo/Redo and zoom.
+- Light and dark themes: the light theme uses clean, neutral near-white surfaces (none pure white) with dark-grey rather than black text, so it stays easy on the eyes. It follows the system's light/dark mode by default; **Project → Theme** picks System / Light / Dark and remembers it. The preview area stays black in both themes.
 - Interface language: English by default; **Project → Language / Dil** switches to Turkish or the system language and remembers it. The command line uses the same language.
 - Project media and a global library: gather files in a media area in bulk, then bring them onto the timeline (see below)
 - Project manager: open recent projects, remove them from the list, or delete them
@@ -78,7 +80,7 @@ cargo run --release -- enhance recording.wav -o clean.wav       # wav / flac / m
 ```
 
 ## Automatic subtitles
-The **Subtitles** tab in the right panel:
+The **Captions** section in the left rail:
 
 1. Choose the language (English / Turkish / Detect automatically; English by default for new projects) and click **Create subtitles**: the whole project is transcribed. **Source** says where the speech is: **Automatic** uses the speech tracks if there are any (voiceovers and audio files added as speech), otherwise the clips' own sound; or pick **Speech tracks**, **The video's own sound** or **Both**. The line under it says what will be used. Old subtitles from the source not picked are removed (undoable), so music in the video doesn't turn into text. Speech is transcribed on your computer with the Whisper large-v3-turbo model; no audio is sent to any server.
 2. Words are split into short lines automatically (at most 5 words / 32 characters; a new line at sentence ends and pauses).
@@ -101,7 +103,7 @@ Subtitles belong to their clip or speech track: trimming, speeding up or moving 
 - **Subtitle marks:** yellow ticks on a clip's top edge show where subtitle lines start.
 
 ## Text
-**Text/Logo** tab → **+ Text**: adds a 3-second text starting at the playhead. Or pick one of the **Templates** (each shown as a real preview): Big title, Lower third, Subscribe, Highlight, Quote, Cinematic, Handwritten, Neon. A template is a fully styled text you then edit.
+**Text** section → **+ Text**: adds a 3-second text starting at the playhead. Or pick one of the **Templates** (each shown as a real preview): Big title, Lower third, Subscribe, Highlight, Quote, Cinematic, Handwritten, Neon. A template is a fully styled text you then edit.
 - The text can have several lines (Enter for a new line). Turkish characters are supported.
 - Start/end time, size, text colour (ready-made colours or a colour picker), outline (with or without a **shadow**) or a **background box**.
 - **Fonts:** Montserrat (bold), Bebas Neue (display), Anton (condensed bold), Oswald (condensed), Playfair (serif), Pacifico (script), Caveat (handwriting). All cover Turkish letters. Subtitles can use any of them too (Subtitles tab).
@@ -110,13 +112,13 @@ Subtitles belong to their clip or speech track: trimming, speeding up or moving 
 - Position: Top / Middle / Bottom buttons, or **drag the text in the preview** wherever you want.
 - Animation: None, Fade, Grow, Slide. The text leaves the same way.
 - A purple lane above the timeline shows when each text is on screen; drag it to move the text in time.
-- With the Text/Logo tab open, Delete removes the selected text. Texts are part of undo/redo and the project file.
+- With the Text section open, Delete removes the selected text. Texts are part of undo/redo and the project file.
 
 Texts belong to the timeline (not to clips): changing clips leaves a text at the same second.
 
 ## Media and library
-The **▤ Media** panel on the left has two parts:
-- **Project media:** files gather here before they go on the timeline. Pick many files with **+ Add Media** / **+ Files**, take every video, audio and photo file in a folder (and its subfolders) with **+ Folder**, or drop files and folders on the window. Files aren't copied; the project only remembers where they are. Thumbnails, length and resolution are prepared in the background, so adding hundreds of files doesn't freeze the window.
+The **Media** section in the left rail has two parts:
+- **Project media:** files gather here before they go on the timeline. Pick many files with **Add media** / **Files**, take every video, audio and photo file in a folder (and its subfolders) with **+ Folder**, or drop files and folders on the window. Files aren't copied; the project only remembers where they are. Thumbnails, length and resolution are prepared in the background, so adding hundreds of files doesn't freeze the window.
   **Drag** a file onto the timeline (drop it anywhere) or **double-click** it. Select several with ⌘/Ctrl and add them together. For audio files Editify asks whether they're speech (a speech track that gets subtitles) or background music. Right-click: add to timeline, add as speech, use as music, add as picture-in-picture, add as logo / watermark, move to library, remove from list, show in folder.
 - **Library:** files shared by all projects. Files added to the library are **moved** into Editify's library folder (after a confirmation) and stay there: deleting a project never deletes them; only **Delete permanently…** in the library does. A file the open project uses can't be deleted, and deleting one other projects use shows a warning.
 
@@ -124,7 +126,7 @@ The **▤ Media** panel on the left has two parts:
 **Project → Projects…** lists recently opened and saved projects: **Open**, remove from the list (✕, the file isn't deleted) or **Delete…**. Deleting removes only the `.editify` project file; the video/audio files it uses and library files are never touched.
 
 ## Colour
-Clip tab → **Colour**:
+Clip inspector (right) → **Colour**:
 - **Looks:** Warm, Cool, Vivid, Black & white, Vintage, Cinematic. **Amount** sets how strongly it's applied.
 - **Adjustments:** Brightness, Contrast, Saturation, Warmth (-100…100) and Vignette (darker corners).
 - **Reset** and **Apply to all clips**.
@@ -132,10 +134,10 @@ Clip tab → **Colour**:
 The look and adjustments are combined into one colour table (3D LUT) and applied with a single filter; preview and export use the same table. On a green-screen clip the colour applies to the person, not the new background.
 
 ## Effects
-Clip tab → **Effects** → **+ Add effect**: Blur, Sharpen, RGB split, Shake, Pulse (zoom), Film grain, VHS, Pixelate, Mirror, Mirror (half), Negative, Echo trail. Each effect has a strength slider; a clip can have several, ↓ changes their order and ✕ removes one. Effects scale with the frame size, so the preview looks like the export (film grain and VHS are random every frame by nature).
+Clip inspector (right) → **Effects** → **+ Add effect**: Blur, Sharpen, RGB split, Shake, Pulse (zoom), Film grain, VHS, Pixelate, Mirror, Mirror (half), Negative, Echo trail. Each effect has a strength slider; a clip can have several, ↓ changes their order and ✕ removes one. Effects scale with the frame size, so the preview looks like the export (film grain and VHS are random every frame by nature).
 
 ## Green / blue screen (background removal)
-Select a clip shot in front of a green or blue screen → Clip tab → **Remove background** → **Remove green / blue screen**. The screen colour is measured from the current frame automatically (real screens are never pure green; the measured colour keys much more cleanly).
+Select a clip shot in front of a green or blue screen → Clip inspector (right) → **Remove background** → **Remove green / blue screen**. The screen colour is measured from the current frame automatically (real screens are never pure green; the measured colour keys much more cleanly).
 - **Green / Blue** presets, a colour picker, and **🎯 Detect** (measures again from the frame at the playhead).
 - **Strength:** how close to the screen colour a shade must be to be removed. Raise it if bits of the screen remain; lower it if the person's edges disappear.
 - **Edges:** edge softness; raise it a little for fine detail like hair.
@@ -146,26 +148,26 @@ Preview and export use the same ffmpeg filters (`chromakey` + `despill`); what y
 
 ## Photos
 Add photos (png, jpg, jpeg, webp, bmp) to the media like videos and drag them onto the timeline. A photo becomes a 3-second clip.
-- **Duration:** in the Clip tab (2 / 3 / 5 / 10 s buttons, or type a value) or by dragging the clip's edge on the timeline.
+- **Duration:** in the clip inspector (2 / 3 / 5 / 10 s buttons, or type a value) or by dragging the clip's edge on the timeline.
 - **Motion:** Zoom in, Zoom out, Pan left, Pan right. Adds a slow move so the photo doesn't look frozen. Works on video clips too.
 - Transitions, colour looks, green screen, texts and subtitles work on photo clips too. Photos have no sound; add music.
 - Very large photos are scaled down to a working size first, so a 12 MP photo doesn't slow down the preview.
 
 ## Logos and watermarks
-**Text/Logo** tab → **+ Logo / image** (or right-click an image in the media → **Add as logo / watermark**). By default the image appears in the top-right corner for the whole video.
+**Text** section → **+ Logo / image** (or right-click an image in the media → **Add as logo / watermark**). By default the image appears in the top-right corner for the whole video.
 - **Width** (% of the frame width), **Opacity** (lower it for a watermark), **Corner** buttons (↖ ↗ ↙ ↘), or drag it in the preview.
 - Start/end time and animation (fade, grow, slide) work as for texts. Transparent PNGs keep their transparency.
 - The opacity setting works for texts too.
 
 ## Transitions
-Hover the point between two clips on the timeline and click **+**: a crossfade is added. Change its type and length (0.2–2 s) in the Clip tab's **Transition to next clip** section; **Apply to all cuts** puts the same transition between every pair of clips.
+Hover the point between two clips on the timeline and click **+**: a crossfade is added. Change its type and length (0.2–2 s) in the clip inspector's **Transition to next clip** section; **Apply to all cuts** puts the same transition between every pair of clips.
 
 Types: crossfade; fade through black / white / grey; dissolve; pixelate; zoom in; wipe, slide and soft wipe (these three in ← → ↑ ↓ directions); circle open / close; circle and box masks; clock wipe; horizontal and vertical curtains. The preview draws every transition with ffmpeg's own xfade formulas; a test compares every type with a real export.
 
 A transition spreads evenly around the cut and **doesn't change the video's total length**: in the first half the outgoing clip keeps playing while the incoming one waits on its first frame; in the second half it's the other way round. So subtitle, text and music timing doesn't shift. The sound continues through the transition. With short clips the transition is shortened automatically.
 
 ## Speed ramps, reverse and freeze frame
-Clip tab:
+Clip inspector (right):
 - **Speed ramp:** the speed changes smoothly within the clip — for example normal, slow motion on the key moment, then fast. Pick a preset (**Montage**, **Hero**, **Bullet**, **Speed up**, **Slow down**) or set your own keyframes with the **Speed (x)** row (◇ at the playhead; 0.1x–8x). The keyframes belong to the source video's moments, so changing the speed never moves them; on the timeline they show as diamonds at the top of the clip. The sound keeps its pitch, subtitles stay in sync, and the timeline length follows.
 - **Play backwards:** the clip plays from end to start, sound included. The first time, a reversed copy is prepared in the background (in short chunks, so memory stays low); until it's ready the preview shows the clip forwards and export waits. Subtitles are hidden on reversed clips.
 - **❄ Freeze frame:** splits the clip at the playhead and inserts that exact frame as a 2-second still (with the clip's colour, effects and framing). Change its length like any photo.
@@ -176,31 +178,31 @@ Preview and export use the same time mapping; tests check a ramped export frame 
 The **horizontal / vertical position, scale and opacity** of texts, logos and PiPs, and the **volume** of clips, can change over time.
 - Put the playhead on the item; in the inspector's **Animation (keyframes)** section, the **◇** button next to a property adds a keyframe at that moment. Once a property has keyframes, moving its slider or dragging the item in the preview adds or updates a keyframe at the playhead. **✕** deletes the keyframe at the playhead.
 - Values change smoothly between keyframes (easing in and out).
-- A clip's volume keyframes are in the Clip tab's **Volume (dB)** row: for example to dip the sound for a moment and bring it back.
+- A clip's volume keyframes are in the clip inspector's **Volume (dB)** row: for example to dip the sound for a moment and bring it back.
 - On the timeline, keyframes show as small diamonds: **click** to jump there, **drag** to change their time, **right-click** to delete.
 - Preview and export use the same curve (in the export as an ffmpeg expression); a test checks that both give the same result.
 
 ## Picture-in-picture (PiP)
 Right-click a video in the media → **Add as picture-in-picture** (starts at the playhead), or drag the video onto the **PiP lane** above the clips on the timeline (the lane appears while you drag).
 - The PiP appears as a small window in the bottom-right of the preview; **drag** it to move it. Drag its teal bar on the timeline to move it in time.
-- Selecting it opens its settings in the Clip tab: start, in/out (trim), **size**, corner buttons (↖ ↗ ↙ ↘ ⊙), **shape** (rectangle, rounded corners, circle), **border** (width and colour), **sound** (mute or volume), keyframes, colour look and effects. Delete removes it.
+- Selecting it opens its settings in the Clip inspector (right): start, in/out (trim), **size**, corner buttons (↖ ↗ ↙ ↘ ⊙), **shape** (rectangle, rounded corners, circle), **border** (width and colour), **sound** (mute or volume), keyframes, colour look and effects. Delete removes it.
 - The PiP's sound mixes with the clips' sound and ducks with it under voiceovers.
 - PiPs sit on top of the video and under subtitles and texts. Preview and export use the same filter chain (shape mask and border included).
 
 ## Voiceover
-The red **●** button in the transport bar (or the **R** key, or **Audio** tab → **● Record**): the video plays from the playhead while you speak into the microphone. Stop with **Space**, **R** or **Esc**; the take lands where you started. The Audio tab shows the recording time and a level meter.
-- Takes appear on an orange lane under the clips (with their waveform); drag one to move it in time, click it to edit it in the Audio tab (start, volume), Delete removes it.
+The red **●** button in the toolbar above the timeline (or the **R** key, or **Audio** section → **● Record**): the video plays from the playhead while you speak into the microphone. Stop with **Space**, **R** or **Esc**; the take lands where you started. The Audio tab shows the recording time and a level meter.
+- Takes appear on an orange lane under the clips (with their waveform); drag one to move it in time, click it to edit it in the Audio section (start, volume), Delete removes it.
 - **Enhance the voice automatically** (on by default): noise reduction, EQ, compressor, de-esser and loudness are applied to each take.
 - **Duck video sound:** the video's own sound is turned down under a voiceover (about -12 dB by default); music ducks under narration too.
 - **Create subtitles:** transcribes the take; the subtitles use the same style as clip subtitles and go into the SRT. A voiceover's subtitle replaces a clip subtitle at the same moment. Its lines can be edited in the Subtitles tab (**Speech track lines**).
 - **Audio files as speech:** an audio file added as **Speech / narration** is a take like a recording (same lane, ducking, enhancement, subtitles); deleting it from the timeline never deletes the file.
 - **Sync with video sound:** for speech recorded separately (a phone or a lav mic next to the camera), this button finds where the same speech is in the clips' own sound and moves the take there, to the millisecond. No clap needed; it works with music under the camera's sound too. If the recorder started before the camera, the extra part is trimmed off. If the speech isn't in the video's sound, it says so instead of guessing. Then turn **Duck video sound** up to keep the camera's sound low.
-- **Trimming and splitting:** drag a take's left or right edge on the timeline (or set **Trim start** / **Length** in the Audio tab); the rest of the take stays where it is, and subtitles stay on their words. **Split at playhead** (or **S** with the take selected in the Audio tab) makes two takes. Nothing is cut from the file: trimmed parts can be brought back.
+- **Trimming and splitting:** drag a take's left or right edge on the timeline (or set **Trim start** / **Length** in the Audio section); the rest of the take stays where it is, and subtitles stay on their words. **Split at playhead** (or **S** with the take selected in the Audio section) makes two takes. Nothing is cut from the file: trimmed parts can be brought back.
 - **Microphone** choice and **Mute the video while recording** (keep it on without headphones, or the speakers get recorded too).
 - Takes are saved as WAV files in Editify's recordings folder and added to the project media. macOS asks for microphone permission on the first recording.
 
 ## Background music
-Add a song in the **Audio** tab of the right panel (or drop an mp3/m4a/wav/flac/ogg file on the window). The music plays under the whole video and shows as a green lane on the timeline.
+Add a song in the **Audio** section of the left rail (or drop an mp3/m4a/wav/flac/ogg file on the window). The music plays under the whole video and shows as a green lane on the timeline.
 
 - **Duck under speech:** when someone speaks the music gets quieter automatically and comes back in the pauses. The speech drives the music level; no manual adjustment needed. At 100% the music drops by ~20 dB during speech.
 - **Volume**, where in the song to **start**, **fade in / fade out** lengths, and **loop** if the video is longer.
@@ -214,13 +216,13 @@ Pick the output's shape from the **Format** menu in the top bar:
 - **9:16 Vertical** (1080×1920), **1:1 Square** (1080×1080), **16:9 Landscape** (1920×1080).
 
 When a clip's shape differs from the output there are two options:
-- **Crop to fill:** the clip fills the frame. Choose the visible part in the Clip tab's **Framing** section (Left/Middle/Right or a slider) or by **dragging the preview**. Framing is kept per clip.
+- **Crop to fill:** the clip fills the frame. Choose the visible part in the clip inspector's **Framing** section (Left/Middle/Right or a slider) or by **dragging the preview**. Framing is kept per clip.
 - **Blurred background:** the whole clip is visible, and the empty space is filled with a blurred copy of the same video.
 
 The preview uses the same filters as the export, so what you see is what you get. Subtitle size adjusts to the new frame too. Format, fill mode and framing can be undone and are saved with the project.
 
 ## Auto-cut
-The **Auto-cut** section in the Clip tab cleans up gaps in talking-head videos in one click:
+The **Auto-cut** section in the clip inspector cleans up gaps in talking-head videos in one click:
 
 - **Silence:** pauses longer than this are cut (default 0.6 s).
 - **Padding:** breathing room left before and after speech (default 0.12 s).
@@ -238,7 +240,7 @@ How it works: cut points come from the sound itself (its energy level), so words
 | R | Record a voiceover (again to stop) |
 | S | Split at the playhead |
 | I / O | Set the in / out point of the clip under the playhead |
-| Delete / Backspace | Delete the selected clip (or text, PiP, take in its tab) |
+| Delete / Backspace | Delete the selected clip (or the selected text, PiP or take in its section) |
 | ← / → | One frame back / forward (1 s with Shift) |
 | Home | Go to start |
 
@@ -325,7 +327,7 @@ src/
   media/chroma.rs    green/blue screen: key filters, new background, screen colour detection
   media/transition.rs  transitions (a port of xfade's blending formulas)
   media/recorder.rs  microphone recording (WAV)
-  ui/                top bar + preview, timeline, inspector panels, media panel, theme
+  ui/                top bar + preview, left rail + section panels, timeline + toolbar, inspector, icons, theme
 ```
 
 ## Tests

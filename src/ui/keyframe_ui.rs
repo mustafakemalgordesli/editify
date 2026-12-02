@@ -1,5 +1,6 @@
 //! Inspector rows for keyframed properties.
 
+use crate::ui::theme::Bold;
 use std::ops::RangeInclusive;
 
 use eframe::egui::{self, RichText};
@@ -77,7 +78,7 @@ pub fn key_row(
 /// The four overlay rows (position, size, opacity), plus "clear all".
 pub fn anim_rows(ui: &mut egui::Ui, anim: &mut Anim, pos: (f32, f32), at: Option<f64>) -> bool {
     let mut changed = false;
-    ui.label(RichText::new(l("Animasyon (keyframe)", "Animation (keyframes)")).strong())
+    ui.label(RichText::new(l("Animasyon (keyframe)", "Animation (keyframes)")).bold())
         .on_hover_text(l(
             "◇ ile playhead'e keyframe ekleyin; iki keyframe arasında değer yumuşakça değişir. \
              Animasyonlu bir öğeyi önizlemede sürüklemek de keyframe ekler.",
