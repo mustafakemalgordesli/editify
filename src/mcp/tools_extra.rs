@@ -65,6 +65,16 @@ fn media_still(path: &std::path::Path, t: f64, max_width: u32) -> Result<Vec<u8>
 pub(super) fn tools() -> &'static [Tool] {
     &[
         Tool {
+            name: "get_editing_guide",
+            description: "How to edit with these tools: how the timeline works, a good order of \
+                steps, recipes for common tasks (vertical video, subtitles, removing pauses, colour, \
+                green screen) and rules to follow. Read it once before a bigger edit.",
+            schema: none,
+            read_only: true,
+            destructive: false,
+            run: |_, _| Ok(Output::Json(Value::String(super::protocol::GUIDE.into()))),
+        },
+        Tool {
             name: "get_app_info",
             description: "About Editify itself: version, platform, whether ffmpeg, the H.264 and \
                 HEVC encoders and the speech recognition model are available, interface settings, \

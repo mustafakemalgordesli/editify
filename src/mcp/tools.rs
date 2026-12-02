@@ -1886,7 +1886,10 @@ pub fn call(name: &str, args: &Value, ui: &Ui) -> Value {
     };
     match (tool.run)(ui, args) {
         Ok(Output::Json(v)) => {
-            let text = serde_json::to_string_pretty(&v).unwrap_or_default();
+            let text = match v {
+                Value::String(s) => s,
+                v => serde_json::to_string_pretty(&v).unwrap_or_default(),
+            };
             json!({"content": [{"type": "text", "text": text}], "isError": false})
         }
         Ok(Output::Image { png, note }) => json!({

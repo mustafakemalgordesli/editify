@@ -22,7 +22,14 @@ while titles, picture-in-pictures (pips) and speech takes sit at timeline times.
 Items are addressed by the `id` values in the state (ids last for this session only). \
 File paths must be absolute paths on the user's computer. \
 Long jobs (subtitles, auto-cut, export, audio sync) run in the background: check them with `get_jobs` \
-or wait with `wait_for_jobs`. Use `render_frame` to look at the result at a timeline time, and `preview_media` to look at footage before using it. `get_app_info` says whether a dialog in the window is waiting for the user (edits are refused until it's closed); `list_options` lists every accepted value.";
+or wait with `wait_for_jobs`. Use `render_frame` to look at the result at a timeline time, and \
+`preview_media` to look at footage before using it. `get_app_info` says whether a dialog in the window \
+is waiting for the user (edits are refused until it's closed); `list_options` lists every accepted value. \
+Ask the user before discarding their unsaved work, deleting many items or overwriting files. \
+Read `get_editing_guide` (or the editify://guide resource) for the full workflow and common tasks.";
+
+/// How to edit with these tools, for AI clients.
+pub const GUIDE: &str = include_str!("guide.md");
 
 /// Read-only views of the editor, as MCP resources.
 const RESOURCES: &[(&str, &str, &str)] = &[
@@ -46,13 +53,23 @@ const RESOURCES: &[(&str, &str, &str)] = &[
         "Editify",
         "Version, settings, undo steps and any dialog waiting for the user.",
     ),
+    (
+        "editify://guide",
+        "Editing guide",
+        "How to edit with these tools: the timeline, a good workflow, common tasks and rules.",
+    ),
 ];
 
 fn resource_list() -> Value {
     RESOURCES
         .iter()
         .map(|(uri, name, desc)| {
-            json!({"uri": uri, "name": name, "title": name, "description": desc, "mimeType": "application/json"})
+            let mime = if *uri == "editify://guide" {
+                "text/markdown"
+            } else {
+                "application/json"
+            };
+            json!({"uri": uri, "name": name, "title": name, "description": desc, "mimeType": mime})
         })
         .collect()
 }
@@ -252,6 +269,11 @@ pub fn handle_local(msg: &Value) -> Local {
         "tools/list" => Local::Reply(response(&id, json!({"tools": tools::list()}))),
         "resources/list" => Local::Reply(response(&id, json!({"resources": resource_list()}))),
         "resources/read" => match params.get("uri").and_then(Value::as_str) {
+            // Needs nothing from the editor, so it works before Editify is open.
+            Some(uri @ "editify://guide") => Local::Reply(response(
+                &id,
+                json!({"contents": [{"uri": uri, "mimeType": "text/markdown", "text": GUIDE}]}),
+            )),
             Some(uri) if RESOURCES.iter().any(|r| r.0 == uri) => Local::ReadResource {
                 id,
                 uri: uri.to_string(),
@@ -417,6 +439,29 @@ mod tests {
             json!({"jsonrpc":"2.0","id":6,"method":"prompts/get","params":{"name":"vertical_short"}}),
         );
         assert_eq!(r["error"]["code"], INVALID_PARAMS);
+    }
+
+    #[test]
+    fn guide_is_served_locally_and_names_real_tools() {
+        let r = reply(
+            json!({"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"editify://guide"}}),
+        );
+        assert_eq!(r["result"]["contents"][0]["text"], GUIDE);
+        // Every `snake_case` name in the guide and instructions is a tool or a known field.
+        let fields = ["in_s", "out_s", "discard_changes", "voiceover_duck"];
+        for text in [GUIDE, INSTRUCTIONS] {
+            for (i, word) in text.split('`').enumerate() {
+                if i % 2 == 1
+                    && word.contains('_')
+                    && word.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                {
+                    assert!(
+                        tools::exists(word) || fields.contains(&word),
+                        "unknown name `{word}`"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

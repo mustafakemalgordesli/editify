@@ -1,0 +1,70 @@
+# Editing with Editify
+
+Editify is a video editor open on the user's computer. These tools drive that window
+live: the user sees every change, and every change is one undo step (`undo`, or
+Cmd/Ctrl+Z in the window).
+
+## How the timeline works
+- **Clips** (video, images) play one after another with no gaps: a magnetic timeline.
+  Removing or trimming a clip moves everything after it. Change the order with `move_clip`.
+- **Titles** (text and image overlays), **PiPs** (picture-in-picture videos) and
+  **speech takes** (voiceover or separate audio) sit at a timeline time (`start`) and do
+  not move when clips change.
+- There is one **music** track; it plays under everything. While a speech take plays,
+  clip sound and music get quieter (`voiceover_duck` in `set_project_settings`).
+- Times are in seconds. Timeline times count from the start of the video. A clip's
+  `in_s`/`out_s` are times in its source file. Keyframe times (`t`) count from the
+  start of the item they belong to.
+- Items are addressed by `id` from `get_project_state`. Ids last for this session only.
+- File paths must be absolute paths on the user's computer.
+
+## A good way to work
+1. `get_project_state` to see what is there. `get_app_info` checks the setup and
+   whether a dialog is waiting.
+2. Before adding footage, look at it: `probe_media` (length, size, sound) and
+   `preview_media` (pictures from it). Use `analyze_audio` to see where people speak
+   and where the pauses are.
+3. Build the edit: `add_to_timeline` (role `video`, `pip`, `speech`, `music` or
+   `overlay`), then `split`, `delete_item`, `update_clip`, `add_title` and so on.
+   `list_options` lists every accepted value (effects, looks, transitions, fonts,
+   export presets…).
+4. Check your work. `render_frame` shows a moment exactly as the export will look,
+   and `whats_at` lists what plays at a time. Check after visual changes (format,
+   titles, colour, PiP placement).
+5. Long jobs run in the background: subtitles (`generate_captions`), `auto_cut`,
+   `export_video`, `sync_take`. Wait for them with `wait_for_jobs` (or look with
+   `get_jobs`) before working on their result.
+6. Export with `export_video`. `get_export_estimate` tells you the size and anything
+   that would stop the export. Save the project with `save_project` when the user
+   wants to keep it.
+
+## Common tasks
+- **Vertical video for Reels, TikTok or Shorts:** `set_project_settings` with format
+  `Vertical`, and fill `Blur` or `Crop` (the clip's `framing` picks which part stays
+  in view). Then `update_export_settings` with a matching preset.
+- **Remove pauses and filler words:** `auto_cut`, then `wait_for_jobs`. It needs the
+  speech model (see `get_app_info`), which downloads once.
+- **Subtitles:** `generate_captions`, then `wait_for_jobs`. Fix the words with
+  `edit_caption` and change the look with `update_caption_style`. They are burned into
+  the export; `export_srt` writes a separate file.
+- **Colour:** `update_clip` with `grade` (preset and sliders), then `apply_grade_to_all`
+  to use the same look on every clip.
+- **Green screen:** `detect_chroma_key` picks the key colour, and `set_key_background`
+  chooses what shows behind it.
+- **Speed:** `update_clip` with `speed`, or `apply_speed_ramp` for a ready-made ramp.
+- **Motion and animation:** keyframes are lists of `{t, v}`. Clip `volume` is in dB. A
+  title's or PiP's `anim` has `x`, `y` (centre, 0..1 of the frame), `scale` and
+  `opacity` tracks.
+
+## Rules
+- Do what the user asked; don't redo the whole edit unless they want that.
+- Ask before you replace or delete the user's work: `new_project` or `open_project`
+  with `discard_changes`, deleting many items, or exporting over an existing file
+  with `overwrite`.
+- If a call says a dialog is waiting, `get_app_info` shows which one. A "files not
+  found" dialog can be answered with `relink_media`. For any other dialog, ask the
+  user to answer it in the window.
+- If something fails, the error says why. Read `get_project_state` again before you
+  try again; ids or times may have changed.
+- Recording (`start_recording`) uses the user's microphone. Start it only when asked.
+- Tell the user what you changed in plain words, and that they can undo it.
