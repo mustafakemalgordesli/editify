@@ -1,6 +1,7 @@
+use crate::ui::theme::Bold;
 use eframe::egui::{self, RichText};
 
-use crate::app::{EditorApp, InspectorTab};
+use crate::app::EditorApp;
 use crate::i18n::l;
 use crate::project::{EnhanceState, MIN_LEN};
 use crate::util::fmt_time;
@@ -64,77 +65,26 @@ impl EditorApp {
     pub(crate) fn inspector(&mut self, ui: &mut egui::Ui) {
         egui::Panel::right("inspector")
             .resizable(false)
-            .exact_size(270.0)
+            .exact_size(290.0)
             .frame(
                 egui::Frame::new()
                     .fill(super::theme::panel_bg(ui.visuals()))
-                    .inner_margin(12.0),
+                    .inner_margin(egui::Margin { left: 14, right: 14, top: 14, bottom: 10 }),
             )
             .show(ui, |ui| {
-                clamped(ui, |ui| {
+                super::clamped(ui, |ui| {
                     // egui's default 100 px sliders make label + slider + value rows
                     // wider than this panel, which pushes it under the preview.
                     ui.spacing_mut().slider_width = 90.0;
-                    ui.horizontal(|ui| {
-                        // Tight enough that the four tabs fit the panel in English
-                        // too; a wider row would widen everything below it.
-                        ui.spacing_mut().item_spacing.x = 2.0;
-                        ui.spacing_mut().button_padding.x = 5.0;
-                        ui.selectable_value(
-                            &mut self.inspector_tab,
-                            InspectorTab::Clip,
-                            l("Klip", "Clip"),
-                        );
-                        ui.selectable_value(
-                            &mut self.inspector_tab,
-                            InspectorTab::Subtitles,
-                            l("Altyazı", "Subtitles"),
-                        );
-                        ui.selectable_value(
-                            &mut self.inspector_tab,
-                            InspectorTab::Text,
-                            l("Yazı/Logo", "Text/Logo"),
-                        );
-                        ui.selectable_value(
-                            &mut self.inspector_tab,
-                            InspectorTab::Music,
-                            l("Ses", "Audio"),
-                        );
-                    });
-                    ui.separator();
-                    if self.inspector_tab == InspectorTab::Subtitles {
-                        fitted_scroll(ui).show(ui, |ui| self.subtitles_panel(ui));
-                        return;
-                    }
-                    if self.inspector_tab == InspectorTab::Text {
-                        fitted_scroll(ui).show(ui, |ui| self.titles_panel(ui));
-                        return;
-                    }
-                    if self.inspector_tab == InspectorTab::Music {
-                    fitted_scroll(ui).show(ui, |ui| self.music_panel(ui));
-                        return;
-                    }
                     if let Some(i) = self.selected_pip.and_then(|id| self.project.pip_index(id)) {
-                        fitted_scroll(ui).show(ui, |ui| self.pip_inspector(ui, i));
+                        super::fitted_scroll(ui).show(ui, |ui| self.pip_inspector(ui, i));
                         return;
                     }
                     let Some(idx) = self.selected_index() else {
-                        ui.label(
-                            RichText::new(l("Klip seçilmedi", "No clip selected"))
-                                .color(ui.visuals().weak_text_color()),
-                        );
-                        ui.add_space(6.0);
-                        ui.label(
-                            RichText::new(l(
-                                "Düzenlemek için timeline'dan bir klibe tıklayın.",
-                                "Click a clip on the timeline to edit it.",
-                            ))
-                            .small()
-                            .color(ui.visuals().weak_text_color()),
-                        );
+                        empty_state(ui);
                         return;
                     };
-                    fitted_scroll(ui).show(ui, |ui| self.clip_inspector(ui, idx));
+                    super::fitted_scroll(ui).show(ui, |ui| self.clip_inspector(ui, idx));
                 });
             });
     }
@@ -153,7 +103,7 @@ impl EditorApp {
 
         {
             let c = &mut self.project.clips[idx];
-            ui.label(RichText::new(c.name()).strong().size(14.0));
+            ui.label(RichText::new(c.name()).bold().size(14.0));
             let still = c.info.still;
             if still {
                 ui.label(
@@ -188,7 +138,7 @@ impl EditorApp {
 
             if still {
                 // A photo has no trim, just a length on the timeline.
-                ui.label(RichText::new(l("Süre", "Duration")).strong());
+                ui.label(RichText::new(l("Süre", "Duration")).bold());
                 let mut len = c.out_s - c.in_s;
                 ui.horizontal(|ui| {
                     if ui
@@ -216,7 +166,7 @@ impl EditorApp {
                 });
                 ui.separator();
             } else {
-                ui.label(RichText::new(l("Kırp", "Trim")).strong());
+                ui.label(RichText::new(l("Kırp", "Trim")).bold());
                 egui::Grid::new("trim")
                     .num_columns(3)
                     .spacing([8.0, 6.0])
@@ -292,7 +242,7 @@ impl EditorApp {
                 );
                 ui.separator();
 
-                ui.label(RichText::new(l("Hız", "Speed")).strong());
+                ui.label(RichText::new(l("Hız", "Speed")).bold());
                 let ramped = c.is_ramped();
                 changed |= ui
                     .add_enabled(
@@ -369,7 +319,7 @@ impl EditorApp {
                 ui.separator();
             }
 
-            ui.label(RichText::new(l("Ses ve görüntü", "Audio and picture")).strong());
+            ui.label(RichText::new(l("Ses ve görüntü", "Audio and picture")).bold());
             if !still {
                 changed |= ui
                     .checkbox(&mut c.reversed, l("Ters oynat", "Play backwards"))
@@ -459,7 +409,7 @@ impl EditorApp {
             ui.separator();
 
             if !still {
-                ui.label(RichText::new(l("Ses iyileştirme", "Audio enhancement")).strong());
+                ui.label(RichText::new(l("Ses iyileştirme", "Audio enhancement")).bold());
                 changed |= ui
                     .add_enabled(
                         c.plays_audio(),
@@ -499,7 +449,7 @@ impl EditorApp {
         }
 
         // ---- colour look and adjustments ----
-        ui.label(RichText::new(l("Renk", "Colour")).strong());
+        ui.label(RichText::new(l("Renk", "Colour")).bold());
         {
             use crate::media::grade::{Grade, Preset};
             let c = &mut self.project.clips[idx];
@@ -560,7 +510,7 @@ impl EditorApp {
         ui.separator();
 
         // ---- effects ----
-        ui.label(RichText::new(l("Efektler", "Effects")).strong());
+        ui.label(RichText::new(l("Efektler", "Effects")).bold());
         {
             use crate::media::effects::{Effect, EffectKind};
             let c = &mut self.project.clips[idx];
@@ -624,7 +574,7 @@ impl EditorApp {
         ui.separator();
 
         // ---- green / blue screen ----
-        ui.label(RichText::new(l("Arka planı kaldır", "Remove background")).strong())
+        ui.label(RichText::new(l("Arka planı kaldır", "Remove background")).bold())
             .on_hover_text(l(
                 "Yeşil ya da mavi perde önünde çekilmiş videolar için",
                 "For videos shot in front of a green or blue screen",
@@ -742,7 +692,7 @@ impl EditorApp {
         ui.separator();
 
         // ---- transition into the next clip ----
-        ui.label(RichText::new(l("Sonraki klibe geçiş", "Transition to next clip")).strong());
+        ui.label(RichText::new(l("Sonraki klibe geçiş", "Transition to next clip")).bold());
         if idx + 1 < n {
             use crate::media::transition::{Direction, MAX_DURATION, MIN_DURATION, TransitionKind};
             let effective = self.project.transition_half(idx) * 2.0;
@@ -814,7 +764,7 @@ impl EditorApp {
 
         // ---- framing (only when the clip is cropped to another shape) ----
         if crate::media::framing::is_cropped(self.project.format, self.project.fill) {
-            ui.label(RichText::new(l("Kadraj", "Framing")).strong())
+            ui.label(RichText::new(l("Kadraj", "Framing")).bold())
                 .on_hover_text(l("Çıktı formatına kırpılırken görünen bölge. Önizlemeyi sürükleyerek de kaydırabilirsiniz.", "The part of the frame that stays visible when cropping to the output format. You can also drag the preview."));
             let (w, h, _) = crate::media::export::output_format(&self.project);
             let c = &mut self.project.clips[idx];
@@ -859,7 +809,7 @@ impl EditorApp {
         }
 
         // ---- auto-cut ----
-        ui.label(RichText::new(l("Otomatik kesme", "Auto-cut")).strong())
+        ui.label(RichText::new(l("Otomatik kesme", "Auto-cut")).bold())
             .on_hover_text(l(
                 "Uzun sessizlikleri ve ııı, eee, um gibi dolgu seslerini konuşmaya göre keser",
                 "Cuts long silences and filler sounds like um, uh, ııı, eee based on the speech",
@@ -1024,24 +974,22 @@ impl EditorApp {
     }
 }
 
-/// Lays out `add` in exactly the space left in `ui`, clipped to it. A row
-/// wider than the panel would otherwise widen the panel's frame, which egui
-/// then shifts sideways under the preview.
-fn clamped(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    let rect = ui.available_rect_before_wrap();
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-    child.shrink_clip_rect(rect);
-    add(&mut child);
-    ui.allocate_rect(rect, egui::Sense::hover());
-}
 
-/// A vertical scroll area exactly as wide as the panel. Without the cap it
-/// ends up a few pixels wider than the panel (its scroll bar), so rows wrap
-/// past the visible edge and get clipped.
-fn fitted_scroll(ui: &egui::Ui) -> egui::ScrollArea {
-    let w = ui.available_width();
-    egui::ScrollArea::vertical()
-        .min_scrolled_width(w)
-        .max_width(w)
-        .auto_shrink([false, true])
+/// The inspector with nothing selected: a quiet hint in the middle.
+fn empty_state(ui: &mut egui::Ui) {
+    let weak = ui.visuals().weak_text_color();
+    ui.add_space((ui.available_height() / 2.0 - 50.0).max(0.0));
+    ui.vertical_centered(|ui| {
+        ui.label(super::icons::Icon::Sparkle.rich(28.0).color(weak));
+        ui.add_space(4.0);
+        ui.label(RichText::new(l("Bir klip seçin", "Select a clip")).color(weak).size(14.0));
+        ui.label(
+            RichText::new(l(
+                "Timeline'daki bir klibe tıklayınca ayarları burada görünür.",
+                "Click a clip on the timeline to edit it here.",
+            ))
+            .small()
+            .color(weak),
+        );
+    });
 }

@@ -14,10 +14,10 @@ const PAD: f32 = 10.0;
 const MUSIC_LANE: f32 = 18.0;
 const VO_LANE: f32 = 18.0;
 const PIP_LANE: f32 = 18.0;
-const PIP_COLOR: Color32 = Color32::from_rgb(0x2F, 0x8C, 0x8C);
-const VO_COLOR: Color32 = Color32::from_rgb(0xC2, 0x5A, 0x3A);
+const PIP_COLOR: Color32 = Color32::from_rgb(0x14, 0x8F, 0x96);
+const VO_COLOR: Color32 = Color32::from_rgb(0xD0, 0x5A, 0x38);
 const TITLE_LANE: f32 = 18.0;
-const TITLE_COLOR: Color32 = Color32::from_rgb(0x9B, 0x6B, 0xD8);
+const TITLE_COLOR: Color32 = Color32::from_rgb(0x95, 0x6A, 0xE8);
 /// Width of the grab zone at each clip edge.
 const EDGE: f32 = 7.0;
 /// Edges snap to caption word boundaries within this many pixels.
@@ -128,42 +128,149 @@ pub fn snap(value: f64, candidates: impl IntoIterator<Item = f64>, tolerance: f6
 impl EditorApp {
     pub(crate) fn timeline(&mut self, ui: &mut egui::Ui) {
         egui::Panel::bottom("timeline")
-            .exact_size(170.0)
-            .frame(egui::Frame::new().fill(super::theme::panel_bg(ui.visuals())).inner_margin(8.0))
+            .exact_size(250.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(super::theme::panel_bg(ui.visuals()))
+                    .inner_margin(egui::Margin { left: 12, right: 12, top: 6, bottom: 10 }),
+            )
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Timeline").strong());
-                    ui.label(
-                        egui::RichText::new(l("Space oynat · S böl · I/O giriş/çıkış · Del sil · kenarı sürükle: kırp", "Space play · S split · I/O in/out · Del delete · drag an edge: trim"))
-                            .small()
-                            .color(ui.visuals().weak_text_color()),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button(l("Sığdır", "Fit")).on_hover_text(l("Tüm videoyu göster", "Show the whole video")).clicked() {
-                            self.timeline_view = View::default();
-                        }
-                        ui.spacing_mut().slider_width = 110.0;
-                        ui.add(
-                            egui::Slider::new(&mut self.timeline_view.zoom, 1.0..=MAX_ZOOM)
-                                .logarithmic(true)
-                                .show_value(false),
-                        )
-                        .on_hover_text(t!("Yakınlaştır ({} + kaydırma tekerleği)", "Zoom ({} + scroll wheel)",
-                            if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" }
-                        ));
-                        ui.label(egui::RichText::new("🔍").small());
-                    });
-                });
+                self.toolbar(ui);
                 ui.add_space(4.0);
                 self.timeline_track(ui);
             });
+    }
+
+    /// The bar over the timeline: playback and time on the left, editing
+    /// tools in the middle, zoom on the right.
+    fn toolbar(&mut self, ui: &mut egui::Ui) {
+        use super::icons::{Icon, IconButton};
+        let row = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 36.0));
+        ui.allocate_rect(row, Sense::hover());
+        let zone = |ui: &mut egui::Ui, rect: egui::Rect, layout: egui::Layout| {
+            ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout))
+        };
+        let has_clips = !self.project.clips.is_empty();
+        let tool = |icon: Icon| IconButton::new(icon).ghost().min_size(vec2(32.0, 30.0)).icon_size(18.0);
+
+        // Left: play, back to start, record, time.
+        let mut left = zone(ui, row, egui::Layout::left_to_right(egui::Align::Center));
+        let play_icon = if self.playing { Icon::Pause } else { Icon::Play };
+        if left
+            .add_enabled(has_clips, tool(play_icon).icon_size(20.0))
+            .on_hover_text(l("Oynat / Duraklat (Space)", "Play / Pause (Space)"))
+            .clicked()
+        {
+            self.toggle_play();
+        }
+        if left
+            .add_enabled(has_clips, tool(Icon::ToStart))
+            .on_hover_text(l("Başa dön (Home)", "Go to start (Home)"))
+            .clicked()
+        {
+            self.seek(0.0);
+        }
+        let recording = self.recorder.is_some();
+        let rec = tool(if recording { Icon::Stop } else { Icon::Record })
+            .color(super::voiceover_panel::RECORD_RED);
+        if left
+            .add_enabled(has_clips, rec)
+            .on_hover_text(if recording {
+                l("Kaydı durdur (R)", "Stop recording (R)")
+            } else {
+                l("Seslendirme kaydet (R)", "Record a voiceover (R)")
+            })
+            .clicked()
+        {
+            if recording {
+                self.pause();
+            } else {
+                self.start_recording();
+            }
+        }
+        left.add_space(8.0);
+        let weak = left.visuals().weak_text_color();
+        left.label(egui::RichText::new(fmt_time(self.playhead)).monospace().strong());
+        left.label(
+            egui::RichText::new(format!("/ {}", fmt_time(self.project.duration())))
+                .monospace()
+                .color(weak),
+        );
+
+        // Middle: editing tools, centred under the preview.
+        let mid_w = 5.0 * 32.0 + 6.0 * ui.spacing().item_spacing.x + 8.0;
+        let mid_rect = egui::Rect::from_center_size(row.center(), vec2(mid_w, row.height()));
+        let mut mid = zone(ui, mid_rect, egui::Layout::left_to_right(egui::Align::Center));
+        if mid
+            .add_enabled(has_clips, tool(Icon::Scissors))
+            .on_hover_text(l("Playhead'de böl (S)", "Split at the playhead (S)"))
+            .clicked()
+        {
+            self.split_key();
+        }
+        if mid
+            .add_enabled(has_clips, tool(Icon::Snowflake))
+            .on_hover_text(l("Kareyi dondur", "Freeze frame"))
+            .clicked()
+        {
+            self.freeze_frame();
+        }
+        if mid
+            .add_enabled(has_clips, tool(Icon::Trash))
+            .on_hover_text(l("Seçileni sil (Del)", "Delete the selection (Del)"))
+            .clicked()
+        {
+            self.delete_key();
+        }
+        mid.separator();
+        if mid
+            .add_enabled(self.history.can_undo(), tool(Icon::Undo))
+            .on_hover_text(t!("Geri al ({})", "Undo ({})", crate::util::shortcut("Z", false)))
+            .clicked()
+        {
+            self.undo();
+        }
+        if mid
+            .add_enabled(self.history.can_redo(), tool(Icon::Redo))
+            .on_hover_text(t!("Yinele ({})", "Redo ({})", crate::util::shortcut("Z", true)))
+            .clicked()
+        {
+            self.redo();
+        }
+
+        // Right: zoom.
+        let mut right = zone(ui, row, egui::Layout::right_to_left(egui::Align::Center));
+        if right
+            .add(tool(Icon::Fit))
+            .on_hover_text(l("Tüm videoyu göster", "Show the whole video"))
+            .clicked()
+        {
+            self.timeline_view = View::default();
+        }
+        if right.add(tool(Icon::ZoomIn)).on_hover_text(l("Yakınlaştır", "Zoom in")).clicked() {
+            self.timeline_view.zoom = (self.timeline_view.zoom * 1.5).min(MAX_ZOOM);
+        }
+        right.spacing_mut().slider_width = 110.0;
+        right
+            .add(
+                egui::Slider::new(&mut self.timeline_view.zoom, 1.0..=MAX_ZOOM)
+                    .logarithmic(true)
+                    .show_value(false),
+            )
+            .on_hover_text(t!("Yakınlaştır ({} + kaydırma tekerleği)", "Zoom ({} + scroll wheel)",
+                if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" }
+            ));
+        if right.add(tool(Icon::ZoomOut)).on_hover_text(l("Uzaklaştır", "Zoom out")).clicked() {
+            self.timeline_view.zoom = (self.timeline_view.zoom / 1.5).max(1.0);
+        }
+        ui.add_space(4.0);
     }
 
     fn timeline_track(&mut self, ui: &mut egui::Ui) {
         let size = vec2(ui.available_width(), ui.available_height().max(70.0));
         let (rect, bg) = ui.allocate_exact_size(size, Sense::click_and_drag());
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 4.0, super::theme::track_bg(ui.visuals()));
+        painter.rect_filled(rect, 8.0, super::theme::track_bg(ui.visuals()));
 
         let dur = self.project.duration();
         let width = rect.width() - 2.0 * PAD;
@@ -214,7 +321,7 @@ impl EditorApp {
                     pos2(x + 3.0, rect.top() + 2.0),
                     Align2::LEFT_TOP,
                     fmt_time(t),
-                    FontId::monospace(10.0),
+                    FontId::proportional(10.5),
                     weak,
                 );
             }
@@ -259,6 +366,9 @@ impl EditorApp {
             pos2(rect.left() + 2.0, rect.top()),
             rect.max,
         ));
+        if self.project.clips.is_empty() {
+            empty_lanes(&painter, ui.visuals(), track);
+        }
         if let Some(m) = &self.project.music {
             let span = super::music_panel::music_span(m, dur);
             let lane = Rect::from_min_max(
@@ -267,8 +377,8 @@ impl EditorApp {
             );
             track_painter.rect_filled(
                 lane,
-                CornerRadius::same(3),
-                Color32::from_rgb(0x2E, 0x7D, 0x5B),
+                CornerRadius::same(5),
+                Color32::from_rgb(0x23, 0x8A, 0x5E),
             );
             let label_x = lane.left().max(rect.left() + PAD) + 6.0;
             track_painter.with_clip_rect(lane.shrink(2.0)).text(
@@ -310,7 +420,7 @@ impl EditorApp {
                 } else {
                     PIP_COLOR
                 };
-                track_painter.rect_filled(r, CornerRadius::same(3), fill);
+                track_painter.rect_filled(r, CornerRadius::same(5), fill);
                 track_painter.with_clip_rect(r.shrink(2.0)).text(
                     pos2(r.left().max(rect.left() + PAD) + 4.0, r.center().y),
                     Align2::LEFT_CENTER,
@@ -321,7 +431,7 @@ impl EditorApp {
                 if self.selected_pip == Some(p.id()) {
                     track_painter.rect_stroke(
                         r,
-                        CornerRadius::same(3),
+                        CornerRadius::same(5),
                         Stroke::new(1.5, Color32::WHITE),
                         StrokeKind::Inside,
                     );
@@ -348,7 +458,7 @@ impl EditorApp {
             if dragging_media {
                 track_painter.rect_stroke(
                     pip_rect,
-                    CornerRadius::same(3),
+                    CornerRadius::same(5),
                     Stroke::new(1.0, PIP_COLOR),
                     StrokeKind::Inside,
                 );
@@ -411,7 +521,7 @@ impl EditorApp {
                 } else {
                     VO_COLOR
                 };
-                track_painter.rect_filled(r, CornerRadius::same(3), fill);
+                track_painter.rect_filled(r, CornerRadius::same(5), fill);
                 match self.waveforms.get(&v.path) {
                     Some(crate::app::Waveform::Ready(peaks)) => {
                         let mid = r.center().y;
@@ -449,7 +559,7 @@ impl EditorApp {
                 if self.selected_voiceover == Some(v.id) {
                     track_painter.rect_stroke(
                         r,
-                        CornerRadius::same(3),
+                        CornerRadius::same(5),
                         Stroke::new(1.5, Color32::WHITE),
                         StrokeKind::Inside,
                     );
@@ -490,7 +600,7 @@ impl EditorApp {
                 );
                 track_painter.rect_filled(
                     live,
-                    CornerRadius::same(3),
+                    CornerRadius::same(5),
                     super::voiceover_panel::RECORD_RED.gamma_multiply(0.8),
                 );
             }
@@ -518,11 +628,11 @@ impl EditorApp {
             } else {
                 TITLE_COLOR
             };
-            track_painter.rect_filled(r, CornerRadius::same(3), fill);
+            track_painter.rect_filled(r, CornerRadius::same(5), fill);
             if selected {
                 track_painter.rect_stroke(
                     r,
-                    CornerRadius::same(3),
+                    CornerRadius::same(5),
                     Stroke::new(1.5, Color32::WHITE),
                     StrokeKind::Inside,
                 );
@@ -588,7 +698,7 @@ impl EditorApp {
             } else if resp.hovered() {
                 fill = fill.gamma_multiply(1.15);
             }
-            track_painter.rect_filled(r, CornerRadius::same(4), fill);
+            track_painter.rect_filled(r, CornerRadius::same(6), fill);
 
             // Waveform, between the name and the tags.
             let wave_rect = Rect::from_min_max(
@@ -645,7 +755,7 @@ impl EditorApp {
             if selected {
                 track_painter.rect_stroke(
                     r,
-                    CornerRadius::same(4),
+                    CornerRadius::same(6),
                     Stroke::new(2.0, Color32::WHITE),
                     StrokeKind::Inside,
                 );
@@ -657,7 +767,7 @@ impl EditorApp {
                 label_rect.left_top() + vec2(6.0, 5.0),
                 Align2::LEFT_TOP,
                 c.name(),
-                FontId::proportional(12.0),
+                FontId::new(12.0, super::theme::bold_family()),
                 Color32::WHITE,
             );
             let mut tags = vec![fmt_time(len)];
@@ -741,7 +851,7 @@ impl EditorApp {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                         track_painter.rect_filled(
                             er,
-                            CornerRadius::same(3),
+                            CornerRadius::same(5),
                             Color32::from_white_alpha(140),
                         );
                     }
@@ -1221,5 +1331,36 @@ mod tests {
         assert_eq!(ruler_step(1000.0), 0.1);
         assert_eq!(ruler_step(10.0), 10.0);
         assert_eq!(ruler_step(0.001), 7200.0);
+    }
+}
+
+/// An empty timeline: a video lane and an audio lane that say what to drop.
+fn empty_lanes(painter: &egui::Painter, v: &egui::Visuals, track: Rect) {
+    use super::icons::Icon;
+    let weak = v.weak_text_color();
+    let fill = v.widgets.inactive.weak_bg_fill.gamma_multiply(0.55);
+    let video_h = (track.height() * 0.6).min(64.0);
+    let video = Rect::from_min_size(track.min + vec2(PAD, 6.0), vec2(track.width() - 2.0 * PAD, video_h));
+    let audio = Rect::from_min_size(
+        pos2(video.left(), video.bottom() + 6.0),
+        vec2(video.width(), (video_h * 0.55).min(track.bottom() - video.bottom() - 6.0).max(0.0)),
+    );
+    for (lane, icon, text) in [
+        (video, Icon::Media, l("Medyayı buraya bırakın", "Drop media here")),
+        (audio, Icon::Music, l("Sesi buraya bırakın", "Drop audio here")),
+    ] {
+        if lane.height() < 14.0 {
+            continue;
+        }
+        painter.rect_filled(lane, CornerRadius::same(6), fill);
+        let y = lane.center().y;
+        icon.paint(painter, Rect::from_center_size(pos2(lane.left() + 20.0, y), vec2(15.0, 15.0)), weak);
+        painter.text(
+            pos2(lane.left() + 34.0, y),
+            Align2::LEFT_CENTER,
+            text,
+            FontId::new(12.5, super::theme::bold_family()),
+            weak,
+        );
     }
 }

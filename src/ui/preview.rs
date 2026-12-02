@@ -1,12 +1,14 @@
-use eframe::egui::{self, Align, Color32, Layout, Rect, RichText, Sense, Vec2, pos2, vec2};
+use crate::ui::theme::Bold;
+use eframe::egui::{self, Align, Color32, Layout, Rect, RichText, Sense, pos2, vec2};
 
 use super::ACCENT;
+use super::icons::{Icon, IconButton};
 use crate::app::EditorApp;
 use crate::file_actions::PendingAction;
 use crate::i18n::l;
 use crate::media::export::output_format;
 use crate::media::framing::{Fill, OutputFormat, is_cropped};
-use crate::util::{fmt_time, shortcut};
+use crate::util::shortcut;
 
 /// Moves an overlay by `(dx, dy)` (fractions of the frame). An animated
 /// axis gets a keyframe at `at` (seconds into the item); a still one moves.
@@ -23,12 +25,11 @@ fn move_point(pos: &mut (f32, f32), anim: &mut crate::keyframes::Anim, at: f64, 
 
 impl EditorApp {
     pub(crate) fn top_bar(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::top("top_bar").show(ui, |ui| {
-            ui.add_space(4.0);
+        egui::Panel::top("top_bar")
+            .frame(egui::Frame::new().fill(super::theme::panel_bg(ui.visuals())).inner_margin(egui::Margin::symmetric(10, 6)))
+            .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Editify").strong().size(16.0));
-                ui.separator();
-                ui.menu_button(l("Proje", "Project"), |ui| {
+                ui.menu_button(format!("{}  {}", Icon::Menu.ch(), l("Proje", "Project")), |ui| {
                     let item = |ui: &mut egui::Ui, text: &str, key: &str| {
                         ui.add(egui::Button::new(text).shortcut_text(key)).clicked()
                     };
@@ -132,70 +133,57 @@ impl EditorApp {
                         }
                     });
                 });
-                if ui
-                    .add_enabled(self.history.can_undo(), super::icons::IconButton::new(super::icons::Icon::Undo))
-                    .on_hover_text(t!("Geri al ({})", "Undo ({})", shortcut("Z", false)))
-                    .clicked()
-                {
-                    self.undo();
-                }
-                if ui
-                    .add_enabled(self.history.can_redo(), super::icons::IconButton::new(super::icons::Icon::Redo))
-                    .on_hover_text(t!("Yinele ({})", "Redo ({})", shortcut("Z", true)))
-                    .clicked()
-                {
-                    self.redo();
-                }
-                ui.separator();
-                ui.toggle_value(&mut self.media_panel, l("▤ Medya", "▤ Media"))
-                    .on_hover_text(l(
-                        "Proje medyası ve kütüphane panelini aç / kapat",
-                        "Show / hide the project media and library panel",
-                    ));
-                let enabled = self.ffmpeg_ok;
-                if ui
-                    .add_enabled(enabled, egui::Button::new(l("+ Medya Ekle", "+ Add Media")))
-                    .on_hover_text(l(
-                        "Dosyaları proje medyasına ekler (birden çok seçilebilir)",
-                        "Adds files to the project media (select as many as you like)",
-                    ))
-                    .clicked()
-                {
-                    self.open_dialog();
-                }
-                let can_export = enabled && !self.project.clips.is_empty();
-                if ui
-                    .add_enabled(can_export, egui::Button::new(l("Dışa Aktar", "Export")))
-                    .clicked()
-                {
-                    self.start_export();
-                }
-                ui.separator();
-                let before = (self.project.format, self.project.fill);
-                egui::ComboBox::from_id_salt("format")
-                    .selected_text(t!(
-                        "Format: {}",
-                        "Format: {}",
-                        self.project.format.short_label()
-                    ))
-                    .show_ui(ui, |ui| {
-                        for f in OutputFormat::ALL {
-                            ui.selectable_value(&mut self.project.format, f, f.label());
-                        }
-                    });
-                if self.project.format != OutputFormat::Original {
-                    for f in [Fill::Crop, Fill::Blur] {
-                        ui.selectable_value(&mut self.project.fill, f, f.label());
-                    }
-                }
-                if (self.project.format, self.project.fill) != before {
-                    self.project.touch();
-                }
+                ui.add_space(6.0);
+                ui.label(RichText::new("Editify").bold().size(15.0));
+                ui.label(RichText::new("/").color(ui.visuals().weak_text_color()));
+                ui.label(RichText::new(self.project_name()).color(ui.visuals().weak_text_color()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    // Right to left: Export sits in the corner.
+                    let enabled = self.ffmpeg_ok;
+                    let can_export = enabled && !self.project.clips.is_empty();
+                    let export = format!("{}  {}", Icon::Export.ch(), l("Dışa Aktar", "Export"));
+                    if ui
+                        .add_enabled(can_export, super::theme::primary_button(ui, &export))
+                        .clicked()
+                    {
+                        self.start_export();
+                    }
+                    if ui
+                        .add_enabled(enabled, IconButton::with_text(Icon::Plus, l("Medya ekle", "Add media")).ghost())
+                        .on_hover_text(l(
+                            "Dosyaları proje medyasına ekler (birden çok seçilebilir)",
+                            "Adds files to the project media (select as many as you like)",
+                        ))
+                        .clicked()
+                    {
+                        self.open_dialog();
+                    }
+                    ui.separator();
+                    let before = (self.project.format, self.project.fill);
+                    if self.project.format != OutputFormat::Original {
+                        for f in [Fill::Blur, Fill::Crop] {
+                            ui.selectable_value(&mut self.project.fill, f, f.label());
+                        }
+                    }
+                    egui::ComboBox::from_id_salt("format")
+                        .selected_text(t!(
+                            "Format: {}",
+                            "Format: {}",
+                            self.project.format.short_label()
+                        ))
+                        .show_ui(ui, |ui| {
+                            for f in OutputFormat::ALL {
+                                ui.selectable_value(&mut self.project.format, f, f.label());
+                            }
+                        });
+                    if (self.project.format, self.project.fill) != before {
+                        self.project.touch();
+                    }
+                    ui.separator();
                     if let Some(r) = self.update_available.clone() {
                         ui.menu_button(
                             RichText::new(t!("Yeni sürüm: {}", "New version: {}", r.version))
-                                .color(ui.visuals().selection.bg_fill),
+                                .color(super::theme::accent(ui.visuals()).0),
                             |ui| {
                                 if ui.button(l("İndirme sayfasını aç", "Open the download page")).clicked() {
                                     crate::util::open_in_default_app(&r.url);
@@ -234,22 +222,20 @@ impl EditorApp {
                     }
                 });
             });
-            ui.add_space(4.0);
         });
     }
 
     pub(crate) fn preview(&mut self, ui: &mut egui::Ui) {
         egui::CentralPanel::default().show(ui, |ui| {
-            let transport_h = 34.0;
             let avail = ui.available_size();
             let (rect, resp) = ui.allocate_exact_size(
-                vec2(avail.x, (avail.y - transport_h).max(80.0)),
+                vec2(avail.x, avail.y.max(80.0)),
                 Sense::click_and_drag(),
             );
             let mut shown = None;
             let mut pip_hits = Vec::new();
             let painter = ui.painter_at(rect);
-            painter.rect_filled(rect, 4.0, Color32::BLACK);
+            painter.rect_filled(rect, 10.0, Color32::BLACK);
 
             match &self.texture {
                 Some(tex) if !self.project.clips.is_empty() => {
@@ -282,7 +268,7 @@ impl EditorApp {
                     painter.text(
                         rect.center(),
                         egui::Align2::CENTER_CENTER,
-                        l("Medyadan bir dosyayı timeline'a sürükleyin ya da çift tıklayın\n(\"+ Medya Ekle\" ile ya da sürükleyip bırakarak dosya ekleyin)", "Drag a file from the media panel to the timeline or double-click it\n(add files with \"+ Add Media\" or by dropping them on the window)"),
+                        l("Medyadan bir dosyayı timeline'a sürükleyin ya da çift tıklayın\n(\"Medya ekle\" ile ya da sürükleyip bırakarak dosya ekleyin)", "Drag a file from the media panel to the timeline or double-click it\n(add files with \"Add media\" or by dropping them on the window)"),
                         egui::FontId::proportional(15.0),
                         ui.visuals().weak_text_color(),
                     );
@@ -304,7 +290,6 @@ impl EditorApp {
                     self.drag_framing(&resp, img);
                 }
             }
-            self.transport(ui);
         });
     }
 
@@ -537,64 +522,5 @@ impl EditorApp {
         if changed {
             self.project.touch();
         }
-    }
-
-    fn transport(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            let has_clips = !self.project.clips.is_empty();
-            let play_icon = if self.playing { super::icons::Icon::Pause } else { super::icons::Icon::Play };
-            if ui
-                .add_enabled(
-                    has_clips,
-                    super::icons::IconButton::new(play_icon).min_size(Vec2::new(36.0, 0.0)),
-                )
-                .on_hover_text(l("Oynat / Duraklat (Space)", "Play / Pause (Space)"))
-                .clicked()
-            {
-                self.toggle_play();
-            }
-            let recording = self.recorder.is_some();
-            let rec = super::icons::IconButton::new(if recording { super::icons::Icon::Stop } else { super::icons::Icon::Record })
-                .color(super::voiceover_panel::RECORD_RED);
-            if ui
-                .add_enabled(has_clips, rec)
-                .on_hover_text(if recording {
-                    l("Kaydı durdur (R)", "Stop recording (R)")
-                } else {
-                    l("Seslendirme kaydet (R)", "Record a voiceover (R)")
-                })
-                .clicked()
-            {
-                if recording {
-                    self.pause();
-                } else {
-                    self.start_recording();
-                }
-            }
-            if ui
-                .add_enabled(has_clips, super::icons::IconButton::new(super::icons::Icon::ToStart))
-                .on_hover_text(l("Başa dön (Home)", "Go to start (Home)"))
-                .clicked()
-            {
-                self.seek(0.0);
-            }
-
-            let dur = self.project.duration();
-            ui.label(
-                RichText::new(format!("{} / {}", fmt_time(self.playhead), fmt_time(dur)))
-                    .monospace(),
-            );
-
-            let mut t = self.playhead;
-            ui.spacing_mut().slider_width = ui.available_width() - 8.0;
-            let resp = ui.add_enabled(
-                has_clips,
-                egui::Slider::new(&mut t, 0.0..=dur.max(0.001)).show_value(false),
-            );
-            if resp.changed() {
-                self.seek(t);
-            }
-        });
     }
 }

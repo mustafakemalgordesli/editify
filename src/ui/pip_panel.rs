@@ -1,5 +1,6 @@
 //! Inspector for a selected picture-in-picture.
 
+use crate::ui::theme::Bold;
 use eframe::egui::{self, RichText};
 
 use super::subtitles_panel::color_row;
@@ -21,7 +22,7 @@ impl EditorApp {
         let before = p.clone();
         ui.horizontal(|ui| {
             ui.label(RichText::new("⧉").size(14.0));
-            ui.label(RichText::new(p.clip.name()).strong().size(14.0));
+            ui.label(RichText::new(p.clip.name()).bold().size(14.0));
         });
         ui.label(
             RichText::new(l("Resim içinde resim", "Picture-in-picture"))
@@ -103,7 +104,7 @@ impl EditorApp {
         ui.separator();
 
         // ---- size, place, shape ----
-        ui.label(RichText::new(l("Görünüm", "Look")).strong());
+        ui.label(RichText::new(l("Görünüm", "Look")).bold());
         ui.horizontal(|ui| {
             ui.label(l("Boyut", "Size"));
             let mut pct = p.size * 100.0;
@@ -176,7 +177,7 @@ impl EditorApp {
 
         // ---- sound ----
         if p.clip.info.has_audio {
-            ui.label(RichText::new(l("Ses", "Sound")).strong());
+            ui.label(RichText::new(l("Ses", "Sound")).bold());
             ui.checkbox(&mut p.clip.muted, l("Sesi kapat", "Mute"));
             if !p.clip.muted {
                 ui.horizontal(|ui| {
@@ -192,7 +193,7 @@ impl EditorApp {
         }
 
         // ---- colour and effects ----
-        ui.label(RichText::new(l("Renk ve efektler", "Colour and effects")).strong());
+        ui.label(RichText::new(l("Renk ve efektler", "Colour and effects")).bold());
         ui.horizontal_wrapped(|ui| {
             for preset in Preset::ALL {
                 ui.selectable_value(&mut p.clip.grade.preset, preset, preset.label());

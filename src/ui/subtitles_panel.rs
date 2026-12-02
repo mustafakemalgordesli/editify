@@ -1,3 +1,4 @@
+use crate::ui::theme::Bold;
 use eframe::egui::{self, Color32, RichText};
 
 use crate::app::EditorApp;
@@ -29,7 +30,7 @@ impl EditorApp {
         let ctx = ui.ctx().clone();
 
         // ---- generate ----
-        ui.label(RichText::new(l("Otomatik altyazı", "Automatic subtitles")).strong());
+        ui.label(RichText::new(l("Otomatik altyazı", "Automatic subtitles")).bold());
         egui::ComboBox::from_label(l("Dil", "Language"))
             .selected_text(self.project.caption_style.language.label())
             .show_ui(ui, |ui| {
@@ -72,7 +73,7 @@ impl EditorApp {
         if ui
             .add_enabled(
                 !running && !(clips.is_empty() && takes.is_empty()),
-                egui::Button::new(RichText::new(l("Altyazı oluştur", "Create subtitles")).strong()),
+                egui::Button::new(RichText::new(l("Altyazı oluştur", "Create subtitles")).bold()),
             )
             .on_hover_text(l(
                 "Tüm projeyi yazıya döker; seçilmeyen kaynağın eski altyazıları kaldırılır",
@@ -130,7 +131,7 @@ impl EditorApp {
         ui.separator();
 
         // ---- style ----
-        ui.label(RichText::new(l("Stil", "Style")).strong());
+        ui.label(RichText::new(l("Stil", "Style")).bold());
         let style = &mut self.project.caption_style;
         let mut highlight = style.mode == Mode::Highlight;
         if ui
@@ -228,7 +229,7 @@ impl EditorApp {
         let clip_id = self.project.clips[idx].id;
         ui.horizontal(|ui| {
             let title = if had_speech_lines { l("Klip satırları", "Clip lines") } else { l("Satırlar", "Lines") };
-            ui.label(RichText::new(title).strong());
+            ui.label(RichText::new(title).bold());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .small_button(l("SRT kaydet", "Save SRT"))
@@ -318,7 +319,7 @@ impl EditorApp {
             return false;
         }
         ui.horizontal(|ui| {
-            ui.label(RichText::new(l("Konuşma kaydı satırları", "Speech track lines")).strong());
+            ui.label(RichText::new(l("Konuşma kaydı satırları", "Speech track lines")).bold());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .small_button(l("SRT kaydet", "Save SRT"))

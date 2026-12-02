@@ -1,6 +1,7 @@
 //! Project-level actions on the editor: undo/redo, new/open/save, and the
 //! "unsaved changes" confirmation shown before discarding work.
 
+use crate::ui::theme::Bold;
 use std::path::PathBuf;
 
 use eframe::egui::{self, RichText, ViewportCommand};
@@ -280,7 +281,7 @@ impl EditorApp {
                             .unwrap_or_default();
                         match r.found.get(m) {
                             Some(f) => {
-                                ui.label(egui::RichText::new(format!("✓ {name}")).strong())
+                                ui.label(egui::RichText::new(format!("✓ {name}")).bold())
                                     .on_hover_text(f.display().to_string());
                             }
                             None => {
@@ -383,13 +384,17 @@ impl EditorApp {
     // ---------- window ----------
 
     /// Keeps the window title in sync and intercepts closing with unsaved work.
-    pub(crate) fn window_housekeeping(&mut self, ctx: &egui::Context) {
-        let name = self
-            .project_path
+    /// The project's file name without extension, or "Untitled".
+    pub(crate) fn project_name(&self) -> String {
+        self.project_path
             .as_ref()
             .and_then(|p| p.file_stem())
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| l("Adsız", "Untitled").into());
+            .unwrap_or_else(|| l("Adsız", "Untitled").into())
+    }
+
+    pub(crate) fn window_housekeeping(&mut self, ctx: &egui::Context) {
+        let name = self.project_name();
         let title = format!("{name}{} — Editify", if self.dirty { " •" } else { "" });
         if title != self.window_title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
@@ -480,7 +485,7 @@ impl EditorApp {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 if ui
-                    .button(RichText::new(l("Geri yükle", "Restore")).strong())
+                    .button(RichText::new(l("Geri yükle", "Restore")).bold())
                     .clicked()
                 {
                     choice = Some(true);
@@ -549,7 +554,7 @@ impl EditorApp {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 if ui
-                    .button(RichText::new(l("Kaydet", "Save")).strong())
+                    .button(RichText::new(l("Kaydet", "Save")).bold())
                     .clicked()
                 {
                     choice = Some("save");

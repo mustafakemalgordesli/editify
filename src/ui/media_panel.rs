@@ -1,5 +1,6 @@
 //! Left panel: the project's media area and the global library.
 
+use crate::ui::theme::Bold;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, RichText, Sense, pos2, vec2};
@@ -33,48 +34,36 @@ fn file_name(p: &Path) -> String {
 }
 
 impl EditorApp {
-    pub(crate) fn media_panel(&mut self, ui: &mut egui::Ui) {
-        if !self.media_panel {
-            return;
+    /// The Media section: the project's media and the global library.
+    pub(crate) fn media_section(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let n_lib = self.library.entries.len();
+            ui.selectable_value(
+                &mut self.media_tab,
+                MediaTab::Project,
+                format!("{} ({})", l("Proje", "Project"), self.project.media.len()),
+            );
+            ui.selectable_value(
+                &mut self.media_tab,
+                MediaTab::Library,
+                format!("{} ({n_lib})", l("Kütüphane", "Library")),
+            );
+        });
+        ui.add_space(4.0);
+        let action = match self.media_tab {
+            MediaTab::Project => self.project_media(ui),
+            MediaTab::Library => self.library_media(ui),
+        };
+        if let Some(a) = action {
+            self.run_row_action(a);
         }
-        egui::Panel::left("media_panel")
-            .resizable(false)
-            .exact_size(250.0)
-            .frame(
-                egui::Frame::new()
-                    .fill(super::theme::panel_bg(ui.visuals()))
-                    .inner_margin(10.0),
-            )
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let n_lib = self.library.entries.len();
-                    ui.selectable_value(
-                        &mut self.media_tab,
-                        MediaTab::Project,
-                        format!("{} ({})", l("Proje", "Project"), self.project.media.len()),
-                    );
-                    ui.selectable_value(
-                        &mut self.media_tab,
-                        MediaTab::Library,
-                        format!("{} ({n_lib})", l("Kütüphane", "Library")),
-                    );
-                });
-                ui.separator();
-                let action = match self.media_tab {
-                    MediaTab::Project => self.project_media(ui),
-                    MediaTab::Library => self.library_media(ui),
-                };
-                if let Some(a) = action {
-                    self.run_row_action(a);
-                }
-            });
     }
 
     fn project_media(&mut self, ui: &mut egui::Ui) -> Option<RowAction> {
         let weak = ui.visuals().weak_text_color();
         ui.horizontal(|ui| {
             if ui
-                .button(l("+ Dosyalar", "+ Files"))
+                .add(super::icons::IconButton::with_text(super::icons::Icon::Plus, l("Dosyalar", "Files")))
                 .on_hover_text(l(
                     "Birden çok dosya seçebilirsiniz",
                     "You can select many files at once",
@@ -84,7 +73,7 @@ impl EditorApp {
                 self.open_dialog();
             }
             if ui
-                .button(l("+ Klasör", "+ Folder"))
+                .add(super::icons::IconButton::with_text(super::icons::Icon::Folder, l("Klasör", "Folder")))
                 .on_hover_text(l(
                     "Klasördeki (ve alt klasörlerdeki) tüm video ve ses dosyaları",
                     "Every video and audio file in the folder (and its subfolders)",
@@ -229,13 +218,13 @@ impl EditorApp {
         if selected {
             painter.rect_filled(
                 rect,
-                CornerRadius::same(4),
+                CornerRadius::same(6),
                 super::theme::row_selected(ui.visuals()),
             );
         } else if resp.hovered() {
             painter.rect_filled(
                 rect,
-                CornerRadius::same(4),
+                CornerRadius::same(6),
                 super::theme::row_hover(ui.visuals()),
             );
         }
@@ -508,7 +497,7 @@ impl EditorApp {
             }
             ui.add_space(8.0);
             if ui
-                .button(RichText::new(l("Konuşma / anlatım", "Speech / narration")).strong())
+                .button(RichText::new(l("Konuşma / anlatım", "Speech / narration")).bold())
                 .clicked()
             {
                 choice = Some(true);
