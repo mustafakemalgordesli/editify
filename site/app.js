@@ -24,7 +24,7 @@
     "hero.star": "GitHub'da yıldız ver",
     "meta.loading": "Son sürüm",
     "meta.version": "Sürüm {v}",
-    "shot.alt": "Editify penceresi: solda medya, ortada başlık ve altyazılı video önizlemesi, sağda ayarlar, altta klipler, başlık, konuşma kaydı ve müzik olan timeline.",
+    "shot.alt": "Editify penceresi: solda Medya, Ses, Yazı ve Altyazı menüsü ve açık bölümün paneli, ortada başlık ve altyazılı video önizlemesi, sağda klip ayarları, altta araç çubuğu ile klipler, başlık, konuşma kaydı ve müzik olan timeline.",
     "features.title": "Neler yapabilirsin",
     "f.subs.t": "Otomatik altyazı",
     "f.subs.d": "Türkçe ve İngilizce konuşma tek tıkla altyazıya dönüşür; istersen kelime kelime belirir, söylenen kelime renklenir. SRT olarak da kaydedebilirsin.",
