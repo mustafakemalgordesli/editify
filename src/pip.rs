@@ -39,6 +39,9 @@ impl Shape {
 #[derive(Clone, Debug)]
 pub struct Pip {
     pub clip: Clip,
+    /// Overlay track, 0 = just above the main track. Higher tracks are drawn
+    /// on top; PiPs on one track never overlap in time.
+    pub track: u32,
     /// Timeline seconds where it appears.
     pub start: f64,
     /// Centre, as fractions of the frame (0..1).
@@ -58,6 +61,7 @@ impl Pip {
     pub fn new(clip: Clip, start: f64) -> Self {
         Self {
             clip,
+            track: 0,
             start,
             pos: (0.78, 0.74),
             size: 0.36,
@@ -81,6 +85,12 @@ impl Pip {
         t >= self.start && t < self.end()
     }
 
+    /// Whether it shares any moment with `start..end` (touching ends don't count).
+    pub fn overlaps(&self, start: f64, end: f64) -> bool {
+        const EPS: f64 = 1e-6;
+        self.start < end - EPS && start < self.end() - EPS
+    }
+
     /// Source time showing at timeline time `t`.
     pub fn source_at(&self, t: f64) -> f64 {
         self.clip.src_at((t - self.start).max(0.0))
@@ -99,6 +109,7 @@ impl Pip {
             && a.grade == b.grade
             && a.effects == b.effects
             && self.start == o.start
+            && self.track == o.track
             && self.pos == o.pos
             && self.size == o.size
             && self.shape == o.shape

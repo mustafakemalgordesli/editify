@@ -72,6 +72,9 @@ fn is_still(t: &crate::keyframes::Track) -> bool {
 #[derive(Serialize, Deserialize, Debug)]
 struct FilePip {
     clip: FileClip,
+    /// Overlay track; files from before tracks have none (see [`open`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    track: Option<u32>,
     start: f64,
     pos: (f32, f32),
     size: f32,
@@ -189,6 +192,9 @@ fn apply_clip_edits(c: &mut crate::project::Clip, fc: FileClip) {
         .clamp(transition::MIN_DURATION, transition::MAX_DURATION);
 }
 
+/// Highest overlay track a file may ask for (guards against huge numbers).
+const MAX_TRACK: u32 = 99;
+
 /// Copies stored PiP edits onto `p`, keeping every value in range.
 fn apply_pip_edits(p: &mut crate::pip::Pip, fp: FilePip) {
     let dur = p.clip.info.duration;
@@ -197,6 +203,9 @@ fn apply_pip_edits(p: &mut crate::pip::Pip, fp: FilePip) {
     } else {
         p.start
     };
+    if let Some(t) = fp.track {
+        p.track = t.min(MAX_TRACK);
+    }
     let c = &mut p.clip;
     c.in_s = fp.clip.in_s.clamp(0.0, (dur - MIN_LEN).max(0.0));
     c.out_s = fp
@@ -300,6 +309,7 @@ pub(crate) fn patch_pip(p: &mut crate::pip::Pip, patch: &serde_json::Value) -> R
 fn file_pip(p: &crate::pip::Pip) -> FilePip {
     FilePip {
         clip: file_clip(&p.clip),
+        track: Some(p.track),
         start: p.start,
         pos: p.pos,
         size: p.size,
@@ -468,6 +478,7 @@ fn from_json(
     // PiPs: the media is found like clips; missing ones are reported and dropped.
     for fp in file.pips {
         let name = fp.clip.path.clone();
+        let has_track = fp.track.is_some();
         let Some((path, info)) = find(&fp.clip.path).and_then(|p| probe(&p).ok().map(|i| (p, i)))
         else {
             missing.push(name);
@@ -478,8 +489,22 @@ fn from_json(
         }
         let id = project.add_pip(path, info, fp.start.max(0.0));
         let i = project.pip_index(id).expect("just added");
-        apply_pip_edits(&mut project.pips[i], fp);
+        let mut pip = project.pips.remove(i);
+        apply_pip_edits(&mut pip, fp);
+        if !has_track {
+            // Saved before tracks, when PiPs were drawn in list order: go
+            // above every earlier PiP it overlaps, so the picture stays the same.
+            pip.track = project
+                .pips
+                .iter()
+                .filter(|q| q.overlaps(pip.start, pip.end()))
+                .map(|q| q.track + 1)
+                .max()
+                .unwrap_or(0);
+        }
+        project.pips.push(pip);
     }
+    project.settle_pips();
     // Takes are found like clips; a missing recording is reported and dropped.
     for mut v in file.voiceovers {
         match find(&v.path) {
@@ -844,6 +869,57 @@ mod tests {
             loaded.project.caption_style.position,
             crate::subtitles::style::Position::Top
         );
+    }
+
+    /// PiPs saved before tracks keep looking the same: each goes above the
+    /// earlier ones it overlaps (they used to be drawn in list order).
+    /// Tracks are saved and read back.
+    #[test]
+    fn gives_old_pips_tracks_and_keeps_them() {
+        let dir = temp_dir("tracks");
+        std::fs::write(dir.join("e.mp4"), b"x").unwrap();
+        let path = serde_json::to_string(&dir.join("e.mp4")).unwrap();
+        let clip = |out: f64| {
+            format!(
+                r#"{{"path":{path},"in_s":0,"out_s":{out},"speed":1,"muted":false,"rotation":0}}"#
+            )
+        };
+        let pip = |start: f64, out: f64| {
+            format!(
+                r#"{{"clip":{},"start":{start},"pos":[0.5,0.5],"size":0.3}}"#,
+                clip(out)
+            )
+        };
+        // a 0..4, b 2..6 (over a), c 5..7 (over b only, but drawn above it).
+        let json = format!(
+            r#"{{"version":3,"clips":[{}],"pips":[{},{},{}]}}"#,
+            clip(10.0),
+            pip(0.0, 4.0),
+            pip(2.0, 4.0),
+            pip(5.0, 2.0)
+        );
+        let open = |json: &str| {
+            from_json(
+                json,
+                &dir,
+                &Default::default(),
+                |_| Ok(info(10.0)),
+                |_| Ok(60.0),
+            )
+            .unwrap()
+            .project
+        };
+        let p = open(&json);
+        let tracks = |p: &crate::project::Project| {
+            let mut v: Vec<(f64, u32)> = p.pips.iter().map(|q| (q.start, q.track)).collect();
+            v.sort_by(|x, y| x.0.total_cmp(&y.0));
+            v.into_iter().map(|(_, t)| t).collect::<Vec<_>>()
+        };
+        assert_eq!(tracks(&p), [0, 1, 2]);
+
+        let saved = to_json(&p, None).unwrap();
+        assert!(saved.contains(r#""track": 2"#), "{saved}");
+        assert_eq!(tracks(&open(&saved)), [0, 1, 2]);
     }
 
     #[test]

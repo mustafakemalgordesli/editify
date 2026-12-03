@@ -257,7 +257,8 @@ fn set_texture(
 #[derive(Clone, Copy)]
 pub(crate) enum ProbeTarget {
     Timeline(Option<usize>),
-    Pips(f64),
+    /// Timeline time and overlay track.
+    Pips(f64, u32),
 }
 
 type ProbeResult = Result<crate::media::probe::MediaInfo, String>;
@@ -693,8 +694,8 @@ impl EditorApp {
 
     /// Adds video files as picture-in-picture from timeline time `start`
     /// (one after another).
-    pub(crate) fn add_pips(&mut self, files: &[PathBuf], start: f64) {
-        self.probe_then(files.to_vec(), ProbeTarget::Pips(start));
+    pub(crate) fn add_pips(&mut self, files: &[PathBuf], start: f64, track: u32) {
+        self.probe_then(files.to_vec(), ProbeTarget::Pips(start, track));
     }
 
     /// Gets every file's details (from the media cache, or by reading the
@@ -766,7 +767,7 @@ impl EditorApp {
                     self.still_needed = true;
                 }
             }
-            ProbeTarget::Pips(start) => {
+            ProbeTarget::Pips(start, track) => {
                 let mut t = start.clamp(
                     0.0,
                     (self.project.duration() - crate::project::MIN_LEN).max(0.0),
@@ -775,7 +776,7 @@ impl EditorApp {
                 for (path, info) in files.into_iter().zip(infos) {
                     match info {
                         Ok(info) => {
-                            let id = self.project.add_pip(path, info, t);
+                            let id = self.project.add_pip_on(path, info, t, track);
                             if let Some(i) = self.project.pip_index(id) {
                                 t = self.project.pips[i].end();
                             }

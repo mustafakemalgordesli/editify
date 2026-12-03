@@ -504,7 +504,7 @@ pub(super) fn tools() -> &'static [Tool] {
             name: "add_to_timeline",
             description: "Puts files on the timeline. role: `video` (video or photo clips, \
                 inserted at clip `index` or at the end), `pip` (picture-in-picture from timeline \
-                time `start`), `speech` (voiceover/speech audio takes from `start`; these get \
+                time `start`, on overlay `track`), `speech` (voiceover/speech audio takes from `start`; these get \
                 subtitles), `music` (background music, one file) or `overlay` (an image such as a \
                 logo, shown from `start` to `end`). `start` defaults to the playhead.",
             schema: || {
@@ -514,6 +514,7 @@ pub(super) fn tools() -> &'static [Tool] {
                         "role": {"enum": ["video", "pip", "speech", "music", "overlay"]},
                         "index": int("For video: clip position to insert at (0 = first). Default: the end."),
                         "start": num("For pip, speech and overlay: timeline seconds."),
+                        "track": int("For pip: overlay track (0 = just above the main video; higher tracks are drawn on top). If it is taken at that time, the next free track above is used. Default 0."),
                         "end": num("For overlay: timeline seconds where it disappears (default: the end of the video)."),
                     }),
                     &["paths", "role"],
@@ -1084,7 +1085,9 @@ pub(super) fn tools() -> &'static [Tool] {
         Tool {
             name: "update_pip",
             description: "Changes a picture-in-picture. `patch` holds only the fields to change \
-                (same names as `edits` in get_project_state): start (timeline seconds), pos [x,y] \
+                (same names as `edits` in get_project_state): start (timeline seconds), track \
+                (overlay track; higher is drawn on top; if taken at that time, the next free \
+                track above), pos [x,y] \
                 0..1 (centre), size (fraction of frame width), shape, border, border_color, \
                 volume_db, anim (keyframes), and clip fields (in_s, out_s, speed, muted, rotation, \
                 grade, effects) under `clip`.",
@@ -1106,6 +1109,7 @@ pub(super) fn tools() -> &'static [Tool] {
                 json(ui.edit(move |app| {
                     let i = pip_index(app, id)?;
                     crate::project_file::patch_pip(&mut app.project.pips[i], &p)?;
+                    app.project.clear_pip(id);
                     refresh(app);
                     ok()
                 }))
@@ -1685,6 +1689,7 @@ pub(super) fn add_to_timeline(ui: &Ui, a: &Value) -> Result<Output> {
     let index = opt_u64(a, "index")?.map(|i| i as usize);
     let start = opt_f64(a, "start")?;
     let end = opt_f64(a, "end")?;
+    let track = opt_u64(a, "track")?.unwrap_or(0).min(99) as u32;
     let name = |p: &Path| p.display().to_string();
     // Read the files here, off the UI thread.
     enum Read {
@@ -1753,7 +1758,7 @@ pub(super) fn add_to_timeline(ui: &Ui, a: &Value) -> Result<Output> {
             ("pip", Read::Media(items)) => {
                 let mut t = t0.min((app.project.duration() - crate::project::MIN_LEN).max(0.0));
                 for (path, info) in items {
-                    let id = app.project.add_pip(path, info, t);
+                    let id = app.project.add_pip_on(path, info, t, track);
                     t = app.project.pips[pip_index(app, id)?].end();
                     ids.push(id);
                 }
