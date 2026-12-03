@@ -25,3 +25,7 @@ resources = [
 # permission, so choosing a folder like C:\Program Files failed with
 # "Error opening file for writing" (issue #6).
 installer-mode = "perMachine"
+# Icon of the setup.exe itself. The installed app and its shortcuts get theirs
+# from the icon build.rs embeds in editify.exe; the `icons` list above is not
+# used for that by the NSIS format.
+installer-icon = "icons/editify.ico"
