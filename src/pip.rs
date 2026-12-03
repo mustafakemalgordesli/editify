@@ -48,6 +48,10 @@ pub struct Pip {
     pub pos: (f32, f32),
     /// Width as a fraction of the frame width.
     pub size: f32,
+    /// Covers the whole frame (cropped to fit, by the clip's framing), like
+    /// a main clip: for B-roll. Size, position, shape and border are then
+    /// ignored; position keyframes still move it.
+    pub fill: bool,
     pub shape: Shape,
     /// Border width as a fraction of the PiP's width (0 = none).
     pub border: f32,
@@ -65,6 +69,7 @@ impl Pip {
             start,
             pos: (0.78, 0.74),
             size: 0.36,
+            fill: false,
             shape: Shape::Rounded,
             border: 0.0,
             border_color: [255, 255, 255, 255],
@@ -112,6 +117,8 @@ impl Pip {
             && self.track == o.track
             && self.pos == o.pos
             && self.size == o.size
+            && self.fill == o.fill
+            && a.framing == b.framing
             && self.shape == o.shape
             && self.border == o.border
             && self.border_color == o.border_color
@@ -120,9 +127,18 @@ impl Pip {
             && a.volume == b.volume
     }
 
-    /// The PiP's box in a `w`x`h` frame (even sizes; square for a circle).
+    /// Its centre as fractions of the frame (the middle when it fills it).
+    pub fn center(&self) -> (f32, f32) {
+        if self.fill { (0.5, 0.5) } else { self.pos }
+    }
+
+    /// The PiP's box in a `w`x`h` frame (even sizes; square for a circle;
+    /// the whole frame when it fills it).
     pub fn box_size(&self, w: u32, h: u32) -> (u32, u32) {
         let even = |v: f64| (((v / 2.0).round() as u32) * 2).max(8);
+        if self.fill {
+            return (even(w as f64), even(h as f64));
+        }
         let bw = even(self.size.clamp(0.05, 1.0) as f64 * w as f64);
         let (cw, ch) = self.clip.display_size();
         let bh = match self.shape {
@@ -137,7 +153,8 @@ impl Pip {
     pub fn chain(&self, w: u32, h: u32, fps: f64, offset: f64, tag: &str) -> String {
         let c = &self.clip;
         let (pw, ph) = self.box_size(w, h);
-        let bw = ((self.border.clamp(0.0, 0.2) as f64 * pw as f64).round() as u32) & !1;
+        let border = if self.fill { 0.0 } else { self.border };
+        let bw = ((border.clamp(0.0, 0.2) as f64 * pw as f64).round() as u32) & !1;
         let (iw, ih) = (pw - 2 * bw, ph - 2 * bw);
         let mut g = c.setpts(c.src_at(offset));
         if let Some(sdr) = to_sdr_filter(c.info.hdr) {
@@ -148,8 +165,10 @@ impl Pip {
             g.push(',');
             g.push_str(r);
         }
-        // A circle shows the middle square; other shapes keep the whole picture.
-        let format = if self.shape == Shape::Circle {
+        // A circle shows the middle square and a frame-filling PiP covers the
+        // frame: any shaped format crops to the box (by the clip's framing).
+        // Other shapes keep the whole picture.
+        let format = if self.fill || self.shape == Shape::Circle {
             OutputFormat::Square
         } else {
             OutputFormat::Original
@@ -187,6 +206,9 @@ impl Pip {
 
     /// The alpha expression for the shape (`None` for a plain rectangle).
     fn alpha(&self, _inset: f64) -> Option<String> {
+        if self.fill {
+            return None;
+        }
         match self.shape {
             Shape::Rect => None,
             Shape::Circle => {
@@ -205,8 +227,9 @@ impl Pip {
     /// Where the box goes in a `w`x`h` frame: overlay x / y.
     pub fn overlay_xy(&self, w: u32, h: u32) -> (i64, i64) {
         let (pw, ph) = self.box_size(w, h);
-        let x = (self.pos.0 as f64 * w as f64 - pw as f64 / 2.0).round() as i64;
-        let y = (self.pos.1 as f64 * h as f64 - ph as f64 / 2.0).round() as i64;
+        let (cx, cy) = self.center();
+        let x = (cx as f64 * w as f64 - pw as f64 / 2.0).round() as i64;
+        let y = (cy as f64 * h as f64 - ph as f64 / 2.0).round() as i64;
         (x, y)
     }
 }
@@ -250,8 +273,8 @@ pub fn overlay_filters(
         let (x, y) = if a.x.is_animated() || a.y.is_animated() || a.scale.is_animated() {
             let var = format!("(t-{})", num(p.start));
             (
-                format!("'({})*{w}-w/2'", a.x.expr(&var, p.pos.0)),
-                format!("'({})*{h}-h/2'", a.y.expr(&var, p.pos.1)),
+                format!("'({})*{w}-w/2'", a.x.expr(&var, p.center().0)),
+                format!("'({})*{h}-h/2'", a.y.expr(&var, p.center().1)),
             )
         } else {
             let (x, y) = p.overlay_xy(w, h);
@@ -378,6 +401,24 @@ mod tests {
             c.contains("color=c=0xFFFFFF:s=692x692") && c.contains("[pip0pb][pip0pv]overlay=34:34"),
             "{c}"
         );
+    }
+
+    #[test]
+    fn a_filling_pip_covers_the_frame() {
+        let mut p = pip(); // 1280x720 source
+        p.fill = true;
+        p.shape = Shape::Circle;
+        p.border = 0.1;
+        p.pos = (0.2, 0.8);
+        // A 9:16 frame: the whole frame, from the corner, cropped not masked.
+        assert_eq!(p.box_size(1080, 1920), (1080, 1920));
+        assert_eq!(p.overlay_xy(1080, 1920), (0, 0));
+        let c = p.chain(1080, 1920, 30.0, 0.0, "pip0");
+        assert!(
+            c.contains("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"),
+            "{c}"
+        );
+        assert!(!c.contains("geq") && !c.contains("color=c="), "{c}");
     }
 
     #[test]

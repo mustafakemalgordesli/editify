@@ -14,6 +14,9 @@ Cmd/Ctrl+Z in the window).
   are drawn on top). PiPs on one track never overlap in time: one that would is moved up
   to the next free track, and empty tracks close up. Change a PiP's track with
   `update_pip` (`{"track": n}`) to put it in front of or behind another.
+- For **B-roll** (cutaway footage over the main video), add it as a PiP and set
+  `{"fill": true}`: it covers the whole frame like a main clip, cropped to fit
+  (`clip.framing` picks which part shows), while the main clip's sound plays on.
 - There is one **music** track; it plays under everything. While a speech take plays,
   clip sound and music get quieter (`voiceover_duck` in `set_project_settings`).
 - Times are in seconds. Timeline times count from the start of the video. A clip's

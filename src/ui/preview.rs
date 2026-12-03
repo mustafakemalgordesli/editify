@@ -386,7 +386,7 @@ impl EditorApp {
                 continue;
             }
             // Keyframes (same curves as the export).
-            let (kx, ky, ks, ko) = p.anim.at(self.playhead - p.start, p.pos);
+            let (kx, ky, ks, ko) = p.anim.at(self.playhead - p.start, p.center());
             let (bw, bh) = p.box_size(w, h);
             let r = Rect::from_center_size(
                 pos2(
@@ -454,9 +454,12 @@ impl EditorApp {
                 let d = resp.drag_delta();
                 let playhead = self.playhead;
                 let p = &mut self.project.pips[i];
-                let (dx, dy) = (d.x / img.width(), d.y / img.height());
-                move_point(&mut p.pos, &mut p.anim, playhead - p.start, dx, dy);
-                resp.ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                // A frame-filling PiP stays put (it is selected, not moved).
+                if !p.fill {
+                    let (dx, dy) = (d.x / img.width(), d.y / img.height());
+                    move_point(&mut p.pos, &mut p.anim, playhead - p.start, dx, dy);
+                    resp.ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                }
             }
             if !resp.dragged() {
                 self.pip_drag = None;

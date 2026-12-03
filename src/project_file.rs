@@ -78,6 +78,8 @@ struct FilePip {
     start: f64,
     pos: (f32, f32),
     size: f32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fill: bool,
     #[serde(default)]
     shape: crate::pip::Shape,
     #[serde(default)]
@@ -221,8 +223,13 @@ fn apply_pip_edits(p: &mut crate::pip::Pip, fp: FilePip) {
     c.rotation = Rotation::from_degrees(fp.clip.rotation);
     c.grade = fp.clip.grade;
     c.effects = fp.clip.effects;
+    let (fx, fy) = fp.clip.framing;
+    if fx.is_finite() && fy.is_finite() {
+        c.framing = (fx.clamp(-1.0, 1.0), fy.clamp(-1.0, 1.0));
+    }
     p.pos = (fp.pos.0.clamp(0.0, 1.0), fp.pos.1.clamp(0.0, 1.0));
     p.size = fp.size.clamp(0.05, 1.0);
+    p.fill = fp.fill;
     p.shape = fp.shape;
     p.border = if fp.border.is_finite() {
         fp.border.clamp(0.0, 0.2)
@@ -313,6 +320,7 @@ fn file_pip(p: &crate::pip::Pip) -> FilePip {
         start: p.start,
         pos: p.pos,
         size: p.size,
+        fill: p.fill,
         shape: p.shape,
         border: p.border,
         border_color: p.border_color,
@@ -917,9 +925,17 @@ mod tests {
         };
         assert_eq!(tracks(&p), [0, 1, 2]);
 
+        let mut p = p;
+        p.pips[0].fill = true;
+        p.pips[0].clip.framing = (0.5, -1.0);
         let saved = to_json(&p, None).unwrap();
         assert!(saved.contains(r#""track": 2"#), "{saved}");
-        assert_eq!(tracks(&open(&saved)), [0, 1, 2]);
+        let back = open(&saved);
+        assert_eq!(tracks(&back), [0, 1, 2]);
+        // Filling the frame (and which part shows) is kept too.
+        let filled: Vec<_> = back.pips.iter().filter(|q| q.fill).collect();
+        assert_eq!(filled.len(), 1);
+        assert_eq!(filled[0].clip.framing, (0.5, -1.0));
     }
 
     #[test]

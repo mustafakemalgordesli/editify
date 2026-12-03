@@ -1087,10 +1087,12 @@ pub(super) fn tools() -> &'static [Tool] {
             description: "Changes a picture-in-picture. `patch` holds only the fields to change \
                 (same names as `edits` in get_project_state): start (timeline seconds), track \
                 (overlay track; higher is drawn on top; if taken at that time, the next free \
-                track above), pos [x,y] \
+                track above), fill (true: covers the whole frame like a main clip, for \
+                B-roll; cropped by clip.framing; size, pos, shape and border are then ignored), \
+                pos [x,y] \
                 0..1 (centre), size (fraction of frame width), shape, border, border_color, \
                 volume_db, anim (keyframes), and clip fields (in_s, out_s, speed, muted, rotation, \
-                grade, effects) under `clip`.",
+                framing, grade, effects) under `clip`.",
             schema: || {
                 object(
                     json!({
