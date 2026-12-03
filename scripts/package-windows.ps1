@@ -33,6 +33,15 @@ function Sign-File($Path) {
 # (cargo packager's own build step then finds it up to date).
 cargo build --release
 if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+# The desktop and Start menu shortcuts show the icon embedded in the exe
+# (build.rs); fail here rather than ship one that shows the generic icon.
+Add-Type -Namespace Editify -Name Shell -MemberDefinition @"
+[DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+public static extern uint ExtractIconEx(string file, int index, IntPtr[] large, IntPtr[] small, uint count);
+"@
+$IconCount = [Editify.Shell]::ExtractIconEx((Resolve-Path "target\release\editify.exe").Path, -1, $null, $null, 0)
+if ($IconCount -lt 1) { throw "target\release\editify.exe has no embedded icon (build.rs / winresource)" }
+Write-Host "editify.exe carries $IconCount icon(s)"
 Sign-File "target\release\editify.exe"
 
 cargo packager -c packaging/windows.toml --release -f nsis

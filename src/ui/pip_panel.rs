@@ -18,7 +18,10 @@ impl EditorApp {
         let dur = self.project.duration();
         let playhead = self.playhead;
         let mut delete = false;
+        let mut layer: Option<bool> = None;
+        let tracks = self.project.pip_tracks();
         let p = &mut self.project.pips[i];
+        let id = p.id();
         let before = p.clone();
         ui.horizontal(|ui| {
             ui.label(RichText::new("⧉").size(14.0));
@@ -51,6 +54,25 @@ impl EditorApp {
                 {
                     p.start = playhead;
                 }
+                ui.end_row();
+                ui.label(l("Katman", "Track"));
+                ui.label(format!("{} / {tracks}", p.track + 1));
+                ui.horizontal(|ui| {
+                    if ui
+                        .small_button("▲")
+                        .on_hover_text(l("Bir katman yukarı (önde)", "One track up (in front)"))
+                        .clicked()
+                    {
+                        layer = Some(true);
+                    }
+                    if ui
+                        .add_enabled(p.track > 0, egui::Button::new("▼").small())
+                        .on_hover_text(l("Bir katman aşağı (arkada)", "One track down (behind)"))
+                        .clicked()
+                    {
+                        layer = Some(false);
+                    }
+                });
                 ui.end_row();
                 if !p.clip.info.still {
                     ui.label(l("Giriş", "In"));
@@ -105,73 +127,99 @@ impl EditorApp {
 
         // ---- size, place, shape ----
         ui.label(RichText::new(l("Görünüm", "Look")).bold());
-        ui.horizontal(|ui| {
-            ui.label(l("Boyut", "Size"));
-            let mut pct = p.size * 100.0;
-            if ui
-                .add(
-                    egui::Slider::new(&mut pct, 10.0..=100.0)
-                        .max_decimals(0)
-                        .suffix("%"),
-                )
-                .changed()
-            {
-                p.size = pct / 100.0;
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.label(l("Köşe", "Corner"));
-            for (label, pos) in [
-                ("↖", (0.22, 0.26)),
-                ("↗", (0.78, 0.26)),
-                ("↙", (0.22, 0.74)),
-                ("↘", (0.78, 0.74)),
-                ("⊙", (0.5, 0.5)),
+        ui.checkbox(&mut p.fill, l("Kareyi doldur", "Fill the frame"))
+            .on_hover_text(l(
+                "Ana video gibi tüm kareyi kaplar (ara görüntü / B-roll için).",
+                "Covers the whole frame like a main clip (for B-roll).",
+            ));
+        if p.fill {
+            // Which part shows when its shape differs from the frame's.
+            for (label, v) in [
+                (l("Yatay", "Horizontal"), &mut p.clip.framing.0),
+                (l("Dikey", "Vertical"), &mut p.clip.framing.1),
             ] {
-                if ui.small_button(label).clicked() {
-                    p.pos = pos;
-                }
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    ui.add(egui::Slider::new(v, -1.0..=1.0).show_value(false));
+                });
             }
-        });
-        ui.label(
-            RichText::new(l(
-                "İnce ayar için önizlemede sürükleyin.",
-                "Drag it in the preview to fine-tune it.",
-            ))
-            .small()
-            .color(weak),
-        );
-        ui.horizontal(|ui| {
-            for s in Shape::ALL {
-                ui.selectable_value(&mut p.shape, s, s.label());
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.label(l("Kenarlık", "Border"));
-            let mut pct = p.border * 100.0;
-            if ui
-                .add(
-                    egui::Slider::new(&mut pct, 0.0..=10.0)
-                        .max_decimals(1)
-                        .suffix("%"),
-                )
-                .changed()
-            {
-                p.border = pct / 100.0;
-            }
-        });
-        if p.border > 0.0 {
-            color_row(
-                ui,
-                l("Kenarlık rengi", "Border colour"),
-                &mut p.border_color,
+            ui.label(
+                RichText::new(l(
+                    "Kaydırıcılar, kareye sığmayan kısımdan hangisinin görüneceğini seçer.",
+                    "The sliders pick which part shows when it doesn't fit the frame.",
+                ))
+                .small()
+                .color(weak),
             );
+        } else {
+            ui.horizontal(|ui| {
+                ui.label(l("Boyut", "Size"));
+                let mut pct = p.size * 100.0;
+                if ui
+                    .add(
+                        egui::Slider::new(&mut pct, 10.0..=100.0)
+                            .max_decimals(0)
+                            .suffix("%"),
+                    )
+                    .changed()
+                {
+                    p.size = pct / 100.0;
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label(l("Köşe", "Corner"));
+                for (label, pos) in [
+                    ("↖", (0.22, 0.26)),
+                    ("↗", (0.78, 0.26)),
+                    ("↙", (0.22, 0.74)),
+                    ("↘", (0.78, 0.74)),
+                    ("⊙", (0.5, 0.5)),
+                ] {
+                    if ui.small_button(label).clicked() {
+                        p.pos = pos;
+                    }
+                }
+            });
+            ui.label(
+                RichText::new(l(
+                    "İnce ayar için önizlemede sürükleyin.",
+                    "Drag it in the preview to fine-tune it.",
+                ))
+                .small()
+                .color(weak),
+            );
+            ui.horizontal(|ui| {
+                for s in Shape::ALL {
+                    ui.selectable_value(&mut p.shape, s, s.label());
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label(l("Kenarlık", "Border"));
+                let mut pct = p.border * 100.0;
+                if ui
+                    .add(
+                        egui::Slider::new(&mut pct, 0.0..=10.0)
+                            .max_decimals(1)
+                            .suffix("%"),
+                    )
+                    .changed()
+                {
+                    p.border = pct / 100.0;
+                }
+            });
+            if p.border > 0.0 {
+                color_row(
+                    ui,
+                    l("Kenarlık rengi", "Border colour"),
+                    &mut p.border_color,
+                );
+            }
         }
         ui.separator();
 
         // ---- keyframes ----
         let at = p.visible_at(playhead).then_some(playhead - p.start);
-        let pos = p.pos;
+        let pos = p.center();
         super::keyframe_ui::anim_rows(ui, &mut p.anim, pos, at);
         ui.separator();
 
@@ -247,9 +295,15 @@ impl EditorApp {
             p.same_edit(&b)
         };
         if !p.same_edit(&before) && !moved_only {
+            // A longer or moved PiP that runs into another one moves up itself.
+            self.project.clear_pip(id);
             self.project.touch();
         }
-        if delete {
+        // By id from here: touch() may reorder PiPs (they are kept in track order).
+        if let Some(up) = layer {
+            self.project.move_pip_track(id, up);
+        }
+        if delete && let Some(i) = self.project.pip_index(id) {
             self.project.pips.remove(i);
             self.selected_pip = None;
             self.project.touch();

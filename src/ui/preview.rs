@@ -51,6 +51,13 @@ impl EditorApp {
                         self.projects_open = true;
                         ui.close();
                     }
+                    if ui
+                        .button(l("Yapay zekâ kontrolü (MCP)…", "AI control (MCP)…"))
+                        .clicked()
+                    {
+                        self.mcp_open = true;
+                        ui.close();
+                    }
                     ui.separator();
                     if ui
                         .checkbox(
@@ -180,6 +187,27 @@ impl EditorApp {
                         self.project.touch();
                     }
                     ui.separator();
+                    if self.mcp.is_some() {
+                        let text = match self.mcp_recent_tool() {
+                            Some(tool) => {
+                                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+                                t!("● YZ: {tool}", "● AI: {tool}")
+                            }
+                            None => l("● YZ", "● AI").to_string(),
+                        };
+                        if ui
+                            .add(egui::Button::new(
+                                RichText::new(text).color(super::theme::accent(ui.visuals()).0),
+                            ).frame(false))
+                            .on_hover_text(l(
+                                "Yapay zekâ kontrolü açık",
+                                "AI control is on",
+                            ))
+                            .clicked()
+                        {
+                            self.mcp_open = true;
+                        }
+                    }
                     if let Some(r) = self.update_available.clone() {
                         ui.menu_button(
                             RichText::new(t!("Yeni sürüm: {}", "New version: {}", r.version))
@@ -358,7 +386,7 @@ impl EditorApp {
                 continue;
             }
             // Keyframes (same curves as the export).
-            let (kx, ky, ks, ko) = p.anim.at(self.playhead - p.start, p.pos);
+            let (kx, ky, ks, ko) = p.anim.at(self.playhead - p.start, p.center());
             let (bw, bh) = p.box_size(w, h);
             let r = Rect::from_center_size(
                 pos2(
@@ -426,9 +454,12 @@ impl EditorApp {
                 let d = resp.drag_delta();
                 let playhead = self.playhead;
                 let p = &mut self.project.pips[i];
-                let (dx, dy) = (d.x / img.width(), d.y / img.height());
-                move_point(&mut p.pos, &mut p.anim, playhead - p.start, dx, dy);
-                resp.ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                // A frame-filling PiP stays put (it is selected, not moved).
+                if !p.fill {
+                    let (dx, dy) = (d.x / img.width(), d.y / img.height());
+                    move_point(&mut p.pos, &mut p.anim, playhead - p.start, dx, dy);
+                    resp.ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                }
             }
             if !resp.dragged() {
                 self.pip_drag = None;

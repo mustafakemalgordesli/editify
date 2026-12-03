@@ -457,7 +457,7 @@ impl EditorApp {
         match a {
             RowAction::Timeline(files) => self.add_to_timeline(&files, None),
             RowAction::Overlay(p) => self.add_image_overlay(p),
-            RowAction::Pip(files) => self.add_pips(&files, self.playhead),
+            RowAction::Pip(files) => self.add_pips(&files, self.playhead, 0),
             RowAction::Music(p) => {
                 self.set_music(p);
                 self.inspector_tab = crate::app::InspectorTab::Music;

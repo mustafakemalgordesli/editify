@@ -128,3 +128,11 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Ctrl/⌘+S ile kaydet, kapat, tekrar aç: her şey yerinde.
 - [ ] Değişiklik yapıp pencereyi kapat → "Kaydedilmemiş değişiklikler" sorusu çıkar. Ctrl/⌘+Q ile de çıkar.
 - [ ] Değişiklik yap, 30 sn bekle, uygulamayı Görev Yöneticisi / Etkinlik Monitörü'nden zorla kapat → tekrar açınca "Geri yükle" sorusu çıkar ve çalışma geri gelir.
+
+## 8. Yapay zekâ kontrolü (MCP)
+- [ ] Proje → Yapay zekâ kontrolü (MCP)… → aç: üst çubukta "● YZ" görünür; pencerede adres ve kurulum satırları vardır. Kapatınca "● YZ" kaybolur.
+- [ ] Penceredeki satırla Claude Code'a ekle; bir video eklemesini, bölmesini, yazı eklemesini ve rengi değiştirmesini iste: her değişiklik pencerede görünür, ⌘Z / Ctrl+Z tek tek geri alır.
+- [ ] Editify kapalıyken asistandan bir şey iste: Editify kendiliğinden açılır ve işi yapar.
+- [ ] Bir anın resmini iste (render_frame): önizlemeyle aynıdır.
+- [ ] Dışa aktarmasını iste: dışa aktarma ilerleme penceresi çıkar, dosya oynar.
+- [ ] Editify'ı simge durumuna küçült ve bir değişiklik iste: yine yapılır (pencereyi açınca görünür).

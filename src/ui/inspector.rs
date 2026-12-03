@@ -9,7 +9,7 @@ use crate::util::fmt_time;
 impl EditorApp {
     /// Measures the screen colour at the playhead (or the clip's middle).
     /// With `enable`, turns the key on first (green if nothing is found).
-    fn detect_key(&mut self, idx: usize, enable: bool) {
+    pub(crate) fn detect_key(&mut self, idx: usize, enable: bool) {
         let c = &self.project.clips[idx];
         let src = self
             .project

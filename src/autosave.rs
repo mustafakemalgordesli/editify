@@ -18,7 +18,7 @@ use crate::project_file::{self, Loaded};
 
 pub const INTERVAL: Duration = Duration::from_secs(30);
 
-fn data_dir() -> PathBuf {
+pub(crate) fn data_dir() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("Editify")
@@ -100,6 +100,10 @@ pub struct Settings {
     pub last_update_check: u64,
     /// A version the user chose to skip.
     pub skipped_version: Option<String>,
+    /// Let AI assistants control the editor (MCP server on 127.0.0.1).
+    pub mcp_enabled: bool,
+    /// Port the AI control server tries first.
+    pub mcp_port: u16,
 }
 
 impl Default for Settings {
@@ -114,6 +118,8 @@ impl Default for Settings {
             check_updates: true,
             last_update_check: 0,
             skipped_version: None,
+            mcp_enabled: false,
+            mcp_port: crate::mcp::DEFAULT_PORT,
         }
     }
 }

@@ -14,6 +14,10 @@ const PAD: f32 = 10.0;
 const MUSIC_LANE: f32 = 18.0;
 const VO_LANE: f32 = 18.0;
 const PIP_LANE: f32 = 18.0;
+/// Overlay lanes shrink to this when there are many tracks.
+const MIN_PIP_LANE: f32 = 8.0;
+/// Height the main track keeps however many overlay tracks there are.
+const MIN_MAIN_H: f32 = 36.0;
 const PIP_COLOR: Color32 = Color32::from_rgb(0x14, 0x8F, 0x96);
 const VO_COLOR: Color32 = Color32::from_rgb(0xD0, 0x5A, 0x38);
 const TITLE_LANE: f32 = 18.0;
@@ -414,15 +418,26 @@ impl EditorApp {
         } else {
             VO_LANE + 3.0
         };
-        // PiPs get a lane above the clips; it also appears as a drop target
-        // while files are dragged from the media panel.
+        // Each overlay (PiP) track gets a lane above the clips, track 0 lowest.
+        // While files or a PiP are dragged, one more empty lane on top is the
+        // drop target for a new track.
         let dragging_media =
             egui::DragAndDrop::has_payload_of_type::<crate::app::MediaDrag>(ui.ctx());
-        let pip_lane = if self.project.pips.is_empty() && !dragging_media {
+        let dragging_pip = self.project.pips.iter().any(|p| {
+            ui.ctx()
+                .is_being_dragged(ui.scope_id().with(("pip", p.id())))
+        });
+        let tracks = self.project.pip_tracks();
+        let lanes = tracks + (dragging_media || dragging_pip) as u32;
+        // Lanes shrink (to a point) so the main track keeps some height.
+        let lane_h = if lanes == 0 {
             0.0
         } else {
-            PIP_LANE + 3.0
+            let room =
+                rect.height() - RULER_H - 10.0 - title_lane - music_lane - vo_lane - MIN_MAIN_H;
+            (room / lanes as f32 - 3.0).clamp(MIN_PIP_LANE, PIP_LANE)
         };
+        let pip_lane = lanes as f32 * (lane_h + 3.0);
         let track = Rect::from_min_max(
             pos2(
                 rect.left(),
@@ -430,6 +445,20 @@ impl EditorApp {
             ),
             pos2(rect.right(), rect.bottom() - 6.0 - music_lane - vo_lane),
         );
+        // The lane of overlay track `k`, and the track under a height.
+        let lane_rect = |k: u32| {
+            let bottom = track.top() - 3.0 - k as f32 * (lane_h + 3.0);
+            Rect::from_min_max(
+                pos2(rect.left(), bottom - lane_h),
+                pos2(rect.right(), bottom),
+            )
+        };
+        let lane_at = |y: f32| -> Option<u32> {
+            if lanes == 0 || y > track.top() || y < track.top() - pip_lane {
+                return None;
+            }
+            Some((((track.top() - y) / (lane_h + 3.0)).floor().max(0.0) as u32).min(lanes - 1))
+        };
         let track_painter = painter.with_clip_rect(Rect::from_min_max(
             pos2(rect.left() + 2.0, rect.top()),
             rect.max,
@@ -460,20 +489,22 @@ impl EditorApp {
 
         let mut seek_to = None;
 
-        // Picture-in-picture lane.
-        let pip_rect = Rect::from_min_max(
-            pos2(rect.left(), track.top() - pip_lane),
-            pos2(rect.right(), track.top() - 3.0),
-        );
+        // Picture-in-picture lanes.
         if pip_lane > 0.0 {
-            let mut pip_move: Option<(usize, f64)> = None;
+            for k in 0..lanes {
+                track_painter.rect_filled(
+                    lane_rect(k),
+                    CornerRadius::same(5),
+                    PIP_COLOR.gamma_multiply(0.08),
+                );
+            }
+            // (index, time change, track under the pointer)
+            let mut pip_move: Option<(usize, f64, Option<u32>)> = None;
             for (pi, p) in self.project.pips.iter().enumerate() {
+                let lane = lane_rect(p.track);
                 let r = Rect::from_min_max(
-                    pos2(x_of(p.start) + 1.0, pip_rect.top()),
-                    pos2(
-                        x_of(p.end()).max(x_of(p.start) + 6.0) - 1.0,
-                        pip_rect.bottom(),
-                    ),
+                    pos2(x_of(p.start) + 1.0, lane.top()),
+                    pos2(x_of(p.end()).max(x_of(p.start) + 6.0) - 1.0, lane.bottom()),
                 );
                 if r.right() < rect.left() || r.left() > rect.right() {
                     continue;
@@ -489,13 +520,15 @@ impl EditorApp {
                     PIP_COLOR
                 };
                 track_painter.rect_filled(r, CornerRadius::same(5), fill);
-                track_painter.with_clip_rect(r.shrink(2.0)).text(
-                    pos2(r.left().max(rect.left() + PAD) + 4.0, r.center().y),
-                    Align2::LEFT_CENTER,
-                    format!("⧉  {}", p.clip.name()),
-                    FontId::proportional(10.5),
-                    Color32::WHITE,
-                );
+                if lane_h >= 11.0 {
+                    track_painter.with_clip_rect(r.shrink(2.0)).text(
+                        pos2(r.left().max(rect.left() + PAD) + 4.0, r.center().y),
+                        Align2::LEFT_CENTER,
+                        format!("⧉  {}", p.clip.name()),
+                        FontId::proportional(10.5),
+                        Color32::WHITE,
+                    );
+                }
                 if self.selected_pip == Some(p.id()) {
                     track_painter.rect_stroke(
                         r,
@@ -513,31 +546,46 @@ impl EditorApp {
                 }
                 if resp.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                    pip_move = Some((pi, (resp.drag_delta().x / pps) as f64));
+                    let to = resp.interact_pointer_pos().and_then(|q| lane_at(q.y));
+                    pip_move = Some((pi, (resp.drag_delta().x / pps) as f64, to));
                 } else if resp.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                 }
             }
-            if let Some((pi, dt)) = pip_move {
+            if let Some((pi, dt, to)) = pip_move {
+                let p = &self.project.pips[pi];
+                let (id, start) = (p.id(), (p.start + dt).max(0.0));
+                let end = start + p.clip.timeline_len();
+                // The lane under the pointer, or the next free one above it.
+                let want = to.unwrap_or(p.track);
+                let track = self.project.free_track(start, end, want, Some(id));
                 let p = &mut self.project.pips[pi];
-                p.start = (p.start + dt).max(0.0);
-                self.project.touch();
+                if p.start != start || p.track != track {
+                    p.start = start;
+                    p.track = track;
+                    self.project.touch();
+                }
             }
             if dragging_media {
+                let top = lane_rect(lanes - 1);
                 track_painter.rect_stroke(
-                    pip_rect,
+                    top,
                     CornerRadius::same(5),
                     Stroke::new(1.0, PIP_COLOR),
                     StrokeKind::Inside,
                 );
-                if self.project.pips.is_empty() {
+                if lane_h >= 11.0 {
                     track_painter.text(
-                        pip_rect.center(),
+                        top.center(),
                         Align2::CENTER_CENTER,
-                        l(
-                            "Resim içinde resim için buraya bırakın",
-                            "Drop here for picture-in-picture",
-                        ),
+                        if self.project.pips.is_empty() {
+                            l(
+                                "Resim içinde resim için buraya bırakın",
+                                "Drop here for picture-in-picture",
+                            )
+                        } else {
+                            l("Yeni katman", "New track")
+                        },
                         FontId::proportional(10.0),
                         ui.visuals().weak_text_color(),
                     );
@@ -1078,13 +1126,14 @@ impl EditorApp {
         // Files dragged from the media panel: show where they'd go, insert on release.
         if let Some(drag) = egui::DragAndDrop::payload::<crate::app::MediaDrag>(ui.ctx())
             && let Some(p) = ui.input(|i| i.pointer.hover_pos())
-            && pip_lane > 0.0
-            && pip_rect.contains(p)
+            && rect.x_range().contains(p.x)
+            && let Some(lane) = lane_at(p.y)
         {
             let at = t_of(p.x).min(dur);
             let x = x_of(at);
+            let r = lane_rect(lane);
             painter.line_segment(
-                [pos2(x, pip_rect.top()), pos2(x, pip_rect.bottom())],
+                [pos2(x, r.top()), pos2(x, r.bottom())],
                 Stroke::new(3.0, PIP_COLOR),
             );
             if ui.input(|i| i.pointer.any_released()) {
@@ -1095,7 +1144,7 @@ impl EditorApp {
                     .filter(|f| crate::media_bin::kind_of(f) == Some(crate::media_bin::Kind::Video))
                     .cloned()
                     .collect();
-                self.add_pips(&files, at);
+                self.add_pips(&files, at, lane);
             }
         } else if let Some(drag) = egui::DragAndDrop::payload::<crate::app::MediaDrag>(ui.ctx())
             && let Some(p) = ui.input(|i| i.pointer.hover_pos())
@@ -1188,7 +1237,7 @@ impl EditorApp {
                             kt,
                             p.start,
                             p.clip.timeline_len(),
-                            pip_rect.center().y,
+                            lane_rect(p.track).center().y,
                         ));
                     }
                 }

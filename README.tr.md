@@ -232,6 +232,26 @@ sağdaki klip ayarlarındaki **Otomatik kesme** bölümü, konuşma videolarınd
 
 Nasıl çalışır: kesim noktaları sesin kendisinden (enerji seviyesinden) bulunur, bu yüzden kelimeler kırpılmaz. Klipte altyazı yoksa önce konuşma yazıya dökülür; Whisper'a dolgu seslerini de yazdıran bir yönlendirme verilir. Yalnızca dolgu sesinden oluşan ses parçaları kesilir; bir kelimeye yapışık dolgu güvenli tarafta kalıp korunur. Kesimler normal bölme/silme olarak uygulanır: tek adımda geri alınabilir (⌘Z / Ctrl+Z) ve altyazılar senkron kalır.
 
+## Yapay zekâ kontrolü (MCP)
+Yapay zekâ asistanları Editify'ı [Model Context Protocol](https://modelcontextprotocol.io) ile yönetebilir: medya ekleme, kesme, yazı ve altyazı, renk ve efekt, dışa aktarma… siz izlerken. Her değişiklik pencerede görünür ve geri alınabilir (⌘Z / Ctrl+Z), her komut bir adım.
+
+**Açmak için:** **Proje → Yapay zekâ kontrolü (MCP)…** → "Yapay zekâ asistanlarının Editify'ı kontrol etmesine izin ver". Varsayılan olarak kapalıdır, seçim hatırlanır. Pencerede kopyalanmaya hazır kurulum satırları da vardır. Açıkken üst çubukta **● YZ** (ve çalışan komut) görünür.
+
+**Asistanınıza ekleyin** (Editify'ın yolunu kullanın; tam satır yapay zekâ kontrolü penceresinde yazar):
+- **Claude Code:** `claude mcp add editify -- "/Applications/Editify.app/Contents/MacOS/editify" mcp`
+- **Claude Desktop / Cursor** (`claude_desktop_config.json` / `.cursor/mcp.json`):
+  ```json
+  {"mcpServers": {"editify": {"command": "C:\\Program Files\\Editify\\editify.exe", "args": ["mcp"]}}}
+  ```
+
+`editify mcp` asistanla stdin/stdout üzerinden konuşur ve komutları açık editöre iletir. Editify açık değilse ilk komut onu, o oturum için yapay zekâ kontrolü açık olarak başlatır. HTTP konuşan istemciler doğrudan `http://127.0.0.1:47160/mcp` adresine, pencerede gösterilen `Authorization: Bearer …` anahtarıyla bağlanabilir (her açılışta yeni anahtar).
+
+**Güvenlik:** sunucu sadece bu bilgisayarda (127.0.0.1) dinler, anahtar ister ve web sayfalarından gelen istekleri reddeder. Editify'da bir pencere cevabınızı beklerken, siz kapatana kadar düzenlemeler reddedilir.
+
+**Araçlar** (61): asistan için kurgu rehberi (zaman çizelgesinin işleyişi, iyi bir çalışma sırası, sık işler için tarifler ve çalışmayı silmeden önce sormak gibi kurallar); proje durumu ve işler; uygulama bilgisi (sürüm, kodlayıcılar, ayarlar, cevabınızı bekleyen pencereler); kabul edilen tüm seçenekler ve adları; eklemeden önce medya dosyasını okuma ve görüntülerden kareler; bir anda neyin oynadığı; dışa aktarma boyutu tahmini ve dışa aktarmayı neyin engellediği; bir klipte sesin ve duraklamaların nerede olduğu; Editify ayarlarını değiştirme; "bulunamayan dosyalar" penceresini cevaplama; yeni / aç / kaydet, geri al / yinele; medya ekleme, timeline'a video, resim içinde resim, konuşma, müzik veya logo olarak koyma; konuma gitme, oynatma, durdurma, seçme; bölme, silme, çoğaltma, taşıma, kare dondurma, işaretler; tüm klip ayarları (kırpma, hız, hız rampası ve ses keyframe'leri, ters oynatma, döndürme, ses geçişleri, ses iyileştirme, kadraj, renk, efektler, geçişler, yeşil perde); yazılar (şablonlar, tüm stil alanları, keyframe animasyonu); PiP, müzik ve konuşma kaydı ayarları, ses eşleme, seslendirme kaydı; altyazı (oluşturma, düzenleme, stil, .srt kaydetme); otomatik kesme; dışa aktarma ayarları, dışa aktarma ve iptal; arka plan işlerini bekleme; ve herhangi bir anın dışa aktarmadaki hâliyle resmini döndüren **render_frame** (asistan işini kontrol edebilsin diye).
+
+Rehber, proje, altyazılar, işler ve uygulama durumu MCP **kaynakları** (resources) olarak da sunulur; ayrıca üç hazır **istem** (prompt) vardır: *Dikey kısa video yap*, *Konuşma videosunu temizle* ve *Kurguyu gözden geçir*.
+
 ## Kısayollar
 | Tuş | İşlev |
 |---|---|
@@ -309,6 +329,7 @@ src/
   media/export.rs  filter_complex üretimi ve dışa aktarma işi
   media/enhance.rs otomatik ses iyileştirme: analiz + filtre zinciri
   cli.rs           `editify enhance` komutu
+  mcp/             yapay zekâ kontrolü: MCP protokolü, yerel HTTP sunucusu, `editify mcp` stdio köprüsü, araçlar
   captions.rs      altyazı ve otomatik kesme işleri (arka planda), önizleme katmanı, SRT
   autocut.rs       otomatik kesme: ses adacıkları, dolgu sesi tespiti, kesim planı
   subtitles/       Whisper modeli ve yazıya dökme, satır bölme, stil, çizici

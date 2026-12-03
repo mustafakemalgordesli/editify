@@ -80,6 +80,11 @@ pub struct History {
 }
 
 impl History {
+    /// How many steps can be undone and redone.
+    pub fn steps(&self) -> (usize, usize) {
+        (self.undo.len(), self.redo.len())
+    }
+
     /// Forgets all steps and starts from `state`.
     pub fn reset(&mut self, state: &Snapshot) {
         self.undo.clear();

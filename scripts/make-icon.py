@@ -1,4 +1,4 @@
-# Draws packaging/icons/icon_*.png: python3 scripts/make-icon.py packaging/icons
+# Draws packaging/icons/icon_*.png and editify.ico: python3 scripts/make-icon.py packaging/icons
 import sys
 from PIL import Image, ImageDraw, ImageChops
 S = 4            # supersampling
@@ -38,3 +38,8 @@ out = img.resize((1024, 1024), Image.LANCZOS)
 dest = sys.argv[1]
 for size in (32, 128, 256, 512, 1024):
     out.resize((size, size), Image.LANCZOS).save(f"{dest}/icon_{size}.png")
+# Windows icon: embedded in editify.exe by build.rs (Explorer, taskbar and the
+# installer's shortcuts read it from there) and used for the NSIS setup.exe.
+# BMP entries rather than PNG so every Windows shell component can read them.
+ico_sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+out.save(f"{dest}/editify.ico", sizes=[(s, s) for s in ico_sizes], bitmap_format="bmp")

@@ -598,8 +598,15 @@ impl Project {
     }
 
     /// Adds a picture-in-picture at timeline time `start` and returns its id.
-    /// It lasts until the end of the timeline at most.
+    /// It lasts until the end of the timeline at most, and goes on the lowest
+    /// overlay track that is free at that time.
     pub fn add_pip(&mut self, path: PathBuf, info: MediaInfo, start: f64) -> u64 {
+        self.add_pip_on(path, info, start, 0)
+    }
+
+    /// Like [`Project::add_pip`], on `track` or, if that is taken at that
+    /// time, the lowest free track above it.
+    pub fn add_pip_on(&mut self, path: PathBuf, info: MediaInfo, start: f64, track: u32) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         let mut tmp = Project::default();
@@ -608,9 +615,103 @@ impl Project {
         clip.id = id;
         let room = (self.duration() - start).max(crate::project::MIN_LEN);
         clip.out_s = clip.out_s.min(clip.in_s + room);
-        self.pips.push(crate::pip::Pip::new(clip, start));
+        let mut pip = crate::pip::Pip::new(clip, start);
+        pip.track = self.free_track(pip.start, pip.end(), track, None);
+        self.pips.push(pip);
         self.touch();
         id
+    }
+
+    /// How many overlay tracks are in use.
+    pub fn pip_tracks(&self) -> u32 {
+        self.pips.iter().map(|p| p.track + 1).max().unwrap_or(0)
+    }
+
+    /// The lowest track from `from` up with nothing in `start..end`
+    /// (the PiP `except` aside).
+    pub fn free_track(&self, start: f64, end: f64, from: u32, except: Option<u64>) -> u32 {
+        let mut t = from;
+        while self
+            .pips
+            .iter()
+            .any(|p| p.track == t && Some(p.id()) != except && p.overlaps(start, end))
+        {
+            t += 1;
+        }
+        t
+    }
+
+    /// After an edit to PiP `id` (its time or length): if it now overlaps
+    /// another PiP on its track, it moves up to the next free track, rather
+    /// than the PiP it ran into. Call before [`Project::touch`].
+    pub fn clear_pip(&mut self, id: u64) {
+        if let Some(i) = self.pip_index(id) {
+            let p = &self.pips[i];
+            self.pips[i].track = self.free_track(p.start, p.end(), p.track, Some(id));
+        }
+    }
+
+    /// Moves a PiP one track up (on top of more) or down, to the nearest
+    /// track that is free at its time. Returns whether it moved.
+    pub fn move_pip_track(&mut self, id: u64, up: bool) -> bool {
+        let Some(i) = self.pip_index(id) else {
+            return false;
+        };
+        let (start, end, track) = (self.pips[i].start, self.pips[i].end(), self.pips[i].track);
+        let free = |t: u32| {
+            !self
+                .pips
+                .iter()
+                .any(|p| p.track == t && p.id() != id && p.overlaps(start, end))
+        };
+        let to = if up {
+            // Above the top track there is always room (a new track).
+            Some(self.free_track(start, end, track + 1, Some(id)))
+        } else {
+            (0..track).rev().find(|&t| free(t))
+        };
+        match to {
+            Some(t) if t != track => {
+                self.pips[i].track = t;
+                self.touch();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Keeps the overlay tracks tidy after an edit: a PiP that now overlaps
+    /// an earlier one on its track moves up to the next free track, empty
+    /// tracks close up, and the list is ordered by track (the order PiPs are
+    /// drawn in, so higher tracks are on top).
+    pub fn settle_pips(&mut self) {
+        self.pips.sort_by_key(|p| p.track);
+        for i in 1..self.pips.len() {
+            let (start, end) = (self.pips[i].start, self.pips[i].end());
+            // On its own track only earlier PiPs count (the earlier one stays);
+            // when moving up, it needs a track free of every other PiP, so no
+            // one else has to move because of it.
+            let clash = |pips: &[crate::pip::Pip], t: u32, all: bool| {
+                pips.iter().enumerate().any(|(j, q)| {
+                    j != i && (all || j < i) && q.track == t && q.overlaps(start, end)
+                })
+            };
+            let mut t = self.pips[i].track;
+            if clash(&self.pips, t, false) {
+                t += 1;
+                while clash(&self.pips, t, true) {
+                    t += 1;
+                }
+            }
+            self.pips[i].track = t;
+        }
+        let mut used: Vec<u32> = self.pips.iter().map(|p| p.track).collect();
+        used.sort_unstable();
+        used.dedup();
+        for p in &mut self.pips {
+            p.track = used.binary_search(&p.track).unwrap_or(0) as u32;
+        }
+        self.pips.sort_by_key(|p| p.track);
     }
 
     pub fn pip_index(&self, id: u64) -> Option<usize> {
@@ -854,6 +955,7 @@ impl Project {
 
     pub fn touch(&mut self) {
         self.revision += 1;
+        self.settle_pips();
     }
 
     pub fn duration(&self) -> f64 {
@@ -938,6 +1040,7 @@ impl Project {
         pip.clip.id = self.next_id;
         pip.clip.caption_job = CaptionJob::Idle;
         pip.start = start.max(0.0);
+        pip.track = self.free_track(pip.start, pip.end(), pip.track, None);
         self.pips.push(pip);
         self.touch();
         self.next_id
@@ -1102,6 +1205,49 @@ mod tests {
         assert_eq!(p.pips[p.pip_index(pip2).unwrap()].start, 5.0);
         // Ids stay unique across clips and PiPs.
         assert!(p.clips.iter().all(|c| c.id != pip2));
+    }
+
+    #[test]
+    fn pips_go_on_the_lowest_free_track() {
+        let mut p = project(); // 14 s
+        let track = |p: &Project, id| p.pips[p.pip_index(id).unwrap()].track;
+        let a = p.add_pip("a.mp4".into(), info(4.0), 0.0); // 0..4
+        let b = p.add_pip("b.mp4".into(), info(4.0), 2.0); // 2..6, over a
+        let c = p.add_pip("c.mp4".into(), info(2.0), 5.0); // 5..7, next to a
+        let d = p.add_pip_on("d.mp4".into(), info(2.0), 5.0, 1); // 5..7, b is on 1
+        assert_eq!([a, b, c, d].map(|id| track(&p, id)), [0, 1, 0, 2]);
+        assert_eq!(p.pip_tracks(), 3);
+        // Kept in track order: the order they're drawn in.
+        assert!(p.pips.windows(2).all(|w| w[0].track <= w[1].track));
+
+        // Up goes past busy tracks (to a new one); down to the nearest free one.
+        assert!(p.move_pip_track(c, true));
+        assert_eq!(track(&p, c), 3);
+        assert!(p.move_pip_track(c, false));
+        assert_eq!(track(&p, c), 0);
+        assert!(!p.move_pip_track(a, false));
+
+        // Moved onto a: c goes up to the first track free of everyone (d only
+        // touches it), and nothing else moves.
+        let i = p.pip_index(c).unwrap();
+        p.pips[i].start = 3.0; // 3..5
+        p.touch();
+        assert_eq!([a, b, c, d].map(|id| track(&p, id)), [0, 1, 2, 2]);
+
+        // Edited with clear_pip first, the edited PiP is the one that moves:
+        // c put back on a's track (over a) goes up again; a stays.
+        let i = p.pip_index(c).unwrap();
+        p.pips[i].track = 0;
+        p.clear_pip(c);
+        p.touch();
+        assert_eq!([a, c].map(|id| track(&p, id)), [0, 2]);
+
+        // An emptied track closes up.
+        let i = p.pip_index(b).unwrap();
+        p.pips.remove(i);
+        p.touch();
+        assert_eq!([a, c, d].map(|id| track(&p, id)), [0, 1, 1]);
+        assert_eq!(p.pip_tracks(), 2);
     }
 
     #[test]

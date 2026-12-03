@@ -1,6 +1,6 @@
 [package]
 name = "editify"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 license = "MIT"
 
@@ -17,6 +17,7 @@ serde_json = "1.0.154"
 sys-locale = "0.3"
 sha2 = "0.11.2"
 ureq = "3.5.2"
+tiny_http = "0.12.0"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
@@ -30,3 +31,7 @@ winit = "0.30"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 whisper-rs = "0.16"
+
+# build.rs: embeds packaging/icons/editify.ico in editify.exe (Windows only).
+[build-dependencies]
+winresource = "0.1.34"

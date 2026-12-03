@@ -113,3 +113,11 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 - [ ] Save with Ctrl/⌘+S, close, reopen: everything is in place.
 - [ ] Make a change and close the window → the "Unsaved changes" prompt appears. Ctrl/⌘+Q shows it too.
 - [ ] Make a change, wait 30 s, force-quit the app from Task Manager / Activity Monitor → on reopening, "Restore" is offered and the work comes back.
+
+## 16. AI control (MCP)
+- [ ] Project → AI control (MCP)… → turn it on: the top bar shows "● AI"; the window shows the address and setup lines. Turning it off removes "● AI".
+- [ ] Add it to Claude Code with the line from the window; ask it to add a video, split it, add a title and change the colour: each change appears in the window and ⌘Z / Ctrl+Z undoes them one by one.
+- [ ] With Editify closed, ask the assistant to do something: Editify opens by itself and carries it out.
+- [ ] Ask for a picture of a moment (render_frame): it matches the preview.
+- [ ] Ask it to export: the export progress window appears and the file plays.
+- [ ] Minimise Editify and ask for a change: it still happens (visible when you bring the window back).

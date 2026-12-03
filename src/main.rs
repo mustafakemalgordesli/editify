@@ -14,6 +14,7 @@ mod history;
 mod keyframes;
 mod library;
 mod logs;
+mod mcp;
 mod media;
 mod media_bin;
 mod pip;
@@ -37,13 +38,16 @@ fn main() -> eframe::Result {
     let command: Option<Subcommand> = match args.first().map(String::as_str) {
         Some("enhance") => Some(cli::enhance),
         Some("subtitles") => Some(cli::subtitles),
+        Some("mcp") => Some(mcp::bridge::run),
         _ => None,
     };
     if command.is_none() {
         logs::init();
     }
     if let Some(run) = command {
-        attach_console();
+        if args.first().map(String::as_str) != Some("mcp") {
+            attach_console();
+        }
         if let Err(e) = run(&args[1..]) {
             eprintln!("{} {e:#}", i18n::l("Hata:", "Error:"));
             std::process::exit(1);
@@ -78,6 +82,9 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             let mut app = app::EditorApp::new(cc);
+            if args.iter().any(|a| a == "--mcp") {
+                app.enable_mcp_for_session();
+            }
             // `editify project.editify` (or a double-clicked project) opens it.
             if let Some(path) = args.iter().find(|a| a.ends_with(".editify")) {
                 app.open_on_start(std::path::PathBuf::from(path));

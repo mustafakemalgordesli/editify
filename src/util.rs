@@ -161,6 +161,24 @@ pub fn path_list(paths: &[std::path::PathBuf]) -> String {
         .join(", ")
 }
 
+/// Merges `patch` into `target`: objects are merged key by key, anything
+/// else (numbers, strings, arrays, null) replaces what was there.
+pub fn merge_json(target: &mut serde_json::Value, patch: &serde_json::Value) {
+    match (target, patch) {
+        (serde_json::Value::Object(t), serde_json::Value::Object(p)) => {
+            for (k, v) in p {
+                match t.get_mut(k) {
+                    Some(slot) if v.is_object() && slot.is_object() => merge_json(slot, v),
+                    _ => {
+                        t.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+        }
+        (t, p) => *t = p.clone(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

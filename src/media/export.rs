@@ -451,18 +451,10 @@ fn caption_layer(project: &Project) -> Project {
     layer
 }
 
-pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<String> {
-    let mut a: Vec<String> = [
-        "-y",
-        "-hide_banner",
-        "-nostdin",
-        "-loglevel",
-        "error",
-        "-nostats",
-    ]
-    .map(String::from)
-    .to_vec();
-    a.extend(["-progress".into(), "pipe:1".into()]);
+/// Every input of the export (clips, captions, titles, music, takes, PiPs),
+/// in the order the filter graph expects, with the prepared titles.
+fn input_args(project: &Project) -> (Vec<String>, Vec<TitleInput>) {
+    let mut a = Vec::new();
     for c in &project.clips {
         a.extend(super::clip_input(c, c.in_s, c.source_len()));
     }
@@ -489,6 +481,88 @@ pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<Strin
     a.extend(crate::voiceover::input_args(&takes, 0.0));
     let pips = crate::pip::in_export(&project.pips, project.duration());
     a.extend(crate::pip::input_args(&pips, 0.0));
+    (a, titles)
+}
+
+/// Renders the frame at timeline time `t` exactly as the export would, as a
+/// PNG at most `max_width` pixels wide.
+pub fn render_still(project: &Project, t: f64, out: &Path, max_width: u32) -> Result<()> {
+    if project.clips.is_empty() {
+        bail!(t!("Timeline boş", "The timeline is empty"));
+    }
+    let (_, _, fps) = export_format(project);
+    let t = t.clamp(0.0, (project.duration() - 1.0 / fps.max(1.0)).max(0.0));
+    let mut a: Vec<String> = ["-y", "-hide_banner", "-nostdin", "-loglevel", "error"]
+        .map(String::from)
+        .to_vec();
+    let (inputs, titles) = input_args(project);
+    a.extend(inputs);
+    let mut graph = build_filter_graph(project, &titles);
+    graph.push_str(&format!(
+        ";[outv]trim=start={},setpts=PTS-STARTPTS,scale='min(iw,{})':-2,format=rgb24[still];\
+         [outa]anullsink",
+        num(t),
+        max_width.max(16)
+    ));
+    a.extend(["-filter_complex".into(), graph]);
+    a.extend(
+        [
+            "-map",
+            "[still]",
+            "-frames:v",
+            "1",
+            "-c:v",
+            "png",
+            "-f",
+            "image2",
+        ]
+        .map(String::from),
+    );
+    a.push(out.to_string_lossy().into_owned());
+    let captions = project.has_captions();
+    let mut child = command("ffmpeg")
+        .args(a)
+        .stdin(if captions {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context(l("ffmpeg başlatılamadı", "Couldn't start ffmpeg"))?;
+    if captions && let Some(mut stdin) = child.stdin.take() {
+        let layer = caption_layer(project);
+        std::thread::spawn(move || {
+            let _ = write_caption_frames(&layer, &mut stdin);
+        });
+    }
+    let output = child.wait_with_output()?;
+    if !output.status.success() || !out.is_file() {
+        let e = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        bail!(if e.is_empty() {
+            "ffmpeg failed".to_string()
+        } else {
+            e
+        });
+    }
+    Ok(())
+}
+
+pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<String> {
+    let mut a: Vec<String> = [
+        "-y",
+        "-hide_banner",
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-nostats",
+    ]
+    .map(String::from)
+    .to_vec();
+    a.extend(["-progress".into(), "pipe:1".into()]);
+    let (inputs, titles) = input_args(project);
+    a.extend(inputs);
     let mut graph = build_filter_graph(project, &titles);
     if project.export.codec == Codec::Gif {
         // One palette for the whole animation (diff mode favours what moves),
@@ -713,6 +787,47 @@ mod tests {
         let i = a.iter().position(|x| x == "-ss").unwrap();
         assert_eq!(&a[i..i + 6], ["-ss", "1.5", "-t", "2.5", "-i", "a.mp4"]);
         assert_eq!(a.last().unwrap(), "out.mp4");
+    }
+
+    /// A still of the timeline comes out as a PNG of the requested width.
+    #[test]
+    #[ignore]
+    fn renders_a_still_frame() {
+        let dir = std::env::temp_dir().join(format!("editify_still_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src.mp4");
+        let ok = command("ffmpeg")
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=640x360:rate=30:duration=2",
+            ])
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=2",
+                "-shortest",
+            ])
+            .arg(&src)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        let mut p = Project::default();
+        p.add(src.clone(), crate::media::probe::probe(&src).unwrap());
+        p.add_title(crate::titles::Title::default());
+        let out = dir.join("still.png");
+        render_still(&p, 1.0, &out, 320).unwrap();
+        let png = std::fs::read(&out).unwrap();
+        assert_eq!(&png[1..4], b"PNG");
+        let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+        assert_eq!(width, 320);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Renders real files with ffmpeg: `cargo test -- --ignored`.
