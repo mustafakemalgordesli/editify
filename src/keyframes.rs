@@ -458,7 +458,10 @@ mod tests {
             ],
             &main,
         );
-        let logo = dir.join("red.png");
+        // White, not red: red on this grey has almost the same brightness, and
+        // OpenH264 (Linux) decides motion on brightness, so it left red traces
+        // where the logo had been and the measured centre drifted.
+        let logo = dir.join("white.png");
         ff(
             &[
                 "-y",
@@ -467,7 +470,7 @@ mod tests {
                 "-f",
                 "lavfi",
                 "-i",
-                "color=c=0xFF0000:s=64x64",
+                "color=c=0xFFFFFF:s=64x64",
                 "-frames:v",
                 "1",
             ],
@@ -550,12 +553,12 @@ mod tests {
             assert!(lo <= hi, "colour not found");
             ((lo + hi) as f64 / 2.0 / 640.0, (hi - lo + 1) as f64)
         };
-        let red = |p: &[u8]| p[0] > 180 && p[1] < 80 && p[2] < 80;
+        let white = |p: &[u8]| p.iter().all(|&v| v > 200);
         let green = |p: &[u8]| p[1] > 140 && p[0] < 80 && p[2] < 80;
         for t in [0.2, 1.0, 2.5] {
             let f = frame(t);
             let want = logo_t.anim.x.value_at(t, 0.2) as f64;
-            let (lx, _) = span(&f, 60, 120, &red);
+            let (lx, _) = span(&f, 60, 120, &white);
             let pip = &p.pips[i];
             let (px, pw) = span(&f, 230, 340, &green);
             let want_px = pip.anim.x.value_at(t, 0.2) as f64;
