@@ -167,13 +167,13 @@ jobs:
 
       - name: Install build dependencies
         # ALSA (sound), clang/cmake (whisper.cpp), X11/Wayland headers (winit),
-        # libfuse2 + file (linuxdeploy, which builds the AppImage).
+        # file (appimagetool, which packs the AppImage; it runs without FUSE).
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config cmake clang libclang-dev libasound2-dev \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
-            libxrandr-dev libxi-dev libgl1-mesa-dev libfuse2 file
+            libxrandr-dev libxi-dev libgl1-mesa-dev file
 
       - name: Cache bundled ffmpeg
         id: ffmpeg-cache

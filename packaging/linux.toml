@@ -1,4 +1,5 @@
-# cargo packager -c packaging/linux.toml --release -f deb,appimage
+# cargo packager -c packaging/linux.toml --release -f deb
+# (scripts/package-linux.sh builds the AppImage from the .deb with appimagetool)
 name = "editify"
 product-name = "Editify"
 # Keep in sync with Cargo.toml (the packaging scripts check this).
@@ -11,7 +12,7 @@ binaries-dir = "../target/release"
 before-packaging-command = "cargo build --release"
 icons = ["icons/icon_32.png", "icons/icon_128.png", "icons/icon_256.png", "icons/icon_512.png"]
 binaries = [{ path = "editify", main = true }]
-# Both formats install the binary as usr/bin/editify and these as
+# The .deb (and the AppImage made from it) installs the binary as usr/bin/editify and these as
 # usr/lib/editify/..., where util::tool looks for ffmpeg and ffprobe.
 resources = [
   { src = "../vendor/ffmpeg/linux-x64/ffmpeg", target = "ffmpeg" },
