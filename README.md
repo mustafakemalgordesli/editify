@@ -2,7 +2,7 @@
 
 [![Download](https://img.shields.io/github/v/release/mustafakemalgordesli/editify?label=download&color=2ea44f)](https://github.com/mustafakemalgordesli/editify/releases/latest)
 
-**[⬇ Download the latest version](https://github.com/mustafakemalgordesli/editify/releases/latest)** · macOS (Apple Silicon): `.dmg` · Windows (x64): installer `.exe` or portable `.zip` · [Website](https://mustafakemalgordesli.github.io/editify/)
+**[⬇ Download the latest version](https://github.com/mustafakemalgordesli/editify/releases/latest)** · macOS (Apple Silicon): `.dmg` · Windows (x64): installer `.exe` or portable `.zip` · Linux (x64): `.AppImage`, `.deb` or `.tar.gz` · [Website](https://mustafakemalgordesli.github.io/editify/)
 
 <a href="https://buymeacoffee.com/mustafakemalgordesli"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="41" width="174"></a>
 
@@ -19,6 +19,7 @@ Download the file for your platform from the [GitHub Releases page](https://gith
   The app isn't signed with an Apple Developer ID, so macOS blocks it the first time. Once only: double-click Editify, close the warning, then System Settings → Privacy & Security → at the bottom, next to "Editify was blocked", click **Open Anyway** (and confirm with your password).
 - **Windows (x64):** `Editify-<version>-windows-x64-setup.exe` (installer) or `…-portable.zip` (unzip and run `Editify.exe`).
   At the SmartScreen warning, choose **More info → Run anyway**.
+- **Linux (x64):** `Editify-<version>-linux-x64.AppImage` (one file: make it executable with `chmod +x` and run it), `…-linux-x64.deb` for Debian, Ubuntu, Mint and similar (`sudo apt install ./Editify-<version>-linux-x64.deb`), or `…-linux-x64.tar.gz` (unpack and run `./editify`). Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later). If the AppImage doesn't start, install `libfuse2` or use the tarball. Exports use the OpenH264 encoder there, so HEVC is greyed out.
 
 **Updates:** Editify checks once a day whether a newer version is out (it only reads the latest version number from GitHub) and shows **New version: x.y.z** in the top bar, which opens the download page. **Project → Help** has **Check for updates** and the switch to turn the daily check off.
 
@@ -290,7 +291,7 @@ If a project opens and some of its files can't be found (moved or deleted), a **
 An `.editify` file is a small JSON file that holds only the editing decisions: media paths, in/out points, speed, mute, rotation, effects, texts and so on. Media details are read again when opening, and audio analysis is redone automatically.
 
 ## Building from source
-You need Rust (rustup) and cmake (to build whisper.cpp); on macOS the Xcode Command Line Tools, on Windows the Visual Studio Build Tools.
+You need Rust (rustup) and cmake (to build whisper.cpp); on macOS the Xcode Command Line Tools, on Windows the Visual Studio Build Tools, on Linux clang and the ALSA headers (Debian/Ubuntu: `sudo apt install build-essential cmake clang libclang-dev pkg-config libasound2-dev libxkbcommon-dev`).
 
 ```bash
 # macOS
@@ -304,9 +305,15 @@ cargo run --release
 cargo run --release
 ./scripts/package-windows.ps1        # installer .exe and portable .zip in dist/
 ```
-Branches: work goes to `dev` (pushes there don't run CI; start a build by hand from the Actions tab → build → Run workflow). Open a pull request from `dev` to `main`: it's built and tested on both platforms, and the packages can be downloaded from the run. When it's merged, GitHub Actions builds and tests again and publishes a Release for the version in `Cargo.toml` (tag `v<version>`), with the notes from `docs/release-notes/v<version>.md`. If that version is already released, nothing is published — bump the version in `Cargo.toml`, `packaging/macos.toml` and `packaging/windows.toml` first.
+```bash
+# Linux
+./scripts/fetch-ffmpeg-linux.sh      # downloads static LGPL ffmpeg into vendor/ (once)
+cargo run --release
+./scripts/package-linux.sh           # .AppImage, .deb and .tar.gz in dist/
+```
+Branches: work goes to `dev` (pushes there don't run CI; start a build by hand from the Actions tab → build → Run workflow). Open a pull request from `dev` to `main`: it's built and tested on all three platforms, and the packages can be downloaded from the run. When it's merged, GitHub Actions builds and tests again and publishes a Release for the version in `Cargo.toml` (tag `v<version>`), with the notes from `docs/release-notes/v<version>.md`. If that version is already released, nothing is published — bump the version in `Cargo.toml`, `packaging/macos.toml`, `packaging/windows.toml` and `packaging/linux.toml` first.
 
-Pull requests and merges that change only the website, docs or READMEs skip the macOS/Windows builds (`scripts/app-changed.sh` decides; the skipped checks count as passed).
+Pull requests and merges that change only the website, docs or READMEs skip the macOS/Windows/Linux builds (`scripts/app-changed.sh` decides; the skipped checks count as passed).
 
 Website: the landing page in `site/` (plain HTML, CSS and JS, no server) is published to GitHub Pages by `.github/workflows/pages.yml` whenever `site/` changes on `main`. To preview it locally: `python3 -m http.server -d site`.
 

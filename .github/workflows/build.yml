@@ -2,7 +2,7 @@ name: build
 
 on:
   # Work lands on dev without CI (saves Actions minutes). A dev -> main pull
-  # request builds and tests both platforms; merging it publishes a release
+  # request builds and tests all three platforms; merging it publishes a release
   # for the version in Cargo.toml (skipped if that version was already released).
   # Run it by hand on any branch from the Actions tab (workflow_dispatch).
   # Changes to only the website, docs or READMEs skip the builds (the
@@ -153,10 +153,61 @@ jobs:
             dist/*.exe
             dist/*.zip
 
+  linux:
+    name: Linux (x64)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    # The oldest supported Ubuntu LTS: the binary runs on distros with this
+    # glibc (2.35) or newer.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install build dependencies
+        # ALSA (sound), clang/cmake (whisper.cpp), X11/Wayland headers (winit),
+        # libfuse2 + file (linuxdeploy, which builds the AppImage).
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config cmake clang libclang-dev libasound2-dev \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libgl1-mesa-dev libfuse2 file
+
+      - name: Cache bundled ffmpeg
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: vendor/ffmpeg/linux-x64
+          key: ffmpeg-linux-x64-${{ hashFiles('scripts/fetch-ffmpeg-linux.sh') }}
+      - name: Fetch LGPL ffmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: ./scripts/fetch-ffmpeg-linux.sh
+
+      - name: Test
+        run: |
+          cargo test --locked
+          cargo test --locked -- --ignored
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-packager
+      - name: Package AppImage, .deb and tarball
+        run: ./scripts/package-linux.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: editify-linux-x64
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.tar.gz
+
   release:
     name: GitHub Release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [macos, windows]
+    needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     # Creating a release needs write access (the default token may be read-only).
     permissions:

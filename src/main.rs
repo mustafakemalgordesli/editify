@@ -65,6 +65,9 @@ fn main() -> eframe::Result {
         })),
         viewport: egui::ViewportBuilder::default()
             .with_title("Editify")
+            // Linux: matches editify.desktop, so Wayland/X11 docks show the
+            // app's icon and name and group its windows (ignored elsewhere).
+            .with_app_id("editify")
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([900.0, 560.0])
             .with_drag_and_drop(true)

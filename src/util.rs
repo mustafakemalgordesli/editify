@@ -32,6 +32,8 @@ fn candidates(name: &str) -> Vec<PathBuf> {
         c.push(dir.join(&file));
         // macOS .app bundle: Contents/MacOS/editify -> Contents/Resources/.
         c.push(dir.join("../Resources").join(&file));
+        // Linux .deb / AppImage: usr/bin/editify -> usr/lib/editify/.
+        c.push(dir.join("../lib/editify").join(&file));
     }
     // Development checkout: binaries fetched/built by scripts/ into vendor/.
     c.push(
