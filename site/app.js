@@ -12,14 +12,16 @@
     "skip": "İçeriğe geç",
     "nav.features": "Özellikler",
     "nav.download": "İndir",
-    "hero.eyebrow": "Ücretsiz · Açık kaynak (MIT) · Abonelik yok · macOS ve Windows",
+    "hero.eyebrow": "Ücretsiz · Açık kaynak (MIT) · Abonelik yok · macOS, Windows ve Linux",
     "hero.title": "Basit, <span class=\"hl\">ücretsiz</span> ve açık kaynak video editörü.",
-    "hero.lead": "Editify, macOS ve Windows için basit bir video editörü: kliplerini kes, otomatik altyazı ekle, sesi temizle ve dışa aktar. Hesap yok, abonelik yok, filigran yok. ffmpeg ve konuşma tanıma içinde gelir; videoların kendi bilgisayarında işlenir.",
+    "hero.lead": "Editify, macOS, Windows ve Linux için basit bir video editörü: kliplerini kes, otomatik altyazı ekle, sesi temizle ve dışa aktar. Hesap yok, abonelik yok, filigran yok. ffmpeg ve konuşma tanıma içinde gelir; videoların kendi bilgisayarında işlenir.",
     "cta.mac": "macOS için indir",
     "cta.mac.sub": "Apple Silicon · .dmg",
     "cta.win": "Windows için indir",
     "cta.win.sub": "64 bit · kurulum .exe",
-    "cta.other": "Taşınabilir .zip ve diğer indirmeler",
+    "cta.linux": "Linux için indir",
+    "cta.linux.sub": "64 bit · AppImage",
+    "cta.other": "Linux, taşınabilir .zip ve diğer indirmeler",
     "hero.support": "Editify ücretsiz ve açık kaynak. İşine yaradıysa destek olabilir ya da yıldız verebilirsin:",
     "hero.star": "GitHub'da yıldız ver",
     "meta.loading": "Son sürüm",
@@ -51,10 +53,15 @@
     "dl.win.req": "Windows 10 ya da 11, 64 bit",
     "dl.win.btn": "Kurulum dosyasını indir",
     "dl.win.zip": "ya da taşınabilir .zip (kurulumsuz)",
+    "dl.linux.req": "64 bit; Ubuntu 22.04, Debian 12, Fedora 36 ya da daha yenisi",
+    "dl.linux.btn": "AppImage indir",
+    "dl.linux.deb": "Debian / Ubuntu için .deb",
+    "dl.linux.tgz": ".tar.gz",
     "fr.title": "İlk açılış: “tanımlanmamış geliştirici” uyarısı",
     "fr.intro": "Editify henüz ücretli bir geliştirici sertifikasıyla imzalı değil; bu yüzden sistemin açmadan önce bir kez sorar:",
     "fr.mac": "<strong>macOS:</strong> Editify'ı aç, uyarıyı kapat, sonra Sistem Ayarları → Gizlilik ve Güvenlik'te “Editify engellendi” yanındaki <strong>Yine de Aç</strong>'a tıkla.",
     "fr.win": "<strong>Windows:</strong> SmartScreen uyarısında <strong>Ek bilgi → Yine de çalıştır</strong>'a tıkla.",
+    "fr.linux": "<strong>Linux:</strong> uyarı çıkmaz, ama AppImage'ı bir kez çalıştırılabilir yapman gerekir: sağ tık → Özellikler → program olarak çalıştırmaya izin ver (ya da <code>chmod +x</code>). .deb, <code>sudo apt install ./Editify-….deb</code> ile kurulur.",
     "fr.model": "İlk altyazıyı oluştururken konuşma modeli (~550 MB) bir kez indirilir. Sonrasında her şey internetsiz çalışır.",
     "dl.all": "Tüm sürümler ve sürüm notları",
     "sup.title": "Ücretsiz ve açık kaynak",
@@ -132,18 +139,21 @@
   systemDark.addEventListener("change", applyTheme);
 
   // ---------- downloads ----------
-  // Which system the visitor is on; "" when we can't tell (phones, Linux).
+  // Which system the visitor is on; "" when we can't tell (phones, ChromeOS).
   const ua = navigator.userAgent;
   const os = /Windows/i.test(ua) ? "win"
-    : /Macintosh|Mac OS X/i.test(ua) && !/iPhone|iPad/i.test(ua) ? "mac" : "";
+    : /Macintosh|Mac OS X/i.test(ua) && !/iPhone|iPad/i.test(ua) ? "mac"
+    : /Linux/i.test(ua) && !/Android|CrOS/i.test(ua) ? "linux" : "";
 
-  let release = null; // { version, dmg, exe, zip } with {url, size}
+  let release = null; // { version, dmg, exe, zip, appimage, deb, tgz } with {url, size}
 
   function renderDownloads() {
     // The visitor's own system goes first and is the suggested card below.
     const cta = document.querySelector(".hero-cta");
     cta.classList.toggle("win-first", os === "win");
-    if (os) document.getElementById(os === "mac" ? "dl-mac" : "dl-win").classList.add("suggested");
+    // The hero's Linux button shows only on Linux, first.
+    document.getElementById("hero-linux").hidden = os !== "linux";
+    if (os) document.getElementById(`dl-${os}`).classList.add("suggested");
 
     if (!release) return;
     document.getElementById("version-line").textContent = t("meta.version", { v: release.version });
@@ -155,6 +165,9 @@
     set(["dl-dmg", "hero-mac"], "size-dmg", release.dmg);
     set(["dl-exe", "hero-win"], "size-exe", release.exe);
     set(["dl-zip"], null, release.zip);
+    set(["dl-appimage", "hero-linux"], "size-appimage", release.appimage);
+    set(["dl-deb"], null, release.deb);
+    set(["dl-tgz"], null, release.tgz);
   }
 
   async function loadRelease() {
@@ -171,6 +184,9 @@
         dmg: find("-macos-arm64.dmg"),
         exe: find("-windows-x64-setup.exe"),
         zip: find("-windows-x64-portable.zip"),
+        appimage: find("-linux-x64.AppImage"),
+        deb: find("-linux-x64.deb"),
+        tgz: find("-linux-x64.tar.gz"),
       };
       renderDownloads();
     } catch {

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Editify: a simple, free and open-source video editor</title>
-  <meta name="description" content="Editify is a simple, free and open-source video editor for macOS and Windows, with no subscription. Automatic subtitles, audio clean-up, transitions and more, running on your computer.">
+  <meta name="description" content="Editify is a simple, free and open-source video editor for macOS, Windows and Linux, with no subscription. Automatic subtitles, audio clean-up, transitions and more, running on your computer.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#0f0f12" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)">
@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="assets/icon-256.png">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Editify: a simple, free and open-source video editor">
-  <meta property="og:description" content="A simple, free and open-source video editor for macOS and Windows. No subscription.">
+  <meta property="og:description" content="A simple, free and open-source video editor for macOS, Windows and Linux. No subscription.">
   <meta property="og:image" content="https://mustafakemalgordesli.github.io/editify/assets/og.png">
   <meta property="og:url" content="https://mustafakemalgordesli.github.io/editify/">
   <meta name="twitter:card" content="summary_large_image">
@@ -43,9 +43,9 @@
 
   <main id="main">
     <section class="hero wrap">
-      <p class="eyebrow" data-i18n="hero.eyebrow">Free · Open source (MIT) · No subscription · macOS &amp; Windows</p>
+      <p class="eyebrow" data-i18n="hero.eyebrow">Free · Open source (MIT) · No subscription · macOS, Windows &amp; Linux</p>
       <h1 data-i18n="hero.title">A simple, <span class="hl">free</span> and open&#8209;source video editor.</h1>
-      <p class="lead" data-i18n="hero.lead">Editify is a simple video editor for macOS and Windows: cut your clips, add automatic subtitles, clean up the sound and export. No account, no subscription, no watermark. ffmpeg and speech recognition come built in, and your videos are processed on your own computer.</p>
+      <p class="lead" data-i18n="hero.lead">Editify is a simple video editor for macOS, Windows and Linux: cut your clips, add automatic subtitles, clean up the sound and export. No account, no subscription, no watermark. ffmpeg and speech recognition come built in, and your videos are processed on your own computer.</p>
       <div class="cta hero-cta">
         <a class="btn primary os-btn" id="hero-mac" href="https://github.com/mustafakemalgordesli/editify/releases/latest">
           <span class="dl-icon" aria-hidden="true"></span>
@@ -55,8 +55,12 @@
           <span class="dl-icon" aria-hidden="true"></span>
           <span class="btn-text"><span data-i18n="cta.win">Download for Windows</span><small data-i18n="cta.win.sub">64-bit · installer .exe</small></span>
         </a>
+        <a class="btn primary os-btn" id="hero-linux" href="https://github.com/mustafakemalgordesli/editify/releases/latest" hidden>
+          <span class="dl-icon" aria-hidden="true"></span>
+          <span class="btn-text"><span data-i18n="cta.linux">Download for Linux</span><small data-i18n="cta.linux.sub">64-bit · AppImage</small></span>
+        </a>
       </div>
-      <p class="meta"><span id="version-line" data-i18n="meta.loading">Latest version</span> · <a href="#download" data-i18n="cta.other">Portable .zip and other downloads</a> · <a href="https://github.com/mustafakemalgordesli/editify/blob/main/LICENSE">MIT</a></p>
+      <p class="meta"><span id="version-line" data-i18n="meta.loading">Latest version</span> · <a href="#download" data-i18n="cta.other">Linux, portable .zip and other downloads</a> · <a href="https://github.com/mustafakemalgordesli/editify/blob/main/LICENSE">MIT</a></p>
       <div class="hero-support">
         <p data-i18n="hero.support">Editify is free and open source. If it saves you time, you can support it or give it a star:</p>
         <div class="pills">
@@ -141,6 +145,13 @@
           <p class="size" id="size-exe"></p>
           <a class="alt" id="dl-zip" href="https://github.com/mustafakemalgordesli/editify/releases/latest" data-i18n="dl.win.zip">or the portable .zip (no install)</a>
         </article>
+        <article class="dl-card" id="dl-linux">
+          <h3>Linux</h3>
+          <p class="req" data-i18n="dl.linux.req">64-bit; Ubuntu 22.04, Debian 12, Fedora 36 or newer</p>
+          <a class="btn primary" id="dl-appimage" href="https://github.com/mustafakemalgordesli/editify/releases/latest"><span class="dl-icon" aria-hidden="true"></span><span data-i18n="dl.linux.btn">Download AppImage</span></a>
+          <p class="size" id="size-appimage"></p>
+          <p class="alts"><a class="alt" id="dl-deb" href="https://github.com/mustafakemalgordesli/editify/releases/latest" data-i18n="dl.linux.deb">.deb for Debian / Ubuntu</a> · <a class="alt" id="dl-tgz" href="https://github.com/mustafakemalgordesli/editify/releases/latest" data-i18n="dl.linux.tgz">.tar.gz</a></p>
+        </article>
       </div>
 
       <details class="first-run">
@@ -149,6 +160,7 @@
         <ul>
           <li data-i18n="fr.mac"><strong>macOS:</strong> open Editify, close the warning, then go to System Settings → Privacy &amp; Security and click <strong>Open Anyway</strong> next to “Editify was blocked”.</li>
           <li data-i18n="fr.win"><strong>Windows:</strong> on the SmartScreen warning, click <strong>More info → Run anyway</strong>.</li>
+          <li data-i18n="fr.linux"><strong>Linux:</strong> there's no warning, but the AppImage has to be made executable once: right-click → Properties → allow it to run as a program (or <code>chmod +x</code>). The .deb installs with <code>sudo apt install ./Editify-….deb</code>.</li>
         </ul>
         <p data-i18n="fr.model">The first time you create subtitles, the speech model (~550 MB) is downloaded once. After that everything works offline.</p>
       </details>
