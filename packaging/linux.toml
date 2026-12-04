@@ -1,0 +1,29 @@
+# cargo packager -c packaging/linux.toml --release -f deb
+# (scripts/package-linux.sh builds the AppImage from the .deb with appimagetool)
+name = "editify"
+product-name = "Editify"
+# Keep in sync with Cargo.toml (the packaging scripts check this).
+version = "0.6.1"
+identifier = "app.editify.desktop"
+description = "Minimal video editor with automatic audio enhancement and subtitles"
+category = "Video"
+out-dir = "../dist/linux"
+binaries-dir = "../target/release"
+before-packaging-command = "cargo build --release"
+icons = ["icons/icon_32.png", "icons/icon_128.png", "icons/icon_256.png", "icons/icon_512.png"]
+binaries = [{ path = "editify", main = true }]
+# The .deb (and the AppImage made from it) installs the binary as usr/bin/editify and these as
+# usr/lib/editify/..., where util::tool looks for ffmpeg and ffprobe.
+resources = [
+  { src = "../vendor/ffmpeg/linux-x64/ffmpeg", target = "ffmpeg" },
+  { src = "../vendor/ffmpeg/linux-x64/ffprobe", target = "ffprobe" },
+  { src = "../vendor/ffmpeg/linux-x64/FFMPEG-LICENSE.txt", target = "licenses/FFMPEG-LICENSE.txt" },
+  { src = "../vendor/ffmpeg/linux-x64/FFMPEG-BUILD.txt", target = "licenses/FFMPEG-BUILD.txt" },
+  { src = "../LICENSES", target = "licenses" },
+]
+
+[deb]
+# ffmpeg is static and Whisper is compiled in; sound (playback and the
+# microphone) goes through ALSA. On Ubuntu 24.04+ libasound2t64 provides it.
+depends = ["libasound2"]
+section = "video"

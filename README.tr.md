@@ -2,7 +2,7 @@
 
 [![İndir](https://img.shields.io/github/v/release/mustafakemalgordesli/editify?label=indir&color=2ea44f)](https://github.com/mustafakemalgordesli/editify/releases/latest)
 
-**[⬇ Son sürümü indir](https://github.com/mustafakemalgordesli/editify/releases/latest)** · macOS (Apple Silicon): `.dmg` · Windows (x64): kurulum `.exe` ya da taşınabilir `.zip` · [Web sitesi](https://mustafakemalgordesli.github.io/editify/)
+**[⬇ Son sürümü indir](https://github.com/mustafakemalgordesli/editify/releases/latest)** · macOS (Apple Silicon): `.dmg` · Windows (x64): kurulum `.exe` ya da taşınabilir `.zip` · Linux (x64): `.AppImage`, `.deb` ya da `.tar.gz` · [Web sitesi](https://mustafakemalgordesli.github.io/editify/)
 
 <a href="https://buymeacoffee.com/mustafakemalgordesli"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="41" width="174"></a>
 
@@ -19,6 +19,7 @@ Rust + egui ile yazılmış basit, **ücretsiz ve açık kaynak**, **abonelik ge
   Uygulama Apple Developer ID ile imzalı olmadığı için ilk açılışta macOS engeller. Bir kez şunu yap: Editify'a çift tıkla, uyarıyı kapat, sonra Sistem Ayarları → Gizlilik ve Güvenlik → en altta "Editify engellendi" yanındaki **Yine de Aç** (parolanla onayla).
 - **Windows (x64):** `Editify-<sürüm>-windows-x64-setup.exe` (kurulum) ya da `…-portable.zip` (zip'i aç, `Editify.exe`'yi çalıştır).
   SmartScreen uyarısında **Ek bilgi → Yine de çalıştır**.
+- **Linux (x64):** `Editify-<sürüm>-linux-x64.AppImage` (tek dosya: `chmod +x` ile çalıştırılabilir yapıp aç), Debian, Ubuntu, Mint ve benzerleri için `…-linux-x64.deb` (`sudo apt install ./Editify-<sürüm>-linux-x64.deb`) ya da `…-linux-x64.tar.gz` (aç ve `./editify`'ı çalıştır). glibc 2.35 ya da daha yenisi gerekir (Ubuntu 22.04, Debian 12, Fedora 36 ve sonrası). AppImage açılmazsa `libfuse2` kurun ya da tar.gz'yi kullanın. Linux'ta dışa aktarma OpenH264 kodlayıcısını kullanır, bu yüzden HEVC gri görünür.
 
 **Güncellemeler:** Editify günde bir kez yeni sürüm çıkıp çıkmadığına bakar (GitHub'dan sadece son sürüm numarasını okur) ve üst çubukta **Yeni sürüm: x.y.z** gösterir; tıklayınca indirme sayfası açılır. **Proje → Yardım** menüsünde **Güncellemeleri kontrol et** ve günlük kontrolü kapatma seçeneği var.
 
@@ -283,7 +284,7 @@ Bir proje açıldığında bazı dosyaları bulunamazsa (taşınmış ya da sili
 `.editify` dosyası yalnızca düzenleme kararlarını tutan küçük bir JSON'dur: medya yolları, giriş/çıkış, hız, sessiz, döndürme, ses iyileştirme. Medya bilgisi açılışta yeniden okunur, ses analizi de otomatik olarak yeniden yapılır. Bir video kaydedilen yolda bulunamazsa proje dosyasının yanındaki aynı adlı dosya denenir; o da yoksa açılışta hangi kliplerin eksik olduğu gösterilir.
 
 ## Kaynaktan derleme
-Gerekenler: Rust (rustup), cmake (whisper.cpp derlemesi için); macOS'ta Xcode Command Line Tools, Windows'ta Visual Studio Build Tools.
+Gerekenler: Rust (rustup), cmake (whisper.cpp derlemesi için); macOS'ta Xcode Command Line Tools, Windows'ta Visual Studio Build Tools, Linux'ta clang ve ALSA başlıkları (Debian/Ubuntu: `sudo apt install build-essential cmake clang libclang-dev pkg-config libasound2-dev libxkbcommon-dev`).
 
 ```bash
 # macOS
@@ -297,9 +298,15 @@ cargo run --release
 cargo run --release
 ./scripts/package-windows.ps1        # dist/ altına kurulum .exe ve portable .zip
 ```
-Branch'ler: geliştirme `dev`'e gider (oraya push CI çalıştırmaz; elle derlemek için Actions → build → Run workflow). `dev`'den `main`'e pull request açın: iki platformda derlenip test edilir, paketler o çalıştırmadan indirilebilir. Merge edildiğinde GitHub Actions yeniden derleyip test eder ve `Cargo.toml`'daki sürüm için (etiket `v<sürüm>`) `docs/release-notes/v<sürüm>.md` notlarıyla bir Release yayınlar. O sürüm zaten yayınlandıysa hiçbir şey yayınlanmaz; önce `Cargo.toml`, `packaging/macos.toml` ve `packaging/windows.toml`'daki sürümü artırın.
+```bash
+# Linux
+./scripts/fetch-ffmpeg-linux.sh      # statik LGPL ffmpeg'i vendor/ altına indirir (bir kez)
+cargo run --release
+./scripts/package-linux.sh           # dist/ altına .AppImage, .deb ve .tar.gz
+```
+Branch'ler: geliştirme `dev`'e gider (oraya push CI çalıştırmaz; elle derlemek için Actions → build → Run workflow). `dev`'den `main`'e pull request açın: üç platformda derlenip test edilir, paketler o çalıştırmadan indirilebilir. Merge edildiğinde GitHub Actions yeniden derleyip test eder ve `Cargo.toml`'daki sürüm için (etiket `v<sürüm>`) `docs/release-notes/v<sürüm>.md` notlarıyla bir Release yayınlar. O sürüm zaten yayınlandıysa hiçbir şey yayınlanmaz; önce `Cargo.toml`, `packaging/macos.toml`, `packaging/windows.toml` ve `packaging/linux.toml`'daki sürümü artırın.
 
-Sadece web sitesini, dokümanları ya da README'leri değiştiren PR ve merge'lerde macOS/Windows derlemeleri atlanır (`scripts/app-changed.sh` karar verir; atlanan kontroller geçmiş sayılır).
+Sadece web sitesini, dokümanları ya da README'leri değiştiren PR ve merge'lerde macOS/Windows/Linux derlemeleri atlanır (`scripts/app-changed.sh` karar verir; atlanan kontroller geçmiş sayılır).
 
 Web sitesi: `site/` klasöründeki tanıtım sayfası (düz HTML, CSS ve JS, sunucu yok) `main`'de `site/` değiştiğinde `.github/workflows/pages.yml` ile GitHub Pages'e yayınlanır. Yerelde görmek için: `python3 -m http.server -d site`.
 
