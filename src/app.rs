@@ -2024,6 +2024,13 @@ impl EditorApp {
                 .filter(|p| p.exists())
                 .collect()
         });
+        // Dropped subtitle files go onto the timeline; the rest is media.
+        let (subs, dropped): (Vec<PathBuf>, Vec<PathBuf>) = dropped
+            .into_iter()
+            .partition(|p| crate::subtitles::is_subtitle_file(p));
+        if let Some(path) = subs.first() {
+            self.import_subtitle_file(path);
+        }
         if !dropped.is_empty() {
             self.import_media(dropped);
         }

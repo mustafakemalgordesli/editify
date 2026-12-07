@@ -155,9 +155,113 @@ pub fn to_srt(items: &[(f64, f64, String)]) -> String {
     out
 }
 
+/// Subtitle files that can be imported.
+pub const SUBTITLE_EXTS: &[&str] = &["srt", "vtt"];
+
+/// Whether `path` is a subtitle file, by its extension.
+pub fn is_subtitle_file(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| SUBTITLE_EXTS.iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
+
+/// Reads SubRip (.srt) or WebVTT (.vtt) text into `(start, end, text)`
+/// cues, sorted by start. Formatting tags are dropped and a cue's lines are
+/// joined with spaces. Errors only if no cue could be read at all.
+pub fn parse_srt(text: &str) -> Result<Vec<(f64, f64, String)>, String> {
+    fn time(s: &str) -> Option<f64> {
+        // HH:MM:SS,mmm or MM:SS.mmm (VTT drops the hours).
+        let s = s.trim().replace(',', ".");
+        let parts: Vec<&str> = s.split(':').collect();
+        let (h, m, sec) = match parts.as_slice() {
+            [h, m, s] => (h.trim().parse::<f64>().ok()?, *m, *s),
+            [m, s] => (0.0, *m, *s),
+            _ => return None,
+        };
+        let t =
+            h * 3600.0 + m.trim().parse::<f64>().ok()? * 60.0 + sec.trim().parse::<f64>().ok()?;
+        t.is_finite().then_some(t)
+    }
+    fn strip_tags(line: &str) -> String {
+        let mut out = String::new();
+        let mut depth: Option<char> = None;
+        for ch in line.chars() {
+            match (depth, ch) {
+                (None, '<') => depth = Some('>'),
+                (None, '{') => depth = Some('}'),
+                (Some(close), c) if c == close => depth = None,
+                (Some(_), _) => {}
+                (None, c) => out.push(c),
+            }
+        }
+        out
+    }
+    let text = text
+        .trim_start_matches('\u{feff}')
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    let mut cues = Vec::new();
+    for block in text.split("\n\n") {
+        let mut lines = block
+            .lines()
+            .map(str::trim)
+            .skip_while(|l| !l.contains("-->"));
+        let Some(timing) = lines.next() else { continue };
+        let (a, b) = timing.split_once("-->").unwrap_or_default();
+        // VTT can put cue settings after the end time.
+        let b = b.split_whitespace().next().unwrap_or_default();
+        let (Some(start), Some(end)) = (time(a), time(b)) else {
+            continue;
+        };
+        let body = lines
+            .map(strip_tags)
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if end > start && !body.is_empty() {
+            cues.push((start, end, body));
+        }
+    }
+    if cues.is_empty() {
+        return Err(crate::i18n::l(
+            "Dosyada okunabilen altyazı yok",
+            "No subtitles could be read from the file",
+        )
+        .to_string());
+    }
+    cues.sort_by(|x, y| x.0.total_cmp(&y.0));
+    Ok(cues)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_srt_and_vtt() {
+        let srt = "\u{feff}1\r\n00:00:01,000 --> 00:00:02,500\r\n<i>Merhaba</i>\r\ndünya\r\n\r\n\
+                   2\r\n00:01:02,250 --> 00:01:04,000\r\n{\\an8}İkinci   satır\r\n";
+        assert_eq!(
+            parse_srt(srt).unwrap(),
+            vec![
+                (1.0, 2.5, "Merhaba dünya".to_string()),
+                (62.25, 64.0, "İkinci satır".to_string()),
+            ]
+        );
+        let vtt = "WEBVTT\n\nintro\n00:05.000 --> 00:06.000 align:start\nSelam\n";
+        assert_eq!(
+            parse_srt(vtt).unwrap(),
+            vec![(5.0, 6.0, "Selam".to_string())]
+        );
+        // Round trip with what Editify writes.
+        let ours = to_srt(&[(3.0, 4.5, "bir iki".into())]);
+        assert_eq!(
+            parse_srt(&ours).unwrap(),
+            vec![(3.0, 4.5, "bir iki".to_string())]
+        );
+        assert!(parse_srt("not subtitles").is_err());
+    }
 
     fn cap(words: &[(&str, f64, f64)]) -> Caption {
         Caption {

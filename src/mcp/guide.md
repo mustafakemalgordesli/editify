@@ -53,7 +53,8 @@ Cmd/Ctrl+Z in the window).
   speech model (see `get_app_info`), which downloads once.
 - **Subtitles:** `generate_captions`, then `wait_for_jobs`. Fix the words with
   `edit_caption` and change the look with `update_caption_style`. They are burned into
-  the export; `export_srt` writes a separate file.
+  the export; `export_srt` writes a separate file and `import_srt` loads a
+  ready-made .srt/.vtt instead of transcribing.
 - **Colour:** `update_clip` with `grade` (preset and sliders), then `apply_grade_to_all`
   to use the same look on every clip.
 - **Green screen:** `detect_chroma_key` picks the key colour, and `set_key_background`
