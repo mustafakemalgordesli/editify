@@ -158,6 +158,12 @@ pub struct EditorApp {
     pub(crate) caption_overlay: Option<crate::captions::CaptionOverlay>,
     /// Caption row being edited: (clip id, caption index, text buffer).
     pub(crate) caption_edit: Option<(u64, usize, String)>,
+    /// The caption edit box was just opened and should take keyboard focus.
+    pub(crate) caption_edit_focus: bool,
+    /// The edited line was drawn this frame (otherwise its edit is kept and closed).
+    pub(crate) caption_edit_seen: bool,
+    /// The subtitle band is being dragged up or down in the preview.
+    pub(crate) caption_drag: bool,
     pub(crate) autocut_opts: crate::autocut::Options,
     pub(crate) autocut: Option<crate::captions::AutoCutRun>,
 
@@ -391,6 +397,9 @@ impl EditorApp {
             sync_job: None,
             caption_overlay: None,
             caption_edit: None,
+            caption_edit_focus: false,
+            caption_edit_seen: false,
+            caption_drag: false,
             autocut_opts: Default::default(),
             autocut: None,
             timeline_view: Default::default(),
@@ -1145,6 +1154,7 @@ impl EditorApp {
     }
 
     pub(crate) fn start_export(&mut self) {
+        self.commit_caption_edit();
         if self.project.clips.is_empty() {
             self.error(l(
                 "Dışa aktarılacak klip yok",

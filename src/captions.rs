@@ -613,6 +613,7 @@ impl EditorApp {
     }
 
     pub(crate) fn save_srt(&mut self) {
+        self.commit_caption_edit();
         let items = self.project.timeline_captions();
         if items.is_empty() {
             self.error(l(
@@ -638,6 +639,7 @@ impl EditorApp {
 
     /// Writes every subtitle, in timeline time, to an .srt file.
     pub(crate) fn write_srt(&mut self, path: &std::path::Path) {
+        self.commit_caption_edit();
         let items = self.project.timeline_captions();
         if items.is_empty() {
             self.error(l(

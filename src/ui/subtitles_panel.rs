@@ -26,6 +26,45 @@ pub(super) fn color_row(ui: &mut egui::Ui, label: &str, value: &mut Rgba) -> boo
 
 impl EditorApp {
     pub(crate) fn subtitles_panel(&mut self, ui: &mut egui::Ui) {
+        self.caption_edit_seen = false;
+        self.subtitles_panel_inner(ui);
+        // The line being edited went out of view (another clip was selected,
+        // the list was cleared…): keep what was typed.
+        if !self.caption_edit_seen {
+            self.commit_caption_edit();
+        }
+    }
+
+    /// Applies the text typed into the caption edit box (if one is open) to
+    /// its line and closes the box. Called when the box loses focus, and
+    /// before anything reads the subtitles (saving, SRT, export).
+    pub(crate) fn commit_caption_edit(&mut self) {
+        self.caption_edit_focus = false;
+        let Some((key, ci, text)) = self.caption_edit.take() else {
+            return;
+        };
+        let cap = if key & SPEECH_EDIT != 0 {
+            let id = key & !SPEECH_EDIT;
+            self.project
+                .voiceovers
+                .iter_mut()
+                .find(|v| v.id == id)
+                .and_then(|v| v.captions.get_mut(ci))
+        } else {
+            match self.project.index_of(key) {
+                Some(i) => self.project.clips[i].captions.get_mut(ci),
+                None => None,
+            }
+        };
+        if let Some(cap) = cap
+            && cap.text() != text
+        {
+            cap.set_text(&text);
+            self.project.touch();
+        }
+    }
+
+    fn subtitles_panel_inner(&mut self, ui: &mut egui::Ui) {
         let weak = ui.visuals().weak_text_color();
         let ctx = ui.ctx().clone();
 
@@ -230,7 +269,32 @@ impl EditorApp {
         ui.horizontal(|ui| {
             ui.label(l("Konum", "Position"));
             for p in Position::ALL {
-                ui.selectable_value(&mut style.position, p, p.label());
+                if ui
+                    .selectable_label(style.position == p && style.offset == 0.0, p.label())
+                    .clicked()
+                {
+                    style.position = p;
+                    style.offset = 0.0;
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(l("Yükseklik", "Height"));
+            // Shown as "how far up from the bottom edge", like in other editors.
+            let mut up = (1.0 - style.center()) * 100.0;
+            if ui
+                .add(
+                    egui::Slider::new(&mut up, 3.0..=97.0)
+                        .suffix("%")
+                        .max_decimals(0),
+                )
+                .on_hover_text(l(
+                    "Altyazının alttan yüksekliği. Önizlemede altyazıyı sürükleyerek de taşıyabilirsiniz.",
+                    "How high the subtitles sit above the bottom. You can also drag them in the preview.",
+                ))
+                .changed()
+            {
+                style.set_center(1.0 - up / 100.0);
             }
         });
         ui.checkbox(&mut style.uppercase, l("BÜYÜK HARF", "UPPERCASE"));
@@ -295,46 +359,47 @@ impl EditorApp {
             .map(|(_, c, _)| c);
         let mut seek_to = None;
         let mut remove = None;
-        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-            let c = &mut self.project.clips[idx];
-            let (in_s, out_s) = (c.in_s, c.out_s);
-            let timing = c.clone();
-            for (ci, cap) in c.captions.iter_mut().enumerate() {
-                if cap.end() <= in_s || cap.start() >= out_s {
-                    continue; // trimmed away
-                }
-                let t = clip_start + timing.tau_at(cap.start().max(in_s));
-                ui.horizontal(|ui| {
-                    let label = RichText::new(fmt_time(t)).monospace().small();
-                    let label = if active == Some(ci) { label.color(super::ACCENT) } else { label };
-                    if ui.link(label).on_hover_text(l("Bu satıra git", "Go to this line")).clicked() {
-                        seek_to = Some(t + 0.01);
+        let mut edit = self.edit_state();
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                let c = &mut self.project.clips[idx];
+                let (in_s, out_s) = (c.in_s, c.out_s);
+                let timing = c.clone();
+                for (ci, cap) in c.captions.iter_mut().enumerate() {
+                    if cap.end() <= in_s || cap.start() >= out_s {
+                        continue; // trimmed away
                     }
-                    let editing = matches!(&self.caption_edit, Some((id, i, _)) if *id == clip_id && *i == ci);
-                    if editing {
-                        let (_, _, buf) = self.caption_edit.as_mut().unwrap();
-                        let r = ui.add(egui::TextEdit::singleline(buf).desired_width(ui.available_width() - 24.0));
-                        r.request_focus();
-                        if r.lost_focus() {
-                            let text = std::mem::take(buf);
-                            cap.set_text(&text);
-                            self.caption_edit = None;
+                    let t = clip_start + timing.tau_at(cap.start().max(in_s));
+                    ui.horizontal(|ui| {
+                        let label = RichText::new(fmt_time(t)).monospace().small();
+                        let label = if active == Some(ci) {
+                            label.color(super::ACCENT)
+                        } else {
+                            label
+                        };
+                        if ui
+                            .link(label)
+                            .on_hover_text(l("Bu satıra git", "Go to this line"))
+                            .clicked()
+                        {
+                            seek_to = Some(t + 0.01);
                         }
-                    } else if ui
-                        .add(egui::Label::new(cap.text()).wrap().sense(egui::Sense::click()))
-                        .on_hover_text(l("Düzenlemek için tıklayın", "Click to edit"))
-                        .clicked()
-                    {
-                        self.caption_edit = Some((clip_id, ci, cap.text()));
-                    }
-                    if ui.add(super::icons::IconButton::new(super::icons::Icon::Close).small()).on_hover_text(l("Satırı sil", "Delete line")).clicked() {
-                        remove = Some(ci);
-                    }
-                });
-            }
-        });
+                        edit_line(ui, &mut edit, clip_id, ci, cap);
+                        if ui
+                            .add(super::icons::IconButton::new(super::icons::Icon::Close).small())
+                            .on_hover_text(l("Satırı sil", "Delete line"))
+                            .clicked()
+                        {
+                            remove = Some(ci);
+                        }
+                    });
+                }
+            });
+        self.apply_edit_state(edit);
         if let Some(ci) = remove {
             self.project.clips[idx].captions.remove(ci);
+            self.project.touch();
             self.caption_edit = None;
         }
         if let Some(t) = seek_to {
@@ -374,6 +439,7 @@ impl EditorApp {
         };
         let mut seek_to = None;
         let mut remove = None;
+        let mut edit = self.edit_state();
         egui::ScrollArea::vertical()
             .id_salt("speech_lines")
             .max_height(220.0)
@@ -391,29 +457,24 @@ impl EditorApp {
                         let t = start + cap.start().max(a) - a;
                         ui.horizontal(|ui| {
                             let label = RichText::new(fmt_time(t)).monospace().small();
-                            let label = if active == Some((vi, ci)) { label.color(super::ACCENT) } else { label };
-                            if ui.link(label).on_hover_text(l("Bu satıra git", "Go to this line")).clicked() {
-                                seek_to = Some(t + 0.01);
-                            }
-                            let editing = matches!(&self.caption_edit, Some((id, i, _)) if *id == edit_id && *i == ci);
-                            if editing {
-                                let (_, _, buf) = self.caption_edit.as_mut().unwrap();
-                                let r = ui.add(egui::TextEdit::singleline(buf).desired_width(ui.available_width() - 24.0));
-                                r.request_focus();
-                                if r.lost_focus() {
-                                    let text = std::mem::take(buf);
-                                    cap.set_text(&text);
-                                    self.caption_edit = None;
-                                }
-                            } else if ui
-                                .add(egui::Label::new(cap.text()).wrap().sense(egui::Sense::click()))
-                                .on_hover_text(l("Düzenlemek için tıklayın", "Click to edit"))
+                            let label = if active == Some((vi, ci)) {
+                                label.color(super::ACCENT)
+                            } else {
+                                label
+                            };
+                            if ui
+                                .link(label)
+                                .on_hover_text(l("Bu satıra git", "Go to this line"))
                                 .clicked()
                             {
-                                self.caption_edit = Some((edit_id, ci, cap.text()));
+                                seek_to = Some(t + 0.01);
                             }
+                            edit_line(ui, &mut edit, edit_id, ci, cap);
                             if ui
-                                .add(super::icons::IconButton::new(super::icons::Icon::Close).small())
+                                .add(
+                                    super::icons::IconButton::new(super::icons::Icon::Close)
+                                        .small(),
+                                )
                                 .on_hover_text(l("Satırı sil", "Delete line"))
                                 .clicked()
                             {
@@ -423,6 +484,7 @@ impl EditorApp {
                     }
                 }
             });
+        self.apply_edit_state(edit);
         if let Some((vi, ci)) = remove {
             self.project.voiceovers[vi].captions.remove(ci);
             self.project.touch();
@@ -438,3 +500,90 @@ impl EditorApp {
 
 /// Marks a caption edit as belonging to a speech track rather than a clip.
 const SPEECH_EDIT: u64 = 1 << 61;
+
+/// The caption edit box's state while a line list is drawn.
+struct EditState {
+    /// The open box: (owner key, caption index, text buffer).
+    open: Option<(u64, usize, String)>,
+    /// The box was just opened and should take keyboard focus.
+    focus: bool,
+    /// The open box's line was drawn.
+    seen: bool,
+    /// A line was clicked: open a box for it (after keeping the current one).
+    start: Option<(u64, usize, String)>,
+    /// A line's text was changed.
+    changed: bool,
+}
+
+impl EditorApp {
+    fn edit_state(&mut self) -> EditState {
+        EditState {
+            open: self.caption_edit.take(),
+            focus: self.caption_edit_focus,
+            seen: false,
+            start: None,
+            changed: false,
+        }
+    }
+
+    fn apply_edit_state(&mut self, e: EditState) {
+        self.caption_edit = e.open;
+        self.caption_edit_focus = e.focus;
+        if e.changed {
+            self.project.touch();
+        }
+        if e.seen {
+            self.caption_edit_seen = true;
+        }
+        if let Some(start) = e.start {
+            self.commit_caption_edit();
+            self.caption_edit = Some(start);
+            self.caption_edit_focus = true;
+            self.caption_edit_seen = true;
+        }
+    }
+}
+
+/// One caption line: its text, which turns into an edit box when clicked.
+/// The typed text is kept when the box loses focus (Enter, Escape, a click
+/// anywhere else).
+fn edit_line(
+    ui: &mut egui::Ui,
+    e: &mut EditState,
+    key: u64,
+    ci: usize,
+    cap: &mut crate::subtitles::Caption,
+) {
+    let editing = matches!(&e.open, Some((id, i, _)) if *id == key && *i == ci);
+    if !editing {
+        if ui
+            .add(
+                egui::Label::new(cap.text())
+                    .wrap()
+                    .sense(egui::Sense::click()),
+            )
+            .on_hover_text(l("Düzenlemek için tıklayın", "Click to edit"))
+            .clicked()
+        {
+            e.start = Some((key, ci, cap.text()));
+        }
+        return;
+    }
+    e.seen = true;
+    let (_, _, buf) = e.open.as_mut().unwrap();
+    let r = ui.add(egui::TextEdit::singleline(buf).desired_width(ui.available_width() - 24.0));
+    if std::mem::take(&mut e.focus) {
+        // Only on the first frame: asking every frame would take focus back
+        // from Enter or a click elsewhere, and the edit would never finish.
+        r.request_focus();
+        return;
+    }
+    if r.has_focus() {
+        return;
+    }
+    let (_, _, text) = e.open.take().unwrap();
+    if text != cap.text() {
+        cap.set_text(&text);
+        e.changed = true;
+    }
+}

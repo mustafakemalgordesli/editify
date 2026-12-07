@@ -2,7 +2,7 @@
 name = "editify"
 product-name = "Editify"
 # Keep in sync with Cargo.toml (the packaging scripts check this).
-version = "0.7.1"
+version = "0.7.2"
 identifier = "app.editify.desktop"
 description = "Minimal video editor with automatic audio enhancement and subtitles"
 category = "Video"

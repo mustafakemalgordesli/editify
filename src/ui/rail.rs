@@ -139,6 +139,10 @@ impl EditorApp {
                 ui.label(RichText::new(self.section.label()).bold().size(15.0));
                 ui.add_space(8.0);
                 super::clamped(ui, |ui| {
+                    // A line being edited is kept when its panel is left.
+                    if self.section != Section::Captions {
+                        self.commit_caption_edit();
+                    }
                     if self.section == Section::Media {
                         self.media_section(ui);
                         return;

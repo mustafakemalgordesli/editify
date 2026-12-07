@@ -262,6 +262,7 @@ impl EditorApp {
             );
             let mut shown = None;
             let mut pip_hits = Vec::new();
+            let mut caption_band = None;
             let painter = ui.painter_at(rect);
             painter.rect_filled(rect, 10.0, Color32::BLACK);
 
@@ -284,6 +285,7 @@ impl EditorApp {
                             pos2(img.left(), img.top() + o.top * img.height()),
                             vec2(img.width(), o.height * img.height()),
                         );
+                        caption_band = Some(band);
                         painter.image(
                             o.texture.id(),
                             band,
@@ -310,11 +312,21 @@ impl EditorApp {
                 };
                 let press = resp.interact_pointer_pos();
                 self.title_interaction(&resp, img, &hits);
-                // Texts are on top; a press elsewhere may hit a PiP.
+                // Texts are on top, then subtitles; a press elsewhere may hit a PiP.
                 if self.title_drag.is_none() && !on_title(press) {
+                    self.caption_interaction(&resp, img, caption_band);
+                }
+                let on_caption = |p: Option<egui::Pos2>| {
+                    p.is_some_and(|p| caption_band.is_some_and(|b| b.contains(p)))
+                };
+                if self.title_drag.is_none()
+                    && !self.caption_drag
+                    && !on_title(press)
+                    && !on_caption(press)
+                {
                     self.pip_interaction(&resp, img, &pip_hits);
                 }
-                if self.title_drag.is_none() && self.pip_drag.is_none() {
+                if self.title_drag.is_none() && self.pip_drag.is_none() && !self.caption_drag {
                     self.drag_framing(&resp, img);
                 }
             }
@@ -509,6 +521,32 @@ impl EditorApp {
                 self.title_drag = None;
             }
         }
+    }
+
+    /// Dragging the subtitles moves them up or down (the height setting).
+    fn caption_interaction(&mut self, resp: &egui::Response, img: Rect, band: Option<Rect>) {
+        let on_band =
+            |p: Option<egui::Pos2>| p.is_some_and(|p| band.is_some_and(|b| b.contains(p)));
+        if resp.drag_started() && on_band(resp.interact_pointer_pos()) {
+            self.caption_drag = true;
+        }
+        if !self.caption_drag {
+            if resp.hovered() && on_band(resp.hover_pos()) {
+                resp.ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
+            }
+            return;
+        }
+        if !resp.dragged() {
+            self.caption_drag = false;
+            return;
+        }
+        let dy = resp.drag_delta().y / img.height();
+        if dy != 0.0 {
+            let style = &mut self.project.caption_style;
+            style.set_center(style.center() + dy);
+            self.project.touch();
+        }
+        resp.ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
     }
 
     /// Dragging the preview moves the visible part of a cropped clip.
