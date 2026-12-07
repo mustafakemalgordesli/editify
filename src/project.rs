@@ -992,6 +992,18 @@ impl Project {
         self.clips.iter().map(Clip::timeline_len).sum()
     }
 
+    /// How far the timeline has anything: the clips, and speech takes,
+    /// titles or overlays that run past them (so they can be seen).
+    pub fn timeline_extent(&self) -> f64 {
+        let ends = self
+            .voiceovers
+            .iter()
+            .map(|v| v.end())
+            .chain(self.titles.iter().map(|t| t.end))
+            .chain(self.pips.iter().map(|p| p.end()));
+        ends.fold(self.duration(), f64::max)
+    }
+
     pub fn index_of(&self, id: u64) -> Option<usize> {
         self.clips.iter().position(|c| c.id == id)
     }
@@ -1164,6 +1176,19 @@ pub fn black_frame() -> anyhow::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_view_reaches_takes_past_the_clips() {
+        let mut p = project(); // 14 s of clips
+        assert_eq!(p.timeline_extent(), 14.0);
+        p.add_voiceover(crate::voiceover::Voiceover {
+            start: 10.0,
+            duration: 30.0,
+            ..Default::default()
+        });
+        assert_eq!(p.timeline_extent(), 40.0);
+        assert_eq!(p.duration(), 14.0, "the export still ends with the clips");
+    }
 
     #[test]
     fn black_picture_covers_the_sound() {

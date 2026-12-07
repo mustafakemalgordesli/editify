@@ -60,7 +60,16 @@ impl Default for View {
     }
 }
 
+/// Zoomed all the way out, at least this much of the timeline shows
+/// (seconds), however short the video is.
+pub const MIN_VISIBLE: f64 = 300.0;
+
 impl View {
+    /// Smallest zoom: the whole timeline, or [`MIN_VISIBLE`] if that's longer.
+    pub fn min_zoom(total: f64) -> f32 {
+        (total.max(5.0) / MIN_VISIBLE).min(1.0) as f32
+    }
+
     /// Pixels per second for a track `width` px wide showing a `total`-second video.
     pub fn pps(&self, width: f32, total: f64) -> f32 {
         width / total.max(5.0) as f32 * self.zoom
@@ -71,7 +80,7 @@ impl View {
     }
 
     pub fn clamp(&mut self, width: f32, total: f64) {
-        self.zoom = self.zoom.clamp(1.0, MAX_ZOOM);
+        self.zoom = self.zoom.clamp(Self::min_zoom(total), MAX_ZOOM);
         let max_scroll = (total.max(5.0) - self.visible(width, total)).max(0.0);
         self.scroll = self.scroll.clamp(0.0, max_scroll);
     }
@@ -276,10 +285,11 @@ impl EditorApp {
         }
 
         // Right: zoom.
+        let min_zoom = View::min_zoom(self.project.timeline_extent());
         let mut right = zone(ui, row, egui::Layout::right_to_left(egui::Align::Center));
         if right
             .add(tool(Icon::Fit))
-            .on_hover_text(l("Tüm videoyu göster", "Show the whole video"))
+            .on_hover_text(l("Tümünü göster", "Show everything"))
             .clicked()
         {
             self.timeline_view = View::default();
@@ -294,7 +304,7 @@ impl EditorApp {
         right.spacing_mut().slider_width = 110.0;
         right
             .add(
-                egui::Slider::new(&mut self.timeline_view.zoom, 1.0..=MAX_ZOOM)
+                egui::Slider::new(&mut self.timeline_view.zoom, min_zoom..=MAX_ZOOM)
                     .logarithmic(true)
                     .show_value(false),
             )
@@ -312,7 +322,7 @@ impl EditorApp {
             .on_hover_text(l("Uzaklaştır", "Zoom out"))
             .clicked()
         {
-            self.timeline_view.zoom = (self.timeline_view.zoom / 1.5).max(1.0);
+            self.timeline_view.zoom = (self.timeline_view.zoom / 1.5).max(min_zoom);
         }
         ui.add_space(4.0);
     }
@@ -324,6 +334,8 @@ impl EditorApp {
         painter.rect_filled(rect, 8.0, super::theme::track_bg(ui.visuals()));
 
         let dur = self.project.duration();
+        // The view spans takes, titles and overlays past the clips too.
+        let span = self.project.timeline_extent();
         let width = rect.width() - 2.0 * PAD;
         let x0 = rect.left() + PAD;
         let pointer = ui.input(|i| i.pointer.interact_pos());
@@ -331,10 +343,10 @@ impl EditorApp {
         // Zoom (Ctrl/⌘ + wheel or pinch) around the pointer; plain wheel pans.
         if let Some(p) = pointer.filter(|p| rect.contains(*p)) {
             let (zoom, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta));
-            let pps = self.timeline_view.pps(width, dur) as f64;
+            let pps = self.timeline_view.pps(width, span) as f64;
             if zoom != 1.0 {
                 let anchor = self.timeline_view.scroll + (p.x - x0) as f64 / pps;
-                self.timeline_view.zoom_at(zoom, anchor, width, dur);
+                self.timeline_view.zoom_at(zoom, anchor, width, span);
             } else if scroll != egui::Vec2::ZERO {
                 let d = if scroll.x.abs() > scroll.y.abs() {
                     scroll.x
@@ -345,14 +357,14 @@ impl EditorApp {
             }
         }
         if self.playing {
-            self.timeline_view.follow(self.playhead, width, dur);
+            self.timeline_view.follow(self.playhead, width, span);
         }
-        self.timeline_view.clamp(width, dur);
+        self.timeline_view.clamp(width, span);
         let view = self.timeline_view;
-        let pps = view.pps(width, dur);
+        let pps = view.pps(width, span);
         let x_of = |t: f64| x0 + ((t - view.scroll) as f32) * pps;
         let t_of = |x: f32| (view.scroll + ((x - x0) / pps) as f64).max(0.0);
-        let visible_end = view.scroll + view.visible(width, dur);
+        let visible_end = view.scroll + view.visible(width, span);
 
         // Ruler
         let step = ruler_step(pps);
@@ -1628,9 +1640,10 @@ mod tests {
         };
         v.clamp(w, total);
         assert_eq!(v.scroll, 90.0); // 10 s visible, so at most 90
-        v.zoom = 0.2;
+        // Zoomed out past the video: down to 5 minutes on screen, no scrolling.
+        v.zoom = 0.01;
         v.clamp(w, total);
-        assert_eq!((v.zoom, v.scroll), (1.0, 0.0));
+        assert!((v.visible(w, total) - MIN_VISIBLE).abs() < 0.01 && v.scroll == 0.0);
         let mut v = View {
             zoom: 10.0,
             scroll: 0.0,
