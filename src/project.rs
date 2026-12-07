@@ -909,6 +909,57 @@ impl Project {
 
     /// All captions mapped to the output timeline: `(start, end, text)`.
     /// Parts trimmed away are cut off; fully hidden captions are skipped.
+    /// Replaces every subtitle with `cues` (timeline seconds, e.g. from an
+    /// .srt file). Each cue goes onto the clips it plays over, in their
+    /// source time, so it stays with the picture when clips are edited; a
+    /// cue across a cut is split between the two clips. Returns how many
+    /// cues were placed and how many fell outside the clips.
+    pub fn import_captions(&mut self, cues: &[(f64, f64, String)]) -> (usize, usize) {
+        for c in &mut self.clips {
+            c.captions.clear();
+            c.caption_job = CaptionJob::Idle;
+        }
+        for v in &mut self.voiceovers {
+            v.captions.clear();
+        }
+        let (mut placed, mut skipped) = (0, 0);
+        for (a, b, text) in cues {
+            let mut start = 0.0;
+            let mut any = false;
+            for c in &mut self.clips {
+                let len = c.timeline_len();
+                let (t0, t1) = ((a - start).max(0.0), (b - start).min(len));
+                start += len;
+                // Reversed clips don't show subtitles; slivers are left out.
+                if c.reversed || t1 - t0 < 0.05 {
+                    continue;
+                }
+                let mut cap = Caption {
+                    words: vec![crate::subtitles::Word {
+                        text: String::new(),
+                        start: c.src_at(t0),
+                        end: c.src_at(t1),
+                    }],
+                };
+                cap.set_text(text);
+                if !cap.words.is_empty() {
+                    c.captions.push(cap);
+                    any = true;
+                }
+            }
+            if any {
+                placed += 1;
+            } else {
+                skipped += 1;
+            }
+        }
+        for c in &mut self.clips {
+            c.captions.sort_by(|x, y| x.start().total_cmp(&y.start()));
+        }
+        self.touch();
+        (placed, skipped)
+    }
+
     pub fn timeline_captions(&self) -> Vec<(f64, f64, String)> {
         let mut out = Vec::new();
         let mut start = 0.0;
@@ -1176,6 +1227,32 @@ pub fn black_frame() -> anyhow::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imported_subtitles_land_on_the_clips() {
+        let mut p = project(); // a: 0..10 s, b: 10..14 s
+        p.clips[1].in_s = 1.0; // b plays from 1 s of its file
+        p.clips[1].out_s = 5.0;
+        let cues = vec![
+            (1.0, 2.0, "bir iki".to_string()),
+            (9.0, 11.0, "kesimin üstünde".to_string()),
+            (20.0, 21.0, "videodan sonra".to_string()),
+        ];
+        assert_eq!(p.import_captions(&cues), (2, 1));
+        assert_eq!(p.clips[0].captions.len(), 2);
+        assert_eq!(
+            p.clips[1].captions.len(),
+            1,
+            "the cue across the cut is split"
+        );
+        let b = &p.clips[1].captions[0];
+        assert_eq!((b.start(), b.end()), (1.0, 2.0), "in b's source time");
+        // Back out in timeline time, as an .srt would be saved.
+        let out = p.timeline_captions();
+        assert_eq!(out[0], (1.0, 2.0, "bir iki".to_string()));
+        assert_eq!((out[1].0, out[1].1), (9.0, 10.0));
+        assert_eq!((out[2].0, out[2].1), (10.0, 11.0));
+    }
 
     #[test]
     fn the_view_reaches_takes_past_the_clips() {

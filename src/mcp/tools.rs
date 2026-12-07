@@ -1468,6 +1468,24 @@ pub(super) fn tools() -> &'static [Tool] {
                 }))
             },
         },
+        Tool {
+            name: "import_srt",
+            description: "Loads a SubRip .srt or WebVTT .vtt file as the project's subtitles \
+                (timeline time), replacing the existing ones. Each cue goes onto the clips it \
+                plays over; cues after the end of the timeline are left out.",
+            schema: || {
+                object(
+                    json!({"path": text("Absolute path of the .srt or .vtt file.")}),
+                    &["path"],
+                )
+            },
+            read_only: false,
+            destructive: true,
+            run: |ui, a| {
+                let path = abs_path(req_str(a, "path")?)?;
+                json(ui.edit(move |app| report(app, |app| app.import_subtitle_file(&path))))
+            },
+        },
         // ----- auto-cut -----
         Tool {
             name: "auto_cut",

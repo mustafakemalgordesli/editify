@@ -555,6 +555,63 @@ impl EditorApp {
         });
     }
 
+    /// Picks an .srt / .vtt file and puts its subtitles on the timeline.
+    pub(crate) fn open_srt(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter(l("Altyazı", "Subtitles"), crate::subtitles::SUBTITLE_EXTS)
+            .pick_file()
+        {
+            self.import_subtitle_file(&path);
+        }
+    }
+
+    /// Replaces the project's subtitles with those in an .srt / .vtt file,
+    /// in timeline time (undoable).
+    pub(crate) fn import_subtitle_file(&mut self, path: &std::path::Path) {
+        if self.caption_run.is_some() || self.autocut.is_some() {
+            self.error(l(
+                "Önce süren işin bitmesini bekleyin",
+                "Wait for the running job to finish first",
+            ));
+            return;
+        }
+        if self.project.clips.is_empty() {
+            self.error(l(
+                "Önce timeline'a video ya da ses ekleyin; altyazı onun üstüne yerleşir",
+                "Add a video or audio to the timeline first; the subtitles go over it",
+            ));
+            return;
+        }
+        let cues = std::fs::read(path)
+            .map_err(|e| e.to_string())
+            .and_then(|b| crate::subtitles::parse_srt(&String::from_utf8_lossy(&b)));
+        let cues = match cues {
+            Ok(c) => c,
+            Err(e) => {
+                self.error(t!(
+                    "Altyazı okunamadı: {}: {e}",
+                    "Couldn't read the subtitles: {}: {e}",
+                    path.display()
+                ));
+                return;
+            }
+        };
+        let (placed, skipped) = self.project.import_captions(&cues);
+        self.inspector_tab = crate::app::InspectorTab::Subtitles;
+        if skipped > 0 {
+            self.info(t!(
+                "{placed} altyazı yüklendi; {skipped} tanesi videonun bitişinden sonra olduğu için alınmadı",
+                "Loaded {placed} subtitle(s); {skipped} start after the video ends and were left out"
+            ));
+        } else {
+            self.info(t!(
+                "{placed} altyazı yüklendi (eski altyazıların yerine). Stil: Altyazı sekmesi",
+                "Loaded {placed} subtitle(s) (replacing the old ones). Style: Subtitles tab"
+            ));
+        }
+        self.seek(self.playhead);
+    }
+
     pub(crate) fn save_srt(&mut self) {
         let items = self.project.timeline_captions();
         if items.is_empty() {

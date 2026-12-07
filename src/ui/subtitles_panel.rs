@@ -83,6 +83,19 @@ impl EditorApp {
         {
             self.start_project_captions(&ctx);
         }
+        if ui
+            .add_enabled(
+                !running && !self.project.clips.is_empty(),
+                egui::Button::new(l("SRT dosyası yükle…", "Load an SRT file…")),
+            )
+            .on_hover_text(l(
+                "Hazır bir .srt ya da .vtt altyazıyı timeline'a yerleştirir (eskilerin yerine). Dosyayı pencereye sürükleyip bırakabilirsiniz de.",
+                "Puts a ready-made .srt or .vtt file on the timeline (replacing the old subtitles). You can also drop the file on the window.",
+            ))
+            .clicked()
+        {
+            self.open_srt();
+        }
         if !model::is_installed() && !running {
             ui.label(
                 RichText::new(l("İlk kullanımda konuşma tanıma modeli bir kez indirilir (~550 MB), sonra internetsiz çalışır.", "On first use the speech recognition model is downloaded once (~550 MB); after that it works offline."))
