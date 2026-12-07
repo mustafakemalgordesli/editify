@@ -675,6 +675,25 @@ impl EditorApp {
         true
     }
 
+    /// With no video on the timeline, adds a black picture `len` seconds
+    /// long so sound alone can be edited, previewed and exported.
+    fn black_under_sound(&mut self, len: f64) {
+        if !self.project.clips.is_empty() || len <= 0.0 {
+            return;
+        }
+        match crate::project::black_frame() {
+            Ok(path) => {
+                let id = self.project.add_black(path, len);
+                self.selected = Some(id);
+                self.seek(self.playhead);
+            }
+            Err(e) => self.error(t!(
+                "Siyah görüntü oluşturulamadı: {e}",
+                "Couldn't make the black picture: {e}"
+            )),
+        }
+    }
+
     /// Places audio files as speech tracks (voiceovers), one after another
     /// from timeline time `start`, once their lengths are read.
     pub(crate) fn add_speech(&mut self, paths: Vec<PathBuf>, start: f64) {
@@ -826,8 +845,10 @@ impl EditorApp {
                     m.duration = duration;
                     m.offset = 0.0;
                     self.info(t!("Müzik eklendi: {}", "Music added: {}", m.name()));
+                    let len = m.duration - m.offset;
                     self.project.music = Some(m);
                     self.project.touch();
+                    self.black_under_sound(len);
                 }
                 Loaded::Music(_, Err(e)) => {
                     self.error(t!("Müzik eklenemedi: {e}", "Couldn't add the music: {e}"))
@@ -858,6 +879,7 @@ impl EditorApp {
                         }
                     }
                     if added > 0 {
+                        self.black_under_sound(t);
                         self.inspector_tab = InspectorTab::Music;
                         self.info(t!(
                             "{added} konuşma kaydı eklendi. Altyazı için: Altyazı sekmesi → Altyazı oluştur",
@@ -1269,7 +1291,10 @@ impl EditorApp {
 
     fn show_frame(&mut self, ctx: &egui::Context, f: Frame) {
         self.shown_t = f.t;
-        let image = self.blend_transition(f.t, f.image);
+        let mut image = self.blend_transition(f.t, f.image);
+        if let Some((color, amount)) = self.project.edge_cover(f.t) {
+            crate::edge_fade::cover_pixels(image.as_raw_mut(), color, amount);
+        }
         match &mut self.texture {
             Some(t) => t.set(image, TextureOptions::LINEAR),
             None => self.texture = Some(ctx.load_texture("preview", image, TextureOptions::LINEAR)),

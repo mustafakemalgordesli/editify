@@ -27,6 +27,8 @@ pub struct Snapshot {
     pub voiceover_duck: f32,
     pub pips: Vec<crate::pip::Pip>,
     pub markers: Vec<f64>,
+    pub opening: crate::edge_fade::EdgeFade,
+    pub closing: crate::edge_fade::EdgeFade,
 }
 
 /// Whether two states are the same as far as the user's edits go.
@@ -40,6 +42,8 @@ pub fn same_edits(a: &Snapshot, b: &Snapshot) -> bool {
         && a.media == b.media
         && a.voiceover_duck == b.voiceover_duck
         && a.markers == b.markers
+        && a.opening == b.opening
+        && a.closing == b.closing
         && a.pips.len() == b.pips.len()
         && a.pips.iter().zip(&b.pips).all(|(x, y)| x.same_edit(y))
         && a.voiceovers.len() == b.voiceovers.len()

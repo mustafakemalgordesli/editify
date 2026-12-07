@@ -435,6 +435,10 @@ pub struct Project {
     next_voiceover_id: u64,
     /// How much the clips' sound is turned down under a voiceover (0..1).
     pub voiceover_duck: f32,
+    /// The whole video comes up from a colour at the start...
+    pub opening: crate::edge_fade::EdgeFade,
+    /// ...and goes down to one at the end.
+    pub closing: crate::edge_fade::EdgeFade,
     /// Text overlays, in timeline time.
     pub titles: Vec<crate::titles::Title>,
     next_title_id: u64,
@@ -571,7 +575,14 @@ impl Project {
             pips: self.pips.clone(),
             voiceover_duck: self.voiceover_duck,
             markers: self.markers.clone(),
+            opening: self.opening,
+            closing: self.closing,
         }
+    }
+
+    /// How much of the opening/closing colour covers the picture at `t`.
+    pub fn edge_cover(&self, t: f64) -> Option<(crate::edge_fade::EdgeColor, f32)> {
+        crate::edge_fade::cover_at(&self.opening, &self.closing, self.duration(), t)
     }
 
     /// Adds a marker at `t`, or removes the one already within `near` of it.
@@ -845,6 +856,25 @@ impl Project {
         self.touch();
     }
 
+    /// Adds a black picture `len` seconds long at the end, so sound added
+    /// without any video (speech, music) has a picture to play over.
+    /// `path` is a black image (see [`black_frame`]). Returns the clip id.
+    pub fn add_black(&mut self, path: PathBuf, len: f64) -> u64 {
+        let len = len.max(0.1);
+        let info = MediaInfo {
+            duration: len.max(crate::media::probe::STILL_LENGTH),
+            width: BLACK_SIZE.0,
+            height: BLACK_SIZE.1,
+            fps: 30.0,
+            has_audio: false,
+            hdr: None,
+            still: true,
+        };
+        self.add_with(path, info, |c| c.out_s = len);
+        self.touch();
+        self.next_id
+    }
+
     /// Adds a clip at timeline position `idx` (clamped).
     pub fn insert(&mut self, idx: usize, path: PathBuf, info: MediaInfo) {
         self.add(path, info);
@@ -1102,9 +1132,47 @@ impl CaptionSource {
     }
 }
 
+/// Size of the black picture used under sound-only projects.
+pub const BLACK_SIZE: (u32, u32) = (1920, 1080);
+
+/// A black image file for [`Project::add_black`], made once in the app's
+/// data folder.
+pub fn black_frame() -> anyhow::Result<PathBuf> {
+    use anyhow::Context;
+    let (w, h) = BLACK_SIZE;
+    let dir = crate::autosave::data_dir().join("media");
+    let path = dir.join(format!("black-{w}x{h}.png"));
+    if path.exists() {
+        return Ok(path);
+    }
+    std::fs::create_dir_all(&dir)?;
+    let tmp = dir.join(format!("black-{w}x{h}.tmp.png"));
+    let out = crate::util::ffmpeg()
+        .args(["-y", "-f", "lavfi", "-i"])
+        .arg(format!("color=c=black:s={w}x{h}"))
+        .args(["-frames:v", "1"])
+        .arg(&tmp)
+        .output()
+        .context("ffmpeg")?;
+    if !out.status.success() {
+        anyhow::bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    std::fs::rename(&tmp, &path)?;
+    Ok(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn black_picture_covers_the_sound() {
+        let mut p = Project::default();
+        p.add_black("black.png".into(), 7200.0);
+        assert_eq!(p.clips.len(), 1);
+        assert!(p.clips[0].info.still && !p.clips[0].plays_audio());
+        assert_eq!(p.duration(), 7200.0, "longer than a photo's usual limit");
+    }
 
     fn info(d: f64) -> MediaInfo {
         MediaInfo {

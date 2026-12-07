@@ -8,6 +8,7 @@ mod autocut;
 mod autosave;
 mod captions;
 mod cli;
+mod edge_fade;
 mod file_actions;
 mod fonts;
 mod history;

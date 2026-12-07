@@ -90,8 +90,12 @@ impl EditorApp {
             voiceover_duck,
             pips,
             markers,
+            opening,
+            closing,
         } = snapshot;
         self.project.markers = markers;
+        self.project.opening = opening;
+        self.project.closing = closing;
         self.project.set_pips(pips);
         if self
             .selected_pip

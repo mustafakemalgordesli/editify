@@ -28,6 +28,9 @@ pub struct Voiceover {
     /// trimming existed: then it's `offset + duration`).
     pub file_len: f64,
     pub volume_db: f32,
+    /// Sound fade at the take's start and end, seconds.
+    pub fade_in: f64,
+    pub fade_out: f64,
     /// Clean up the voice with the speech enhancement chain.
     pub enhance: bool,
     /// The enhancement analysis, computed in the background.
@@ -51,6 +54,8 @@ impl Default for Voiceover {
             offset: 0.0,
             file_len: 0.0,
             volume_db: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
             enhance: true,
             analysis: None,
             captions: Vec::new(),
@@ -77,6 +82,15 @@ impl Voiceover {
     /// File time at timeline time `t`.
     pub fn file_at(&self, t: f64) -> f64 {
         self.offset + t - self.start
+    }
+
+    /// The fades as played: each at most the take's length, together no
+    /// longer than the take.
+    pub fn fades(&self) -> (f64, f64) {
+        let d = self.duration.max(0.0);
+        let fi = self.fade_in.clamp(0.0, d);
+        let fo = self.fade_out.clamp(0.0, d - fi);
+        (fi, fo)
     }
 
     /// Captions inside the played window, with their index.
@@ -117,6 +131,9 @@ impl Voiceover {
         after.offset = self.file_at(t);
         after.duration = self.end() - t;
         after.caption_job = Default::default();
+        // The fades stay at the take's outer ends, not at the cut.
+        after.fade_in = 0.0;
+        self.fade_out = 0.0;
         self.duration = t - self.start;
         Some(after)
     }
@@ -130,9 +147,33 @@ impl Voiceover {
             && self.offset == o.offset
             && self.file_len == o.file_len
             && self.volume_db == o.volume_db
+            && self.fade_in == o.fade_in
+            && self.fade_out == o.fade_out
             && self.enhance == o.enhance
             && self.captions == o.captions
     }
+}
+
+/// Rows for drawing `takes` so overlapping ones don't cover each other:
+/// each take's row (in `takes` order) and the number of rows. Takes go,
+/// earliest first, into the lowest row that's free at their start.
+pub fn rows(takes: &[Voiceover]) -> (Vec<usize>, usize) {
+    let mut order: Vec<usize> = (0..takes.len()).collect();
+    order.sort_by(|&a, &b| takes[a].start.total_cmp(&takes[b].start).then(a.cmp(&b)));
+    let mut row_end: Vec<f64> = Vec::new();
+    let mut row = vec![0; takes.len()];
+    for i in order {
+        let v = &takes[i];
+        // A touching take (one ends where the next starts) shares the row.
+        let free = row_end.iter().position(|&end| end <= v.start + 1e-3);
+        let r = free.unwrap_or_else(|| {
+            row_end.push(0.0);
+            row_end.len() - 1
+        });
+        row_end[r] = v.end();
+        row[i] = r;
+    }
+    (row, row_end.len())
 }
 
 /// Shortest piece a trim or split leaves, seconds.
@@ -165,6 +206,23 @@ pub fn input_args(takes: &[&Voiceover], t0: f64) -> Vec<String> {
     a
 }
 
+/// `afade` filters for a take whose stream starts `into` seconds into the
+/// take (empty without fades). Starting inside the fade-in, the rest of it
+/// is played as a shorter fade.
+fn fade_filters(v: &Voiceover, into: f64) -> String {
+    let (fi, fo) = v.fades();
+    let mut f = String::new();
+    if fi > 0.005 && into < fi {
+        f.push_str(&format!(",afade=t=in:st=0:d={}", num(fi - into)));
+    }
+    let left = v.duration - into;
+    if fo > 0.005 && left > 0.0 {
+        let st = (left - fo).max(0.0);
+        f.push_str(&format!(",afade=t=out:st={}:d={}", num(st), num(left - st)));
+    }
+    f
+}
+
 /// Filters that lay `takes` (inputs from `first_input` on) over the clips'
 /// sound `[clips]` into `[out]`, for a stream starting at `t0` that lasts
 /// `len` seconds. The clips' sound ducks under the takes by `duck` (0..1).
@@ -195,6 +253,7 @@ pub fn mix(
         if v.volume_db.abs() > 0.01 {
             g.push_str(&format!(",volume={}dB", num(v.volume_db as f64)));
         }
+        g.push_str(&fade_filters(v, (t0 - v.start).max(0.0)));
         g.push_str(&format!(",adelay={delay_ms}:all=1[vo{k}];"));
         labels.push_str(&format!("[vo{k}]"));
     }
@@ -278,6 +337,51 @@ mod tests {
             "{g}"
         );
         assert!(g.contains("[vo0]anull,apad"));
+    }
+
+    #[test]
+    fn fades_shape_the_take() {
+        let mut a = take(2.0, 3.0);
+        assert_eq!(fade_filters(&a, 0.0), "", "no fades: no filters");
+        a.fade_in = 0.5;
+        a.fade_out = 1.0;
+        let g = mix(&[&a], 0, "ca", "out", 0.0, 10.0, 0.0);
+        assert!(
+            g.contains("afade=t=in:st=0:d=0.5,afade=t=out:st=2:d=1,adelay=2000"),
+            "{g}"
+        );
+        // Starting 2.5 s into the take: past the fade-in, inside the fade-out.
+        assert_eq!(fade_filters(&a, 2.5), ",afade=t=out:st=0:d=0.5");
+        // Fades longer than the take are cut down to fit it.
+        a.fade_in = 5.0;
+        assert_eq!(a.fades(), (3.0, 0.0));
+    }
+
+    #[test]
+    fn overlapping_takes_get_their_own_rows() {
+        // a and b overlap; c follows a right after; d overlaps nothing.
+        let takes = [
+            take(0.0, 4.0),
+            take(2.0, 4.0),
+            take(4.0, 1.0),
+            take(10.0, 1.0),
+        ];
+        assert_eq!(rows(&takes), (vec![0, 1, 0, 0], 2));
+        assert_eq!(rows(&[]), (vec![], 0));
+        // Split pieces touch, so they stay on one row.
+        let mut a = take(0.0, 4.0);
+        let b = a.split_at(2.0).unwrap();
+        assert_eq!(rows(&[a, b]), (vec![0, 0], 1));
+    }
+
+    #[test]
+    fn splitting_keeps_fades_at_the_outer_ends() {
+        let mut a = take(0.0, 4.0);
+        a.fade_in = 0.5;
+        a.fade_out = 0.8;
+        let b = a.split_at(2.0).unwrap();
+        assert_eq!((a.fade_in, a.fade_out), (0.5, 0.0));
+        assert_eq!((b.fade_in, b.fade_out), (0.0, 0.8));
     }
 
     #[test]
