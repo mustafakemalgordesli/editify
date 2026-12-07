@@ -211,7 +211,15 @@ impl EditorApp {
         let mut sync = false;
         let mut split = false;
         let v = &mut self.project.voiceovers[i];
-        let before = (v.start, v.volume_db, v.enhance, v.offset, v.duration);
+        let before = (
+            v.start,
+            v.volume_db,
+            v.enhance,
+            v.offset,
+            v.duration,
+            v.fade_in,
+            v.fade_out,
+        );
         egui::Grid::new("take")
             .num_columns(2)
             .spacing([8.0, 4.0])
@@ -266,6 +274,31 @@ impl EditorApp {
                     egui::Slider::new(&mut v.volume_db, -20.0..=12.0)
                         .max_decimals(0)
                         .suffix(" dB"),
+                );
+                ui.end_row();
+                let max = crate::project::MAX_FADE.min(v.duration);
+                ui.label(l("Ses girişi", "Fade in")).on_hover_text(l(
+                    "Kaydın başında sesin sessizlikten yükselme süresi (kesimlerde tıklamayı önler)",
+                    "How long the sound takes to rise from silence at the take's start (avoids clicks at cuts)",
+                ));
+                ui.add(
+                    egui::DragValue::new(&mut v.fade_in)
+                        .range(0.0..=max)
+                        .speed(0.02)
+                        .max_decimals(2)
+                        .suffix(l(" sn", " s")),
+                );
+                ui.end_row();
+                ui.label(l("Ses çıkışı", "Fade out")).on_hover_text(l(
+                    "Kaydın sonunda sesin sessizliğe inme süresi",
+                    "How long the sound takes to fall to silence at the take's end",
+                ));
+                ui.add(
+                    egui::DragValue::new(&mut v.fade_out)
+                        .range(0.0..=max)
+                        .speed(0.02)
+                        .max_decimals(2)
+                        .suffix(l(" sn", " s")),
                 );
                 ui.end_row();
             });
@@ -337,7 +370,16 @@ impl EditorApp {
             }
             _ => {}
         }
-        let changed = before != (v.start, v.volume_db, v.enhance, v.offset, v.duration);
+        let changed = before
+            != (
+                v.start,
+                v.volume_db,
+                v.enhance,
+                v.offset,
+                v.duration,
+                v.fade_in,
+                v.fade_out,
+            );
         ui.horizontal(|ui| {
             if ui
                 .button(l("Altyazı oluştur", "Create subtitles"))

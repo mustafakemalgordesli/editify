@@ -722,6 +722,17 @@ impl EditorApp {
         }
         ui.separator();
 
+        // ---- opening of the whole video (first clip) ----
+        if idx == 0 {
+            ui.label(RichText::new(l("Video açılışı", "Video opening")).bold())
+                .on_hover_text(l(
+                    "Videonun en başı: görüntü renkten açılır, ses yükselir",
+                    "The very start of the video: the picture comes up from a colour, the sound rises",
+                ));
+            changed |= edge_fade_ui(ui, &mut self.project.opening, true);
+            ui.separator();
+        }
+
         // ---- transition into the next clip ----
         ui.label(RichText::new(l("Sonraki klibe geçiş", "Transition to next clip")).bold());
         if idx + 1 < n {
@@ -784,12 +795,19 @@ impl EditorApp {
         } else {
             ui.label(
                 RichText::new(l(
-                    "Son klipten sonra geçiş yok.",
-                    "There's no transition after the last clip.",
+                    "Son klip: videonun kapanışı aşağıda.",
+                    "Last clip: the video's closing is below.",
                 ))
                 .small()
                 .color(ui.visuals().weak_text_color()),
             );
+            ui.separator();
+            ui.label(RichText::new(l("Video kapanışı", "Video closing")).bold())
+                .on_hover_text(l(
+                    "Videonun en sonu: görüntü renge kapanır, ses alçalır",
+                    "The very end of the video: the picture goes down to a colour, the sound falls",
+                ));
+            changed |= edge_fade_ui(ui, &mut self.project.closing, false);
         }
         ui.separator();
 
@@ -1035,4 +1053,23 @@ fn empty_state(ui: &mut egui::Ui) {
             .color(weak),
         );
     });
+}
+
+/// Controls for the video's opening or closing; true if changed.
+fn edge_fade_ui(ui: &mut egui::Ui, f: &mut crate::edge_fade::EdgeFade, opening: bool) -> bool {
+    use crate::edge_fade::{EdgeColor, MAX_EDGE};
+    let before = *f;
+    ui.horizontal(|ui| {
+        for c in EdgeColor::ALL {
+            ui.selectable_value(&mut f.color, c, c.label(opening));
+        }
+    });
+    if f.color != EdgeColor::None {
+        ui.add(
+            egui::Slider::new(&mut f.duration, 0.1..=MAX_EDGE)
+                .suffix(l(" sn", " s"))
+                .max_decimals(1),
+        );
+    }
+    *f != before
 }

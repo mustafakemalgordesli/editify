@@ -280,6 +280,13 @@ pub(crate) fn sanitize_voiceover(v: &mut crate::voiceover::Voiceover) {
     } else {
         0.0
     };
+    for f in [&mut v.fade_in, &mut v.fade_out] {
+        *f = if f.is_finite() {
+            f.clamp(0.0, crate::project::MAX_FADE)
+        } else {
+            0.0
+        };
+    }
 }
 
 /// A clip's edits as JSON (the same fields a project file stores).
@@ -355,9 +362,17 @@ struct ProjectFile {
     pips: Vec<FilePip>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     markers: Vec<f64>,
+    #[serde(default, skip_serializing_if = "edge_off")]
+    opening: crate::edge_fade::EdgeFade,
+    #[serde(default, skip_serializing_if = "edge_off")]
+    closing: crate::edge_fade::EdgeFade,
     /// In a recovery file: the project file this autosave belongs to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     autosave_of: Option<PathBuf>,
+}
+
+fn edge_off(f: &crate::edge_fade::EdgeFade) -> bool {
+    !f.is_on()
 }
 
 fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
@@ -375,6 +390,8 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
         voiceovers: project.voiceovers.clone(),
         voiceover_duck: project.voiceover_duck,
         markers: project.markers.clone(),
+        opening: project.opening,
+        closing: project.closing,
         pips: project.pips.iter().map(file_pip).collect(),
     };
     Ok(serde_json::to_string_pretty(&file)?)
@@ -530,6 +547,13 @@ fn from_json(
         .filter(|m| m.is_finite() && *m >= 0.0)
         .collect();
     project.markers.sort_by(f64::total_cmp);
+    for (to, mut from) in [
+        (&mut project.opening, file.opening),
+        (&mut project.closing, file.closing),
+    ] {
+        from.sanitize();
+        *to = from;
+    }
     project.voiceover_duck = if file.voiceover_duck.is_finite() {
         file.voiceover_duck.clamp(0.0, 1.0)
     } else {

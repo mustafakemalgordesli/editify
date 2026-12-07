@@ -12,7 +12,9 @@ use crate::util::fmt_time;
 const RULER_H: f32 = 20.0;
 const PAD: f32 = 10.0;
 const MUSIC_LANE: f32 = 18.0;
-const VO_LANE: f32 = 18.0;
+const VO_LANE: f32 = 26.0;
+/// Height of each row when overlapping takes are stacked.
+const VO_ROW_STACKED: f32 = 20.0;
 const PIP_LANE: f32 = 18.0;
 /// Overlay lanes shrink to this when there are many tracks.
 const MIN_PIP_LANE: f32 = 8.0;
@@ -58,7 +60,16 @@ impl Default for View {
     }
 }
 
+/// Zoomed all the way out, at least this much of the timeline shows
+/// (seconds), however short the video is.
+pub const MIN_VISIBLE: f64 = 300.0;
+
 impl View {
+    /// Smallest zoom: the whole timeline, or [`MIN_VISIBLE`] if that's longer.
+    pub fn min_zoom(total: f64) -> f32 {
+        (total.max(5.0) / MIN_VISIBLE).min(1.0) as f32
+    }
+
     /// Pixels per second for a track `width` px wide showing a `total`-second video.
     pub fn pps(&self, width: f32, total: f64) -> f32 {
         width / total.max(5.0) as f32 * self.zoom
@@ -69,7 +80,7 @@ impl View {
     }
 
     pub fn clamp(&mut self, width: f32, total: f64) {
-        self.zoom = self.zoom.clamp(1.0, MAX_ZOOM);
+        self.zoom = self.zoom.clamp(Self::min_zoom(total), MAX_ZOOM);
         let max_scroll = (total.max(5.0) - self.visible(width, total)).max(0.0);
         self.scroll = self.scroll.clamp(0.0, max_scroll);
     }
@@ -274,10 +285,11 @@ impl EditorApp {
         }
 
         // Right: zoom.
+        let min_zoom = View::min_zoom(self.project.timeline_extent());
         let mut right = zone(ui, row, egui::Layout::right_to_left(egui::Align::Center));
         if right
             .add(tool(Icon::Fit))
-            .on_hover_text(l("Tüm videoyu göster", "Show the whole video"))
+            .on_hover_text(l("Tümünü göster", "Show everything"))
             .clicked()
         {
             self.timeline_view = View::default();
@@ -292,7 +304,7 @@ impl EditorApp {
         right.spacing_mut().slider_width = 110.0;
         right
             .add(
-                egui::Slider::new(&mut self.timeline_view.zoom, 1.0..=MAX_ZOOM)
+                egui::Slider::new(&mut self.timeline_view.zoom, min_zoom..=MAX_ZOOM)
                     .logarithmic(true)
                     .show_value(false),
             )
@@ -310,7 +322,7 @@ impl EditorApp {
             .on_hover_text(l("Uzaklaştır", "Zoom out"))
             .clicked()
         {
-            self.timeline_view.zoom = (self.timeline_view.zoom / 1.5).max(1.0);
+            self.timeline_view.zoom = (self.timeline_view.zoom / 1.5).max(min_zoom);
         }
         ui.add_space(4.0);
     }
@@ -322,6 +334,8 @@ impl EditorApp {
         painter.rect_filled(rect, 8.0, super::theme::track_bg(ui.visuals()));
 
         let dur = self.project.duration();
+        // The view spans takes, titles and overlays past the clips too.
+        let span = self.project.timeline_extent();
         let width = rect.width() - 2.0 * PAD;
         let x0 = rect.left() + PAD;
         let pointer = ui.input(|i| i.pointer.interact_pos());
@@ -329,10 +343,10 @@ impl EditorApp {
         // Zoom (Ctrl/⌘ + wheel or pinch) around the pointer; plain wheel pans.
         if let Some(p) = pointer.filter(|p| rect.contains(*p)) {
             let (zoom, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta));
-            let pps = self.timeline_view.pps(width, dur) as f64;
+            let pps = self.timeline_view.pps(width, span) as f64;
             if zoom != 1.0 {
                 let anchor = self.timeline_view.scroll + (p.x - x0) as f64 / pps;
-                self.timeline_view.zoom_at(zoom, anchor, width, dur);
+                self.timeline_view.zoom_at(zoom, anchor, width, span);
             } else if scroll != egui::Vec2::ZERO {
                 let d = if scroll.x.abs() > scroll.y.abs() {
                     scroll.x
@@ -343,14 +357,14 @@ impl EditorApp {
             }
         }
         if self.playing {
-            self.timeline_view.follow(self.playhead, width, dur);
+            self.timeline_view.follow(self.playhead, width, span);
         }
-        self.timeline_view.clamp(width, dur);
+        self.timeline_view.clamp(width, span);
         let view = self.timeline_view;
-        let pps = view.pps(width, dur);
+        let pps = view.pps(width, span);
         let x_of = |t: f64| x0 + ((t - view.scroll) as f32) * pps;
         let t_of = |x: f32| (view.scroll + ((x - x0) / pps) as f64).max(0.0);
-        let visible_end = view.scroll + view.visible(width, dur);
+        let visible_end = view.scroll + view.visible(width, span);
 
         // Ruler
         let step = ruler_step(pps);
@@ -413,10 +427,17 @@ impl EditorApp {
             TITLE_LANE + 3.0
         };
         // With voiceovers (or while recording), a lane under the clips shows the takes.
+        // Overlapping takes are stacked in rows, so each stays reachable.
+        let (vo_rows, vo_row_count) = crate::voiceover::rows(&self.project.voiceovers);
+        let vo_row_h = if vo_row_count > 1 {
+            VO_ROW_STACKED
+        } else {
+            VO_LANE
+        };
         let vo_lane = if self.project.voiceovers.is_empty() && self.recorder.is_none() {
             0.0
         } else {
-            VO_LANE + 3.0
+            vo_row_count.max(1) as f32 * (vo_row_h + 3.0)
         };
         // Each overlay (PiP) track gets a lane above the clips, track 0 lowest.
         // While files or a PiP are dragged, one more empty lane on top is the
@@ -595,15 +616,17 @@ impl EditorApp {
 
         // Voiceover takes.
         if vo_lane > 0.0 {
-            let (top, bottom) = (track.bottom() + 3.0, track.bottom() + 3.0 + VO_LANE);
+            let row_top = |row: usize| track.bottom() + 3.0 + row as f32 * (vo_row_h + 3.0);
+            let (top, bottom) = (row_top(0), row_top(0) + vo_row_h);
             let mut vo_move: Option<(usize, f64)> = None;
             // (take index, true = front edge, timeline time)
             let mut vo_trim: Option<(usize, bool, f64)> = None;
             let mut need = Vec::new();
             for (vi, v) in self.project.voiceovers.iter().enumerate() {
+                let y = row_top(vo_rows[vi]);
                 let r = Rect::from_min_max(
-                    pos2(x_of(v.start) + 1.0, top),
-                    pos2(x_of(v.end()).max(x_of(v.start) + 6.0) - 1.0, bottom),
+                    pos2(x_of(v.start) + 1.0, y),
+                    pos2(x_of(v.end()).max(x_of(v.start) + 6.0) - 1.0, y + vo_row_h),
                 );
                 if r.right() < rect.left() || r.left() > rect.right() {
                     continue;
@@ -611,7 +634,8 @@ impl EditorApp {
                 let resp =
                     ui.interact(r, ui.scope_id().with(("vo", v.id)), Sense::click_and_drag());
                 // Edge handles, on top of the body: drag to trim.
-                let edge = 6.0f32.min(r.width() / 4.0);
+                let edge = EDGE.min(r.width() / 4.0);
+                let mut edge_hot = Vec::new();
                 for front in [true, false] {
                     let er = if front {
                         Rect::from_min_max(r.min, pos2(r.left() + edge, r.bottom()))
@@ -625,6 +649,7 @@ impl EditorApp {
                     );
                     if er_resp.hovered() || er_resp.dragged() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                        edge_hot.push(er);
                     }
                     if er_resp.drag_started() {
                         self.selected_voiceover = Some(v.id);
@@ -665,6 +690,25 @@ impl EditorApp {
                     Some(_) => {}
                     None => need.push(v.path.clone()),
                 }
+                // Fades: the faded-out corner of the take is shaded.
+                let (fi, fo) = v.fades();
+                let shade = Color32::from_black_alpha(110);
+                if fi > 0.0 {
+                    let x = x_of(v.start + fi).min(r.right());
+                    track_painter.add(egui::Shape::convex_polygon(
+                        vec![r.left_top(), pos2(x, r.top()), r.left_bottom()],
+                        shade,
+                        Stroke::NONE,
+                    ));
+                }
+                if fo > 0.0 {
+                    let x = x_of(v.end() - fo).max(r.left());
+                    track_painter.add(egui::Shape::convex_polygon(
+                        vec![pos2(x, r.top()), r.right_top(), r.right_bottom()],
+                        shade,
+                        Stroke::NONE,
+                    ));
+                }
                 track_painter.with_clip_rect(r.shrink(2.0)).text(
                     pos2(r.left().max(rect.left() + PAD) + 4.0, r.center().y),
                     Align2::LEFT_CENTER,
@@ -676,6 +720,13 @@ impl EditorApp {
                     FontId::proportional(10.5),
                     Color32::WHITE,
                 );
+                for er in edge_hot {
+                    track_painter.rect_filled(
+                        er,
+                        CornerRadius::same(5),
+                        Color32::from_white_alpha(140),
+                    );
+                }
                 if self.selected_voiceover == Some(v.id) {
                     track_painter.rect_stroke(
                         r,
@@ -687,6 +738,13 @@ impl EditorApp {
                 if resp.clicked() || resp.drag_started() {
                     self.selected_voiceover = Some(v.id);
                     self.inspector_tab = crate::app::InspectorTab::Music;
+                }
+                // Like a clip: clicking a take also puts the playhead there,
+                // so S / the scissors cut the take right where it was clicked.
+                if resp.clicked()
+                    && let Some(p) = pointer
+                {
+                    seek_to = Some(t_of(p.x));
                 }
                 if resp.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -930,6 +988,8 @@ impl EditorApp {
 
             if resp.clicked() {
                 select = Some(c.id);
+                // A clicked clip is what S / Delete act on now, not a take.
+                self.selected_voiceover = None;
                 if let Some(p) = pointer {
                     seek_to = Some(t_of(p.x));
                 }
@@ -1100,6 +1160,126 @@ impl EditorApp {
                     add_transition = Some(i);
                 }
             }
+        }
+        // The video's opening (first clip's start) and closing (last clip's
+        // end): a band over the fade and a button just inside the clip.
+        let mut edge_click = None;
+        if self.drag_from.is_none() && self.trim_drag.is_none() && !self.project.clips.is_empty() {
+            let (a, b) =
+                crate::edge_fade::lengths(&self.project.opening, &self.project.closing, dur);
+            for opening in [true, false] {
+                let (len, at, inward) = if opening {
+                    (a, 0.0, 1.0f32)
+                } else {
+                    (b, dur, -1.0)
+                };
+                let x = x_of(at);
+                if x < rect.left() - 30.0 || x > rect.right() + 30.0 {
+                    continue;
+                }
+                if len > 0.0 {
+                    let (x1, x2) = (
+                        x_of(at.min(at + len * inward as f64)),
+                        x_of(at.max(at + len * inward as f64)),
+                    );
+                    let band = Rect::from_min_max(pos2(x1, track.top()), pos2(x2, track.bottom()));
+                    track_painter.rect_filled(
+                        band,
+                        CornerRadius::ZERO,
+                        Color32::from_black_alpha(70),
+                    );
+                }
+                let center = pos2(x + inward * 20.0, track.center().y);
+                let hit = Rect::from_center_size(center, vec2(18.0, 18.0));
+                let resp = ui.interact(
+                    hit,
+                    ui.scope_id().with(("edge_fade", opening)),
+                    Sense::click(),
+                );
+                if len > 0.0 || resp.hovered() {
+                    let col = if len > 0.0 {
+                        Color32::WHITE
+                    } else {
+                        Color32::from_white_alpha(200)
+                    };
+                    painter.circle_filled(center, 8.0, Color32::from_gray(30));
+                    painter.circle_stroke(center, 8.0, Stroke::new(1.5, col));
+                    if len > 0.0 {
+                        // A ramp: rising for the opening, falling for the closing.
+                        let (lo, hi) = (center.x - 4.5 * inward, center.x + 4.5 * inward);
+                        painter.add(Shape::convex_polygon(
+                            vec![
+                                pos2(lo, center.y + 4.0),
+                                pos2(hi, center.y - 4.0),
+                                pos2(hi, center.y + 4.0),
+                            ],
+                            col,
+                            Stroke::NONE,
+                        ));
+                    } else {
+                        painter.text(
+                            center,
+                            Align2::CENTER_CENTER,
+                            "+",
+                            FontId::proportional(13.0),
+                            col,
+                        );
+                    }
+                }
+                let f = if opening {
+                    &self.project.opening
+                } else {
+                    &self.project.closing
+                };
+                let tip = if f.is_on() {
+                    t!(
+                        "{}: {} ({} sn)",
+                        "{}: {} ({} s)",
+                        if opening {
+                            l("Açılış", "Opening")
+                        } else {
+                            l("Kapanış", "Closing")
+                        },
+                        f.color.label(opening),
+                        crate::util::num((len * 10.0).round() / 10.0)
+                    )
+                } else if opening {
+                    l(
+                        "Video açılışı ekle (siyahtan)",
+                        "Add a video opening (from black)",
+                    )
+                    .to_string()
+                } else {
+                    l(
+                        "Video kapanışı ekle (siyaha)",
+                        "Add a video closing (to black)",
+                    )
+                    .to_string()
+                };
+                if resp.on_hover_text(tip).clicked() {
+                    edge_click = Some(opening);
+                }
+            }
+        }
+        if let Some(opening) = edge_click {
+            let f = if opening {
+                &mut self.project.opening
+            } else {
+                &mut self.project.closing
+            };
+            if !f.is_on() {
+                f.color = crate::edge_fade::EdgeColor::Black;
+                f.duration = f.duration.max(0.1);
+                self.project.touch();
+            }
+            let i = if opening {
+                0
+            } else {
+                self.project.clips.len() - 1
+            };
+            select = Some(self.project.clips[i].id);
+            self.inspector_tab = crate::app::InspectorTab::Clip;
+            self.seek(self.playhead);
         }
         if let Some(i) = add_transition {
             let c = &mut self.project.clips[i];
@@ -1460,9 +1640,10 @@ mod tests {
         };
         v.clamp(w, total);
         assert_eq!(v.scroll, 90.0); // 10 s visible, so at most 90
-        v.zoom = 0.2;
+        // Zoomed out past the video: down to 5 minutes on screen, no scrolling.
+        v.zoom = 0.01;
         v.clamp(w, total);
-        assert_eq!((v.zoom, v.scroll), (1.0, 0.0));
+        assert!((v.visible(w, total) - MIN_VISIBLE).abs() < 0.01 && v.scroll == 0.0);
         let mut v = View {
             zoom: 10.0,
             scroll: 0.0,

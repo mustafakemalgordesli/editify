@@ -186,6 +186,11 @@ pub fn timeline_audio_args(project: &Project, t: f64) -> Option<Vec<String>> {
     if pip_audio.is_some() {
         a.extend(crate::pip::input_args(&pips, t));
     }
+    let af = crate::edge_fade::audio_filters(&project.opening, &project.closing, total, t);
+    if !af.is_empty() {
+        g = g.replace("[out]", "[edgea]");
+        g.push_str(&format!(";[edgea]{af}[out]"));
+    }
     a.extend(["-filter_complex".into(), g, "-map".into(), "[out]".into()]);
     Some(a)
 }
@@ -380,6 +385,15 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
             m.level_chain(0.0, total, total),
             mix(voice, "mus", m.duck, "outa")
         ));
+    }
+    // Opening and closing: over everything (titles and captions fade too).
+    let total = project.duration();
+    let vf = crate::edge_fade::video_filters(&project.opening, &project.closing, total);
+    if !vf.is_empty() {
+        // `[outv]` and `[outa]` are only ever outputs, so they can be renamed.
+        let af = crate::edge_fade::audio_filters(&project.opening, &project.closing, total, 0.0);
+        g = g.replace("[outv]", "[edgev]").replace("[outa]", "[edgea]");
+        g.push_str(&format!(";[edgev]{vf}[outv];[edgea]{af}[outa]"));
     }
     g
 }
@@ -903,6 +917,153 @@ mod tests {
             "duration {}",
             info.duration
         );
+    }
+
+    /// The video's opening and closing, with a transition in between.
+    /// Renders with ffmpeg: `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn opening_and_closing_export() {
+        use crate::edge_fade::{EdgeColor, EdgeFade};
+        use crate::media::probe::probe;
+
+        let dir = std::env::temp_dir().join("editify_edges");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src.mp4");
+        assert!(
+            command("ffmpeg")
+                .args(["-y", "-loglevel", "error", "-f", "lavfi", "-i"])
+                .arg("color=c=0x808080:s=320x240:r=30:d=4")
+                .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=4"])
+                .args(["-shortest", "-pix_fmt", "yuv420p"])
+                .arg(&src)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut p = Project::default();
+        p.add(src.clone(), probe(&src).unwrap());
+        p.add(src.clone(), probe(&src).unwrap());
+        p.clips[0].transition.kind = crate::media::transition::TransitionKind::Fade;
+        p.opening = EdgeFade {
+            color: EdgeColor::Black,
+            duration: 1.0,
+        };
+        p.closing = EdgeFade {
+            color: EdgeColor::White,
+            duration: 1.0,
+        };
+
+        let out = dir.join("out.mp4");
+        let ok = command("ffmpeg")
+            .args(build_args(&p, &out, encoder::detect().unwrap()))
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let info = probe(&out).unwrap();
+        assert!(
+            (info.duration - 8.0).abs() < 0.2,
+            "duration {}",
+            info.duration
+        );
+
+        // Mean grey level of the exported picture at `t`.
+        let grey = |t: f64| {
+            let raw = command("ffmpeg")
+                .args(["-loglevel", "error", "-ss", &num(t), "-i"])
+                .arg(&out)
+                .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+                .output()
+                .unwrap()
+                .stdout;
+            raw.iter().map(|&v| v as f64).sum::<f64>() / raw.len() as f64
+        };
+        assert!(grey(0.0) < 20.0, "starts black: {}", grey(0.0));
+        assert!(
+            (grey(4.0) - 128.0).abs() < 20.0,
+            "middle untouched: {}",
+            grey(4.0)
+        );
+        assert!(grey(7.95) > 230.0, "ends white: {}", grey(7.95));
+        // The sound rises at the start too.
+        let level = |t: f64| {
+            let o = command("ffmpeg")
+                .args(["-hide_banner", "-ss", &num(t), "-t", "0.1", "-i"])
+                .arg(&out)
+                .args(["-af", "volumedetect", "-f", "null", "-"])
+                .output()
+                .unwrap();
+            let e = String::from_utf8_lossy(&o.stderr).into_owned();
+            let v = e.split("mean_volume: ").nth(1).unwrap();
+            v.split(' ').next().unwrap().parse::<f64>().unwrap()
+        };
+        assert!(
+            level(0.0) < level(4.0) - 10.0,
+            "{} vs {}",
+            level(0.0),
+            level(4.0)
+        );
+    }
+
+    /// Speech alone (no video): exported over the black picture. Renders
+    /// with ffmpeg: `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn speech_without_video_exports_over_black() {
+        use crate::media::probe::probe;
+
+        let dir = std::env::temp_dir().join("editify_black");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("speech.wav");
+        assert!(
+            command("ffmpeg")
+                .args(["-y", "-loglevel", "error", "-f", "lavfi", "-i"])
+                .arg("sine=frequency=300:duration=4")
+                .arg(&wav)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut p = Project::default();
+        p.add_voiceover(crate::voiceover::Voiceover {
+            path: wav,
+            duration: 4.0,
+            file_len: 4.0,
+            enhance: false,
+            fade_in: 0.5,
+            fade_out: 1.0,
+            ..Default::default()
+        });
+        p.add_black(crate::project::black_frame().unwrap(), 4.0);
+
+        let out = dir.join("out.mp4");
+        let ok = command("ffmpeg")
+            .args(build_args(&p, &out, encoder::detect().unwrap()))
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let info = probe(&out).unwrap();
+        assert_eq!((info.width, info.height), crate::project::BLACK_SIZE);
+        assert!(info.has_audio, "the speech is in the export");
+        assert!(
+            (info.duration - 4.0).abs() < 0.2,
+            "duration {}",
+            info.duration
+        );
+
+        // The picture is black.
+        let png = dir.join("frame.png");
+        render_still(&p, 2.0, &png, 64).unwrap();
+        let raw = command("ffmpeg")
+            .args(["-loglevel", "error", "-i"])
+            .arg(&png)
+            .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        assert!(!raw.is_empty() && raw.iter().all(|&v| v < 20));
     }
 
     #[test]
