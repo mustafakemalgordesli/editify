@@ -18,7 +18,7 @@ pub fn band_geometry(style: &CaptionStyle, w: u32, h: u32) -> (u32, u32) {
         .min(h)
         .max(2);
     let band_h = band_h + band_h % 2;
-    let center = style.position.center() * h as f32;
+    let center = style.center() * h as f32;
     let top = (center - band_h as f32 / 2.0).clamp(0.0, (h - band_h) as f32) as u32;
     (band_h, top & !1)
 }

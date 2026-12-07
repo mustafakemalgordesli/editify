@@ -60,6 +60,10 @@ pub struct CaptionStyle {
     /// Font size as a fraction of the video height.
     pub size: f32,
     pub position: Position,
+    /// Fine vertical adjustment on top of `position`, as a fraction of the
+    /// video height (positive moves down). Set by the height slider and by
+    /// dragging the subtitles in the preview.
+    pub offset: f32,
     pub uppercase: bool,
     /// Language used for new transcriptions.
     pub language: Language,
@@ -76,6 +80,7 @@ impl Default for CaptionStyle {
             outline: [0, 0, 0, 255],
             size: 0.055,
             position: Position::Bottom,
+            offset: 0.0,
             uppercase: true,
             // New projects transcribe in the interface language by default.
             font: crate::fonts::FontChoice::Montserrat,
@@ -84,6 +89,21 @@ impl Default for CaptionStyle {
             } else {
                 Language::Turkish
             },
+        }
+    }
+}
+
+impl CaptionStyle {
+    /// Vertical centre of the caption, as a fraction of the video height.
+    pub fn center(&self) -> f32 {
+        (self.position.center() + self.offset).clamp(0.03, 0.97)
+    }
+
+    /// Moves the caption so its centre is at `center` (fraction of height).
+    pub fn set_center(&mut self, center: f32) {
+        self.offset = center.clamp(0.03, 0.97) - self.position.center();
+        if self.offset.abs() < 1e-4 {
+            self.offset = 0.0;
         }
     }
 }
@@ -139,6 +159,19 @@ mod tests {
         assert!(!s.uppercase);
         assert_eq!(s.mode, Mode::Line);
         assert!(!s.reveal);
+        assert_eq!(s.offset, 0.0);
+    }
+
+    #[test]
+    fn height_moves_the_caption_and_stays_in_frame() {
+        let mut s = CaptionStyle::default();
+        assert_eq!(s.center(), Position::Bottom.center());
+        s.set_center(0.9);
+        assert!((s.center() - 0.9).abs() < 1e-6);
+        s.set_center(5.0);
+        assert!(s.center() <= 0.97);
+        s.set_center(Position::Bottom.center());
+        assert_eq!(s.offset, 0.0);
     }
 
     #[test]

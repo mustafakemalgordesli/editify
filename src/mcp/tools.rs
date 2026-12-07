@@ -1428,6 +1428,7 @@ pub(super) fn tools() -> &'static [Tool] {
             name: "update_caption_style",
             description: "Changes how subtitles look (same fields as caption_style in \
                 get_project_state: mode, reveal, text/highlight/outline colours, size, position, \
+                offset (fine vertical shift as a fraction of the video height, + is down), \
                 uppercase, language, font).",
             schema: || {
                 use crate::subtitles::style::Position;

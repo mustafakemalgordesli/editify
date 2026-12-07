@@ -249,6 +249,7 @@ impl EditorApp {
     }
 
     pub(crate) fn save_to(&mut self, path: PathBuf) -> bool {
+        self.commit_caption_edit();
         match project_file::save(&self.project, &path) {
             Ok(()) => {
                 self.saved = self.project.snapshot();
