@@ -439,6 +439,9 @@ pub struct Project {
     pub opening: crate::edge_fade::EdgeFade,
     /// ...and goes down to one at the end.
     pub closing: crate::edge_fade::EdgeFade,
+    /// Darkens the whole picture (0 = off, 0.25 = 25 %), under subtitles and
+    /// titles, so text over busy footage stays readable.
+    pub dim: f32,
     /// Text overlays, in timeline time.
     pub titles: Vec<crate::titles::Title>,
     next_title_id: u64,
@@ -577,6 +580,19 @@ impl Project {
             markers: self.markers.clone(),
             opening: self.opening,
             closing: self.closing,
+            dim: self.dim,
+        }
+    }
+
+    /// Most the picture can be darkened.
+    pub const MAX_DIM: f32 = 0.9;
+
+    /// [`Self::dim`], kept in range.
+    pub fn dim_amount(&self) -> f32 {
+        if self.dim.is_finite() {
+            self.dim.clamp(0.0, Self::MAX_DIM)
+        } else {
+            0.0
         }
     }
 
@@ -914,7 +930,17 @@ impl Project {
     /// source time, so it stays with the picture when clips are edited; a
     /// cue across a cut is split between the two clips. Returns how many
     /// cues were placed and how many fell outside the clips.
+    #[cfg(test)]
     pub fn import_captions(&mut self, cues: &[(f64, f64, String)]) -> (usize, usize) {
+        let cues: Vec<_> = cues
+            .iter()
+            .map(|(a, b, t)| (*a, *b, t.clone(), None))
+            .collect();
+        self.import_cues(&cues)
+    }
+
+    /// [`Self::import_captions`] with an optional translation per cue.
+    pub fn import_cues(&mut self, cues: &[(f64, f64, String, Option<String>)]) -> (usize, usize) {
         for c in &mut self.clips {
             c.captions.clear();
             c.caption_job = CaptionJob::Idle;
@@ -923,7 +949,7 @@ impl Project {
             v.captions.clear();
         }
         let (mut placed, mut skipped) = (0, 0);
-        for (a, b, text) in cues {
+        for (a, b, text, translation) in cues {
             let mut start = 0.0;
             let mut any = false;
             for c in &mut self.clips {
@@ -935,6 +961,7 @@ impl Project {
                     continue;
                 }
                 let mut cap = Caption {
+                    translation: translation.clone(),
                     words: vec![crate::subtitles::Word {
                         text: String::new(),
                         start: c.src_at(t0),
@@ -961,6 +988,14 @@ impl Project {
     }
 
     pub fn timeline_captions(&self) -> Vec<(f64, f64, String)> {
+        self.timeline_captions_bilingual()
+            .into_iter()
+            .map(|(s, e, t, _)| (s, e, t))
+            .collect()
+    }
+
+    /// [`Self::timeline_captions`] with each caption's translation.
+    pub fn timeline_captions_bilingual(&self) -> Vec<(f64, f64, String, Option<String>)> {
         let mut out = Vec::new();
         let mut start = 0.0;
         for c in &self.clips {
@@ -971,7 +1006,12 @@ impl Project {
             for cap in &c.captions {
                 let (s, e) = (cap.start().max(c.in_s), cap.end().min(c.out_s));
                 if e > s && !cap.words.is_empty() {
-                    out.push((start + c.tau_at(s), start + c.tau_at(e), cap.text()));
+                    out.push((
+                        start + c.tau_at(s),
+                        start + c.tau_at(e),
+                        cap.text(),
+                        cap.translation.clone(),
+                    ));
                 }
             }
             start += c.timeline_len();
@@ -983,6 +1023,7 @@ impl Project {
                     v.to_timeline(cap.start().max(a)),
                     v.to_timeline(cap.end().min(b)),
                     cap.text(),
+                    cap.translation.clone(),
                 ));
             }
         }
@@ -1449,15 +1490,18 @@ mod tests {
         };
         p.clips[0].captions = vec![
             Caption {
+                translation: None,
                 words: vec![w("önce", 0.5, 1.5)],
             }, // trimmed away
             Caption {
+                translation: None,
                 words: vec![w("bir", 2.5, 3.0), w("iki", 3.0, 4.0)],
             },
         ];
         p.clips[0].in_s = 2.0;
         p.clips[0].speed = 2.0;
         p.clips[1].captions = vec![Caption {
+            translation: None,
             words: vec![w("son", 1.0, 2.0)],
         }];
         let tl = p.timeline_captions();
@@ -1481,9 +1525,11 @@ mod tests {
         };
         p.clips[0].captions = vec![
             Caption {
+                translation: None,
                 words: vec![w("bir", 1.0, 1.5), w("ııı", 1.6, 2.0)],
             },
             Caption {
+                translation: None,
                 words: vec![w("iki", 6.0, 6.5)],
             },
         ];
@@ -1546,6 +1592,7 @@ mod tests {
         };
         let mut p = project();
         p.clips[0].captions = vec![Caption {
+            translation: None,
             words: vec![w("klip", 0.0, 10.0)],
         }];
         assert!(p.has_captions());
@@ -1554,6 +1601,7 @@ mod tests {
             start: 4.0,
             duration: 2.0,
             captions: vec![Caption {
+                translation: None,
                 words: vec![w("merhaba", 0.2, 0.8), w("dünya", 0.9, 1.5)],
             }],
             ..Default::default()

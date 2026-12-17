@@ -529,6 +529,7 @@ mod tests {
 
     fn words(at: &[(f64, f64)]) -> crate::subtitles::Caption {
         crate::subtitles::Caption {
+            translation: None,
             words: at
                 .iter()
                 .map(|&(start, end)| crate::subtitles::Word {

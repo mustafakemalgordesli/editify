@@ -58,7 +58,7 @@ impl VideoEncoder {
         }
         let mut a = vec!["-c:v".to_string(), self.ffmpeg_name().to_string()];
         let bitrate = format!("{}k", settings.video_kbps(w, h, fps));
-        let crf = settings.quality.crf().to_string();
+        let crf = settings.x264_crf().to_string();
         match self {
             Self::X264 => a.extend(["-preset", "medium", "-crf", &crf].map(String::from)),
             // allow_sw: fall back to the software encoder if the hardware one is busy.
@@ -87,7 +87,7 @@ impl VideoEncoder {
         match self {
             // x265's CRF scale sits ~4 above x264's for similar quality.
             Self::X264 => {
-                let crf = (settings.quality.crf() + 4).to_string();
+                let crf = (settings.x264_crf() + 4).min(51).to_string();
                 a.extend(["-preset", "medium", "-crf", &crf].map(String::from));
             }
             Self::VideoToolbox => a.extend(

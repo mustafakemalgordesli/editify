@@ -280,6 +280,15 @@ impl EditorApp {
                     );
                     // PiPs sit on the video, under subtitles and text (as in the export).
                     pip_hits = self.paint_pips(&painter, img);
+                    // Dimming: a dark layer over the picture, under subtitles and titles.
+                    let dim = self.project.dim_amount();
+                    if dim > 0.0 {
+                        painter.rect_filled(
+                            img,
+                            0.0,
+                            Color32::from_black_alpha((dim * 255.0).round() as u8),
+                        );
+                    }
                     if let Some(o) = &self.caption_overlay {
                         let band = Rect::from_min_size(
                             pos2(img.left(), img.top() + o.top * img.height()),

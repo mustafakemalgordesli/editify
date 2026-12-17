@@ -92,7 +92,9 @@ impl EditorApp {
             markers,
             opening,
             closing,
+            dim,
         } = snapshot;
+        self.project.dim = dim;
         self.project.markers = markers;
         self.project.opening = opening;
         self.project.closing = closing;

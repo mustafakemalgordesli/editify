@@ -406,8 +406,9 @@ pub(super) fn tools() -> &'static [Tool] {
         },
         Tool {
             name: "set_project_settings",
-            description: "Output shape and how footage fills it, and how much other sound is \
-                lowered under speech takes.",
+            description: "Output shape and how footage fills it, how much other sound is \
+                lowered under speech takes, and `dim`: a dark layer over the whole picture \
+                (under subtitles and titles) so text stays readable.",
             schema: || {
                 use crate::media::framing::{Fill, OutputFormat};
                 object(
@@ -415,6 +416,7 @@ pub(super) fn tools() -> &'static [Tool] {
                         "format": {"enum": names(&OutputFormat::ALL), "description": "Output aspect: Original, Vertical (9:16), Square (1:1) or Landscape (16:9)."},
                         "fill": {"enum": names(&[Fill::Crop, Fill::Blur]), "description": "When the footage doesn't match the format: crop it, or fit it over a blurred copy."},
                         "voiceover_duck": num("0..1: how much clip sound and music are lowered while a speech take plays."),
+                        "dim": num("0..0.9: how much the picture is darkened (0.25 = a 25 % black layer; 0 = off)."),
                     }),
                     &[],
                 )
@@ -433,7 +435,16 @@ pub(super) fn tools() -> &'static [Tool] {
                     .map(|v| parse(v, "fill"))
                     .transpose()?;
                 let duck = opt_f64(a, "voiceover_duck")?;
+                let dim = opt_f64(a, "dim")?;
+                if dim
+                    .is_some_and(|d| !(0.0..=crate::project::Project::MAX_DIM as f64).contains(&d))
+                {
+                    bail!("dim must be 0..0.9");
+                }
                 json(ui.edit(move |app| {
+                    if let Some(d) = dim {
+                        app.project.dim = d as f32;
+                    }
                     if let Some(f) = format {
                         app.project.format = f;
                     }
@@ -1352,7 +1363,7 @@ pub(super) fn tools() -> &'static [Tool] {
             name: "get_captions",
             description: "Subtitles of one clip or speech take (with indexes for edit_caption; \
                 times in the item's source seconds), or without arguments all subtitles in \
-                timeline time.",
+                timeline time. A bilingual subtitle also has its `translation`.",
             schema: || {
                 object(
                     json!({"kind": kind_schema(&["clip", "take"]), "id": int("Item id.")}),
@@ -1368,9 +1379,14 @@ pub(super) fn tools() -> &'static [Tool] {
                     let p = &app.project;
                     Ok(match (id, kind.as_str()) {
                         (None, _) => p
-                            .timeline_captions()
+                            .timeline_captions_bilingual()
                             .into_iter()
-                            .map(|(s, e, t)| json!({"start": s, "end": e, "text": t}))
+                            .map(|(s, e, t, tr)| match tr {
+                                Some(tr) => {
+                                    json!({"start": s, "end": e, "text": t, "translation": tr})
+                                }
+                                None => json!({"start": s, "end": e, "text": t}),
+                            })
                             .collect(),
                         (Some(id), "clip") => {
                             state::captions_json(&p.clips[clip_index(app, id)?].captions)
@@ -1385,11 +1401,13 @@ pub(super) fn tools() -> &'static [Tool] {
         },
         Tool {
             name: "edit_caption",
-            description: "Changes the words of one subtitle (index from get_captions). Empty text removes it.",
+            description: "Changes the words and/or the translation (second-language line) of \
+                one subtitle (index from get_captions). Empty text removes the subtitle; an \
+                empty translation removes the translation.",
             schema: || {
                 object(
-                    json!({"kind": kind_schema(&["clip", "take"]), "id": int("Item id."), "index": int("Caption index."), "text": text("New text.")}),
-                    &["kind", "id", "index", "text"],
+                    json!({"kind": kind_schema(&["clip", "take"]), "id": int("Item id."), "index": int("Caption index."), "text": text("New text (timing is kept)."), "translation": text("Second-language line shown under it when the style is bilingual.")}),
+                    &["kind", "id", "index"],
                 )
             },
             read_only: false,
@@ -1398,7 +1416,11 @@ pub(super) fn tools() -> &'static [Tool] {
                 let kind = req_str(a, "kind")?.to_string();
                 let id = req_u64(a, "id")?;
                 let index = req_u64(a, "index")? as usize;
-                let new_text = req_str(a, "text")?.to_string();
+                let new_text = opt_str(a, "text")?.map(str::to_string);
+                let translation = opt_str(a, "translation")?.map(|t| t.trim().to_string());
+                if new_text.is_none() && translation.is_none() {
+                    bail!("give `text` and/or `translation`");
+                }
                 json(ui.edit(move |app| {
                     let caps = match kind.as_str() {
                         "clip" => {
@@ -1414,10 +1436,15 @@ pub(super) fn tools() -> &'static [Tool] {
                     if index >= caps.len() {
                         bail!("no caption {index} (there are {})", caps.len());
                     }
-                    if new_text.trim().is_empty() {
-                        caps.remove(index);
-                    } else {
-                        caps[index].set_text(&new_text);
+                    if let Some(t) = translation {
+                        caps[index].translation = (!t.is_empty()).then_some(t);
+                    }
+                    match &new_text {
+                        Some(t) if t.trim().is_empty() => {
+                            caps.remove(index);
+                        }
+                        Some(t) => caps[index].set_text(t),
+                        None => {}
                     }
                     app.project.touch();
                     ok()
@@ -1429,13 +1456,20 @@ pub(super) fn tools() -> &'static [Tool] {
             description: "Changes how subtitles look (same fields as caption_style in \
                 get_project_state: mode, reveal, text/highlight/outline colours, size, position, \
                 offset (fine vertical shift as a fraction of the video height, + is down), \
-                uppercase, language, font).",
+                uppercase, language, font). Bilingual subtitles: bilingual (true shows each \
+                subtitle's translation as a second line), secondary_text (its RGBA colour, \
+                e.g. [255,214,10,255] yellow), secondary_size (its size relative to size, \
+                0.3..1.5, e.g. 0.7) and secondary_uppercase. Colours are [r,g,b,a] 0..255.",
             schema: || {
                 use crate::subtitles::style::Position;
                 object(
                     json!({"patch": {"type": "object", "additionalProperties": true, "properties": {
                         "position": {"enum": names(&Position::ALL)},
-                        "font": {"enum": names(&crate::fonts::FontChoice::ALL)}}}}),
+                        "font": {"enum": names(&crate::fonts::FontChoice::ALL)},
+                        "bilingual": {"type": "boolean"},
+                        "secondary_text": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 4, "maxItems": 4},
+                        "secondary_size": {"type": "number", "minimum": 0.3, "maximum": 1.5},
+                        "secondary_uppercase": {"type": "boolean"}}}}),
                     &["patch"],
                 )
             },
@@ -1444,7 +1478,12 @@ pub(super) fn tools() -> &'static [Tool] {
             run: |ui, a| {
                 let p = req_patch(a)?;
                 json(ui.edit(move |app| {
-                    app.project.caption_style = patch_value(&app.project.caption_style, &p)?;
+                    let style: crate::subtitles::style::CaptionStyle =
+                        patch_value(&app.project.caption_style, &p)?;
+                    if !(0.3..=1.5).contains(&style.secondary_size) {
+                        bail!("secondary_size must be 0.3..1.5");
+                    }
+                    app.project.caption_style = style;
                     app.project.touch();
                     ok()
                 }))
@@ -1452,10 +1491,11 @@ pub(super) fn tools() -> &'static [Tool] {
         },
         Tool {
             name: "export_srt",
-            description: "Writes all subtitles (timeline time) to a SubRip .srt file.",
+            description: "Writes all subtitles (timeline time) to a SubRip .srt file. With \
+                `bilingual` (default: the caption style's), each translation is the cue's second line.",
             schema: || {
                 object(
-                    json!({"path": text("Absolute path of the .srt file.")}),
+                    json!({"path": text("Absolute path of the .srt file."), "bilingual": boolean("Put translations on a second line.")}),
                     &["path"],
                 )
             },
@@ -1463,8 +1503,10 @@ pub(super) fn tools() -> &'static [Tool] {
             destructive: true,
             run: |ui, a| {
                 let path = abs_path(req_str(a, "path")?)?;
+                let bilingual = opt_bool(a, "bilingual")?;
                 json(ui.read(move |app| {
-                    report(app, |app| app.write_srt(&path))?;
+                    let bilingual = bilingual.unwrap_or(app.project.caption_style.bilingual);
+                    report(app, |app| app.write_srt_with(&path, bilingual))?;
                     Ok(json!({"ok": true, "file": path}))
                 }))
             },
@@ -1473,10 +1515,12 @@ pub(super) fn tools() -> &'static [Tool] {
             name: "import_srt",
             description: "Loads a SubRip .srt or WebVTT .vtt file as the project's subtitles \
                 (timeline time), replacing the existing ones. Each cue goes onto the clips it \
-                plays over; cues after the end of the timeline are left out.",
+                plays over; cues after the end of the timeline are left out. With `bilingual`, \
+                a cue's first line is its text and the next lines its translation (and the \
+                style is switched to bilingual).",
             schema: || {
                 object(
-                    json!({"path": text("Absolute path of the .srt or .vtt file.")}),
+                    json!({"path": text("Absolute path of the .srt or .vtt file."), "bilingual": boolean("Two-line cues: line 1 text, line 2 translation.")}),
                     &["path"],
                 )
             },
@@ -1484,7 +1528,110 @@ pub(super) fn tools() -> &'static [Tool] {
             destructive: true,
             run: |ui, a| {
                 let path = abs_path(req_str(a, "path")?)?;
-                json(ui.edit(move |app| report(app, |app| app.import_subtitle_file(&path))))
+                let bilingual = opt_bool(a, "bilingual")?.unwrap_or(false);
+                json(ui.edit(move |app| {
+                    report(app, |app| app.import_subtitle_file_with(&path, bilingual))
+                }))
+            },
+        },
+        Tool {
+            name: "align_script",
+            description: "Puts your script's exact words on the subtitles, timed by speech \
+                recognition. Run generate_captions first (and wait_for_jobs): its recognised \
+                words give the timing; this replaces their text with the script's (misheard, \
+                missing and extra words are lined up). Give `script` as text, one subtitle per \
+                line, optionally `Hello world | Merhaba` for a translation (bilingual \
+                subtitles), or `lines` as a list. With per_line false the words are grouped into \
+                subtitles automatically (translations are then ignored). Default: every clip and \
+                speech take with subtitles; or one item with kind and id. Undoable.",
+            schema: || {
+                object(
+                    json!({
+                        "script": text("The script: one subtitle per line; `text | translation` adds a second-language line."),
+                        "lines": {"type": "array", "description": "Instead of script: one entry per subtitle, a string or {text, translation}.", "items": {"anyOf": [
+                            {"type": "string"},
+                            {"type": "object", "properties": {"text": {"type": "string"}, "translation": {"type": "string"}}, "required": ["text"]}]}},
+                        "per_line": boolean("Each line is one subtitle (default true)."),
+                        "bilingual": boolean("Show translations (default: true when any line has one)."),
+                        "kind": kind_schema(&["clip", "take"]),
+                        "id": int("Only this clip or speech take."),
+                    }),
+                    &[],
+                )
+            },
+            read_only: false,
+            destructive: false,
+            run: |ui, a| {
+                use crate::subtitles::align::{Owner, ScriptLine, parse_lines};
+                let lines: Vec<ScriptLine> = match (opt_str(a, "script")?, a.get("lines")) {
+                    (Some(s), None | Some(Value::Null)) => parse_lines(s),
+                    (None, Some(Value::Array(items))) => items
+                        .iter()
+                        .map(|v| match v {
+                            Value::String(t) => Ok(ScriptLine {
+                                text: t.trim().into(),
+                                translation: None,
+                            }),
+                            Value::Object(o) => Ok(ScriptLine {
+                                text: o
+                                    .get("text")
+                                    .and_then(Value::as_str)
+                                    .context("each line needs `text`")?
+                                    .trim()
+                                    .into(),
+                                translation: o
+                                    .get("translation")
+                                    .and_then(Value::as_str)
+                                    .map(str::trim)
+                                    .filter(|t| !t.is_empty())
+                                    .map(String::from),
+                            }),
+                            _ => bail!("each line is a string or {{text, translation}}"),
+                        })
+                        .collect::<Result<_>>()?,
+                    (Some(_), Some(_)) => bail!("give `script` or `lines`, not both"),
+                    _ => bail!("give `script` (text) or `lines` (a list)"),
+                };
+                let lines: Vec<ScriptLine> =
+                    lines.into_iter().filter(|l| !l.text.is_empty()).collect();
+                let per_line = opt_bool(a, "per_line")?.unwrap_or(true);
+                let has_translation = per_line && lines.iter().any(|l| l.translation.is_some());
+                let bilingual = opt_bool(a, "bilingual")?.unwrap_or(has_translation);
+                let kind = opt_str(a, "kind")?.map(str::to_string);
+                let id = opt_u64(a, "id")?;
+                json(ui.edit(move |app| {
+                    if app.caption_run.is_some() {
+                        bail!("subtitles are still being made; wait_for_jobs first");
+                    }
+                    let only = match (kind.as_deref(), id) {
+                        (_, None) => None,
+                        (Some("take"), Some(id)) => Some(Owner::Take(take_index(app, id)?)),
+                        (None | Some("clip"), Some(id)) => Some(Owner::Clip(clip_index(app, id)?)),
+                        (Some(k), _) => bail!("unknown kind {k}"),
+                    };
+                    let r = app
+                        .project
+                        .align_script(&lines, per_line, only)
+                        .map_err(|e| anyhow!(e))?;
+                    app.project.caption_style.bilingual = bilingual;
+                    app.project.touch();
+                    let share = r.matched as f64 / r.words.max(1) as f64;
+                    let mut out = json!({
+                        "ok": true,
+                        "captions": r.captions,
+                        "script_words": r.words,
+                        "matched_words": r.matched,
+                        "recognised_words": r.heard,
+                        "bilingual": bilingual,
+                    });
+                    if share < 0.6 {
+                        out["warning"] = json!(format!(
+                            "only {:.0} % of the script's words were heard; check the result with get_captions and render_frame",
+                            share * 100.0
+                        ));
+                    }
+                    Ok(out)
+                }))
             },
         },
         // ----- auto-cut -----
@@ -1542,7 +1689,11 @@ pub(super) fn tools() -> &'static [Tool] {
         Tool {
             name: "update_export_settings",
             description: "Export settings: a `preset` (WhatsApp, Social, YouTube) and/or a `patch` \
-                of resolution, quality, frame_rate, codec (H264 = MP4, Hevc = smaller MP4, Gif).",
+                of resolution, quality, frame_rate, codec (H264 = MP4, Hevc = smaller MP4, Gif), \
+                crf (constant quality 0..51 on x264's scale, e.g. 20; overrides quality; null = \
+                use quality) and loudness_lufs (e.g. -14 for YouTube: the sound is measured in a \
+                first pass and normalised with ffmpeg loudnorm in the second, true peak -1.5 \
+                dBTP; null = off). A preset resets crf and loudness_lufs unless the patch sets them.",
             schema: || {
                 use crate::media::export_settings::{Codec, FrameRate, Quality, Resolution};
                 object(
@@ -1552,7 +1703,9 @@ pub(super) fn tools() -> &'static [Tool] {
                             "resolution": {"enum": names(&Resolution::ALL)},
                             "quality": {"enum": names(&Quality::ALL)},
                             "frame_rate": {"enum": names(&FrameRate::ALL)},
-                            "codec": {"enum": names(&Codec::ALL)}}},
+                            "codec": {"enum": names(&Codec::ALL)},
+                            "crf": {"type": ["integer", "null"], "minimum": 0, "maximum": 51},
+                            "loudness_lufs": {"type": ["integer", "null"], "minimum": -40, "maximum": -5}}},
                     }),
                     &[],
                 )
@@ -1574,6 +1727,7 @@ pub(super) fn tools() -> &'static [Tool] {
                     if let Some(p) = &p {
                         s = patch_value(&s, p)?;
                     }
+                    s.validate().map_err(|e| anyhow!(e))?;
                     app.project.export = s;
                     Ok(json!({"ok": true, "export_settings": s}))
                 }))

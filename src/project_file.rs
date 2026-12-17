@@ -358,6 +358,8 @@ struct ProjectFile {
     voiceovers: Vec<crate::voiceover::Voiceover>,
     #[serde(default)]
     voiceover_duck: f32,
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    dim: f32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pips: Vec<FilePip>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -369,6 +371,10 @@ struct ProjectFile {
     /// In a recovery file: the project file this autosave belongs to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     autosave_of: Option<PathBuf>,
+}
+
+fn is_zero_f32(v: &f32) -> bool {
+    *v == 0.0
 }
 
 fn edge_off(f: &crate::edge_fade::EdgeFade) -> bool {
@@ -389,6 +395,7 @@ fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
         media: project.media.clone(),
         voiceovers: project.voiceovers.clone(),
         voiceover_duck: project.voiceover_duck,
+        dim: project.dim_amount(),
         markers: project.markers.clone(),
         opening: project.opening,
         closing: project.closing,
@@ -554,6 +561,11 @@ fn from_json(
         from.sanitize();
         *to = from;
     }
+    project.dim = if file.dim.is_finite() {
+        file.dim.clamp(0.0, Project::MAX_DIM)
+    } else {
+        0.0
+    };
     project.voiceover_duck = if file.voiceover_duck.is_finite() {
         file.voiceover_duck.clamp(0.0, 1.0)
     } else {
@@ -735,6 +747,7 @@ mod tests {
         c.rotation = Rotation::R270;
         c.enhance = true;
         c.captions = vec![Caption {
+            translation: None,
             words: vec![crate::subtitles::Word {
                 text: "Merhaba".into(),
                 start: 2.0,

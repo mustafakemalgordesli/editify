@@ -568,6 +568,12 @@ impl EditorApp {
     /// Replaces the project's subtitles with those in an .srt / .vtt file,
     /// in timeline time (undoable).
     pub(crate) fn import_subtitle_file(&mut self, path: &std::path::Path) {
+        self.import_subtitle_file_with(path, false);
+    }
+
+    /// Like [`Self::import_subtitle_file`]; with `bilingual`, a cue's second
+    /// and later lines become its translation (and the style shows it).
+    pub(crate) fn import_subtitle_file_with(&mut self, path: &std::path::Path, bilingual: bool) {
         if self.caption_run.is_some() || self.autocut.is_some() {
             self.error(l(
                 "Önce süren işin bitmesini bekleyin",
@@ -584,7 +590,7 @@ impl EditorApp {
         }
         let cues = std::fs::read(path)
             .map_err(|e| e.to_string())
-            .and_then(|b| crate::subtitles::parse_srt(&String::from_utf8_lossy(&b)));
+            .and_then(|b| crate::subtitles::parse_srt_lines(&String::from_utf8_lossy(&b)));
         let cues = match cues {
             Ok(c) => c,
             Err(e) => {
@@ -596,7 +602,21 @@ impl EditorApp {
                 return;
             }
         };
-        let (placed, skipped) = self.project.import_captions(&cues);
+        let cues: Vec<_> = cues
+            .into_iter()
+            .map(|(a, b, mut lines)| {
+                if bilingual && lines.len() > 1 {
+                    let rest = lines.split_off(1).join(" ");
+                    (a, b, lines.remove(0), Some(rest))
+                } else {
+                    (a, b, lines.join(" "), None)
+                }
+            })
+            .collect();
+        if bilingual && cues.iter().any(|c| c.3.is_some()) {
+            self.project.caption_style.bilingual = true;
+        }
+        let (placed, skipped) = self.project.import_cues(&cues);
         self.inspector_tab = crate::app::InspectorTab::Subtitles;
         if skipped > 0 {
             self.info(t!(
@@ -639,8 +659,23 @@ impl EditorApp {
 
     /// Writes every subtitle, in timeline time, to an .srt file.
     pub(crate) fn write_srt(&mut self, path: &std::path::Path) {
+        let bilingual = self.project.caption_style.bilingual;
+        self.write_srt_with(path, bilingual);
+    }
+
+    /// Writes the subtitles; with `bilingual`, each translation goes on the
+    /// cue's second line.
+    pub(crate) fn write_srt_with(&mut self, path: &std::path::Path, bilingual: bool) {
         self.commit_caption_edit();
-        let items = self.project.timeline_captions();
+        let items: Vec<(f64, f64, String)> = self
+            .project
+            .timeline_captions_bilingual()
+            .into_iter()
+            .map(|(s, e, t, tr)| match tr.filter(|_| bilingual) {
+                Some(tr) => (s, e, format!("{t}\n{tr}")),
+                None => (s, e, t),
+            })
+            .collect();
         if items.is_empty() {
             self.error(l(
                 "Kaydedilecek altyazı yok",
