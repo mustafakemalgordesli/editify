@@ -9,14 +9,19 @@ use super::style::{CaptionStyle, Mode, Rgba, uppercase};
 const MAX_LINES: usize = 2;
 const LINE_SPACING: f32 = 1.15;
 const ACTIVE_SCALE: f32 = 1.1;
+/// Space between the main lines and the translation, in main-line font heights.
+const SECONDARY_GAP: f32 = 0.3;
 
 /// Where the caption band sits in a `w`x`h` frame: `(band height, top y)`.
 /// The band has a fixed size for a given style, so exports can stream it.
 pub fn band_geometry(style: &CaptionStyle, w: u32, h: u32) -> (u32, u32) {
     let px = font_px(style, w, h);
-    let band_h = ((px * (LINE_SPACING * MAX_LINES as f32 + 0.6)).ceil() as u32)
-        .min(h)
-        .max(2);
+    let mut lines = LINE_SPACING * MAX_LINES as f32 + 0.6;
+    if style.bilingual {
+        // Room for a two-line translation under the main lines.
+        lines += SECONDARY_GAP + style.secondary_scale() * LINE_SPACING * MAX_LINES as f32;
+    }
+    let band_h = ((px * lines).ceil() as u32).min(h).max(2);
     let band_h = band_h + band_h % 2;
     let center = style.center() * h as f32;
     let top = (center - band_h as f32 / 2.0).clamp(0.0, (h - band_h) as f32) as u32;
@@ -55,7 +60,8 @@ pub fn render(
     h: u32,
 ) -> Band {
     let (band_h, _) = band_geometry(style, w, h);
-    let mut px = font_px(style, w, h);
+    let base_px = font_px(style, w, h);
+    let mut px = base_px;
     let font = style.font.font();
     let max_w = w as f32 * 0.86;
 
@@ -136,13 +142,53 @@ pub fn render(
     };
     let (placed, n_lines) = placed;
 
+    // The translation line(s), wrapped on their own at their own size.
+    let translation = caption
+        .translation
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| style.bilingual && !t.is_empty())
+        .map(|t| {
+            if style.secondary_uppercase {
+                uppercase(t, super::Language::Auto)
+            } else {
+                t.to_string()
+            }
+        });
+    let (sec_lines, sec_px) = match &translation {
+        Some(t) => wrap_plain(&font, t, base_px * style.secondary_scale(), max_w),
+        None => (Vec::new(), 0.0),
+    };
+
     let (bw, bh) = (w as usize, band_h as usize);
     let mut fill = vec![0f32; bw * bh];
     let mut hi = vec![0f32; bw * bh];
+    let mut sec = vec![0f32; bw * bh];
     let line_h = px * LINE_SPACING;
     let ascent = font.as_scaled(PxScale::from(px)).ascent();
-    let block_h = line_h * (n_lines as f32 - 1.0) + px;
-    let top = (bh as f32 - block_h) / 2.0;
+    let main_h = line_h * (n_lines as f32 - 1.0) + px;
+    let gap = base_px * SECONDARY_GAP;
+    let sec_h = if sec_lines.is_empty() {
+        0.0
+    } else {
+        gap + sec_px * LINE_SPACING * (sec_lines.len() as f32 - 1.0) + sec_px
+    };
+    let top = (bh as f32 - main_h - sec_h) / 2.0;
+    let sec_ascent = font.as_scaled(PxScale::from(sec_px.max(1.0))).ascent();
+    for (j, line) in sec_lines.iter().enumerate() {
+        let lw = text_width(&font, sec_px, line);
+        let baseline = top + main_h + gap + j as f32 * sec_px * LINE_SPACING + sec_ascent;
+        draw_text(
+            &font,
+            sec_px,
+            line,
+            (w as f32 - lw) / 2.0,
+            baseline,
+            &mut sec,
+            bw,
+            bh,
+        );
+    }
 
     for p in &placed {
         // Word-by-word: words not yet spoken keep their place but aren't drawn.
@@ -190,9 +236,12 @@ pub fn render(
         }
     }
 
-    let rgba = compose(
+    // The translation is drawn as text of its own colour: merge it in.
+    let any_sec = sec.iter().any(|v| *v > 0.0);
+    let rgba = compose_with(
         &fill,
         &hi,
+        any_sec.then_some((sec.as_slice(), style.secondary_text)),
         bw,
         bh,
         px,
@@ -207,6 +256,35 @@ pub fn render(
         width: w,
         height: band_h,
         rgba,
+    }
+}
+
+/// Wraps plain `text` into at most [`MAX_LINES`] lines no wider than
+/// `max_w`, shrinking from `px` until it fits. Returns the lines and the size.
+fn wrap_plain(font: &FontRef, text: &str, mut px: f32, max_w: f32) -> (Vec<String>, f32) {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    loop {
+        let space = text_width(font, px, " ");
+        let mut lines: Vec<String> = Vec::new();
+        let mut line_w = 0.0;
+        for wd in &words {
+            let ww = text_width(font, px, wd);
+            match lines.last_mut() {
+                Some(line) if line_w + space + ww <= max_w => {
+                    line.push(' ');
+                    line.push_str(wd);
+                    line_w += space + ww;
+                }
+                _ => {
+                    lines.push(wd.to_string());
+                    line_w = ww;
+                }
+            }
+        }
+        if lines.len() <= MAX_LINES || px <= 8.0 {
+            return (lines, px);
+        }
+        px *= 0.9;
     }
 }
 
@@ -228,6 +306,19 @@ pub(crate) fn compose(
     px: f32,
     colors: Colors,
 ) -> Vec<u8> {
+    compose_with(fill, hi, None, bw, bh, px, colors)
+}
+
+/// [`compose`] with an optional third layer of text in its own colour.
+pub(crate) fn compose_with(
+    fill: &[f32],
+    hi: &[f32],
+    extra: Option<(&[f32], Rgba)>,
+    bw: usize,
+    bh: usize,
+    px: f32,
+    colors: Colors,
+) -> Vec<u8> {
     // Outline: dilate the combined text coverage with a disc.
     let r = (px * 0.13).max(2.0);
     let ri = r.ceil() as i32;
@@ -238,7 +329,12 @@ pub(crate) fn compose(
             (d <= r + 0.5).then(|| (dx, dy, (r + 0.5 - d).clamp(0.0, 1.0)))
         })
         .collect();
-    let text_cov: Vec<f32> = fill.iter().zip(hi).map(|(a, b)| (a + b).min(1.0)).collect();
+    let text_cov: Vec<f32> = fill
+        .iter()
+        .zip(hi)
+        .enumerate()
+        .map(|(i, (a, b))| (a + b + extra.map_or(0.0, |(e, _)| e[i])).min(1.0))
+        .collect();
     let mut stroke = vec![0f32; bw * bh];
     if colors.outline[3] > 0 || colors.shadow {
         for y in 0..bh {
@@ -283,6 +379,9 @@ pub(crate) fn compose(
         over(&mut px4, colors.outline, stroke[i]);
         over(&mut px4, colors.text, fill[i]);
         over(&mut px4, colors.highlight, hi[i]);
+        if let Some((e, col)) = extra {
+            over(&mut px4, col, e[i]);
+        }
         rgba[i * 4] = px4[0].round() as u8;
         rgba[i * 4 + 1] = px4[1].round() as u8;
         rgba[i * 4 + 2] = px4[2].round() as u8;
@@ -367,6 +466,7 @@ mod tests {
 
     fn cap(text: &str) -> Caption {
         Caption {
+            translation: None,
             words: text
                 .split(' ')
                 .enumerate()
@@ -470,6 +570,40 @@ mod tests {
                     .all(|p| p[3] == 0)
             );
         }
+    }
+
+    #[test]
+    fn translation_line_has_its_own_colour_and_size() {
+        let s = CaptionStyle {
+            bilingual: true,
+            ..CaptionStyle::default()
+        };
+        let mut c = cap("Hello world");
+        c.translation = Some("Merhaba dünya".into());
+        let b = render(&c, Some(0), &s, 1280, 720);
+        let rows = |col: Rgba| -> Vec<usize> {
+            (0..b.height as usize)
+                .filter(|y| {
+                    b.rgba[y * 1280 * 4..(y + 1) * 1280 * 4]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|p| p[3] == 255 && p[..3] == col[..3])
+                })
+                .collect()
+        };
+        let (white, yellow) = (rows(s.text), rows(s.secondary_text));
+        assert!(!white.is_empty() && !yellow.is_empty());
+        assert!(
+            white.iter().max() < yellow.iter().min(),
+            "translation sits under the words"
+        );
+        assert!(yellow.len() < white.len(), "translation is smaller");
+        // Off: no translation drawn, and the band is smaller.
+        let plain = CaptionStyle::default();
+        let b2 = render(&c, Some(0), &plain, 1280, 720);
+        assert_eq!(colored_pixels(&b2, s.secondary_text), 0);
+        assert!(b2.height < b.height);
     }
 
     #[test]

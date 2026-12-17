@@ -298,7 +298,8 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
     let pip_audio =
         crate::pip::audio_filters(&pips, layout.pips, "c0", voice, 0.0, project.duration());
     let voice = if pip_audio.is_some() { "c0" } else { voice };
-    let overlays = layout.captions.is_some() || !titles.is_empty() || !pips.is_empty();
+    let dim = project.dim_amount();
+    let overlays = layout.captions.is_some() || !titles.is_empty() || !pips.is_empty() || dim > 0.0;
     let mut video = if overlays { "vj" } else { "outv" }.to_string();
     if transitions {
         // Video: clips joined pairwise, with xfade where a transition is set.
@@ -354,6 +355,14 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
         ));
     }
     let voice = final_voice;
+    if dim > 0.0 {
+        // Dimming: over the video and PiPs, under subtitles and titles.
+        g.push_str(&format!(
+            ";[{video}]drawbox=x=0:y=0:w=iw:h=ih:color=black@{}:t=fill[vdim]",
+            num(dim as f64)
+        ));
+        video = "vdim".into();
+    }
     if let Some(ci) = layout.captions {
         // Captions arrive as an extra RGBA input, streamed by
         // `write_caption_frames`, and are laid over the video.
@@ -563,7 +572,86 @@ pub fn render_still(project: &Project, t: f64, out: &Path, max_width: u32) -> Re
     Ok(())
 }
 
+/// What the first loudness pass measured (ffmpeg loudnorm's `input_*`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Loudness {
+    pub i: f64,
+    pub tp: f64,
+    pub lra: f64,
+    pub thresh: f64,
+    pub offset: f64,
+}
+
+impl Loudness {
+    /// Reads loudnorm's JSON report from ffmpeg's log. `None` if missing or
+    /// the sound is silent (nothing to normalise).
+    pub fn parse(log: &str) -> Option<Self> {
+        let start = log.rfind("\"input_i\"").and_then(|i| log[..i].rfind('{'))?;
+        let end = start + log[start..].find('}')?;
+        let v: serde_json::Value = serde_json::from_str(&log[start..=end]).ok()?;
+        let f = |k: &str| -> Option<f64> {
+            let x: f64 = v.get(k)?.as_str()?.trim().parse().ok()?;
+            x.is_finite().then_some(x)
+        };
+        Some(Self {
+            i: f("input_i")?,
+            tp: f("input_tp")?,
+            lra: f("input_lra")?,
+            thresh: f("input_thresh")?,
+            offset: f("target_offset")?,
+        })
+        .filter(|m| m.i > -70.0)
+    }
+
+    /// The second pass: normalises to `target` LUFS with these measurements
+    /// (linear, so the sound's dynamics are kept where possible).
+    pub fn filter(&self, target: f64) -> String {
+        format!(
+            "loudnorm=I={}:TP={}:LRA=11:measured_I={}:measured_TP={}:measured_LRA={}:\
+             measured_thresh={}:offset={}:linear=true:print_format=none,aresample=48000",
+            num(target),
+            num(super::export_settings::TRUE_PEAK),
+            num(self.i),
+            num(self.tp),
+            num(self.lra),
+            num(self.thresh),
+            num(self.offset)
+        )
+    }
+}
+
+/// The first loudness pass: plays the timeline's mixed sound (exactly as
+/// exported) through loudnorm's analyser into nothing.
+pub fn loudness_measure_args(project: &Project, target: f64) -> Option<Vec<String>> {
+    let mut a: Vec<String> = ["-y", "-hide_banner", "-nostdin", "-nostats"]
+        .map(String::from)
+        .to_vec();
+    a.extend(["-progress".into(), "pipe:1".into()]);
+    let mut audio = timeline_audio_args(project, 0.0)?;
+    let k = audio.iter().position(|x| x == "-filter_complex")? + 1;
+    audio[k] = format!(
+        "{};[pre]loudnorm=I={}:TP={}:LRA=11:print_format=json[out]",
+        audio[k].replace("[out]", "[pre]"),
+        num(target),
+        num(super::export_settings::TRUE_PEAK)
+    );
+    a.extend(audio);
+    a.extend(["-f", "null", "-"].map(String::from));
+    Some(a)
+}
+
+#[cfg(test)]
 pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<String> {
+    build_args_with(project, out, enc, None)
+}
+
+/// [`build_args`], normalising the sound with first-pass measurements.
+pub fn build_args_with(
+    project: &Project,
+    out: &Path,
+    enc: VideoEncoder,
+    loudness: Option<&Loudness>,
+) -> Vec<String> {
     let mut a: Vec<String> = [
         "-y",
         "-hide_banner",
@@ -589,6 +677,11 @@ pub fn build_args(project: &Project, out: &Path, enc: VideoEncoder) -> Vec<Strin
         a.extend(["-map", "[gifv]", "-loop", "0", "-f", "gif"].map(String::from));
         a.push(out.to_string_lossy().into_owned());
         return a;
+    }
+    if let (Some(m), Some(target)) = (loudness, project.export.loudness_target()) {
+        // `[outa]` is only ever an output, so it can be renamed.
+        graph = graph.replace("[outa]", "[prenorm]");
+        graph.push_str(&format!(";[prenorm]{}[outa]", m.filter(target)));
     }
     a.extend(["-filter_complex".into(), graph]);
     a.extend(["-map", "[outv]", "-map", "[outa]"].map(String::from));
@@ -631,88 +724,49 @@ impl ExportJob {
                 "No HEVC encoder on this system; choose MP4 (H.264)",
             ));
         }
-        let total = project.duration().max(0.001);
-        let captions = project.has_captions();
-        let mut child = command("ffmpeg")
-            .args(build_args(project, &out, enc))
-            .stdin(if captions {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .context(l("ffmpeg başlatılamadı", "Couldn't start ffmpeg"))?;
-        let stdout = child
-            .stdout
-            .take()
-            .context(l("ffmpeg çıktısı yok", "No output from ffmpeg"))?;
-        let mut stderr = child
-            .stderr
-            .take()
-            .context(l("ffmpeg hata çıktısı yok", "No error output from ffmpeg"))?;
-        if captions {
-            let mut stdin = child
-                .stdin
-                .take()
-                .context(l("ffmpeg girdisi yok", "No input pipe to ffmpeg"))?;
-            let layer = caption_layer(project);
-            // A write error just means ffmpeg stopped (finished, failed or cancelled).
-            std::thread::spawn(move || {
-                let _ = write_caption_frames(&layer, &mut stdin);
-            });
-        }
-        let child: ChildHandle = Arc::new(Mutex::new(Some(child)));
         let status = Arc::new(Mutex::new(ExportStatus::Running(0.0)));
-
-        let err_text = Arc::new(Mutex::new(String::new()));
-        let err_t = err_text.clone();
-        std::thread::spawn(move || {
-            let mut s = String::new();
-            let _ = stderr.read_to_string(&mut s);
-            *err_t.lock().unwrap() = s;
-        });
-
+        let child: ChildHandle = Arc::new(Mutex::new(None));
+        let Some(target) = project.export.loudness_target() else {
+            run_export(project, out, enc, None, &status, &child, ctx, (0.0, 1.0))?;
+            return Ok(Self { status, child });
+        };
+        // Loudness: a first pass measures the mixed sound, then the export
+        // normalises it. Both run in the background.
+        let measure_args = loudness_measure_args(project, target);
+        let project = project.clone();
         let (status_t, child_t) = (status.clone(), child.clone());
         std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                // `out_time_ms` is actually microseconds, same as `out_time_us`.
-                if let Some(v) = line
-                    .strip_prefix("out_time_us=")
-                    .or(line.strip_prefix("out_time_ms="))
-                    && let Ok(us) = v.trim().parse::<f64>()
-                {
-                    let p = (us / 1e6 / total).clamp(0.0, 1.0) as f32;
-                    let mut s = status_t.lock().unwrap();
-                    if matches!(*s, ExportStatus::Running(_)) {
-                        *s = ExportStatus::Running(p);
-                    }
-                    ctx.request_repaint();
+            // The measuring pass takes the first part of the progress bar.
+            const SHARE: f32 = 0.15;
+            let measured = match measure_args {
+                Some(a) => {
+                    measure_loudness(a, project.duration(), &status_t, &child_t, &ctx, SHARE)
                 }
+                None => Ok(None),
+            };
+            if *status_t.lock().unwrap() == ExportStatus::Cancelled {
+                return;
             }
-            // stdout closed: ffmpeg is exiting. Take it out so waiting doesn't hold the lock.
-            let taken = child_t.lock().unwrap().take();
-            let exit = taken.map(|mut c| c.wait());
-            let mut s = status_t.lock().unwrap();
-            if *s != ExportStatus::Cancelled {
-                *s = match exit {
-                    Some(Ok(code)) if code.success() => ExportStatus::Done(out),
-                    _ => {
-                        // Give the stderr reader a moment to finish.
-                        std::thread::sleep(std::time::Duration::from_millis(100));
-                        let e = err_text.lock().unwrap().trim().to_string();
-                        ExportStatus::Failed(if e.is_empty() {
-                            l("ffmpeg başarısız oldu", "ffmpeg failed").into()
-                        } else {
-                            e
-                        })
-                    }
-                };
+            let result = measured.and_then(|m| {
+                run_export(
+                    &project,
+                    out,
+                    enc,
+                    m.as_ref(),
+                    &status_t,
+                    &child_t,
+                    ctx.clone(),
+                    (SHARE, 1.0),
+                )
+            });
+            if let Err(e) = result {
+                let mut s = status_t.lock().unwrap();
+                if *s != ExportStatus::Cancelled {
+                    *s = ExportStatus::Failed(format!("{e:#}"));
+                }
+                ctx.request_repaint();
             }
-            ctx.request_repaint();
         });
-
         Ok(Self { status, child })
     }
 
@@ -723,6 +777,173 @@ impl ExportJob {
     pub fn cancel(&self) {
         *self.status.lock().unwrap() = ExportStatus::Cancelled;
         kill(&self.child);
+    }
+}
+
+/// Runs the export's ffmpeg (with first-pass `loudness` measurements, if
+/// any), reporting progress into `span` of the bar and the end into `status`.
+#[allow(clippy::too_many_arguments)]
+fn run_export(
+    project: &Project,
+    out: PathBuf,
+    enc: VideoEncoder,
+    loudness: Option<&Loudness>,
+    status: &Arc<Mutex<ExportStatus>>,
+    child_h: &ChildHandle,
+    ctx: eframe::egui::Context,
+    span: (f32, f32),
+) -> Result<()> {
+    let total = project.duration().max(0.001);
+    let captions = project.has_captions();
+    let mut child = command("ffmpeg")
+        .args(build_args_with(project, &out, enc, loudness))
+        .stdin(if captions {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context(l("ffmpeg başlatılamadı", "Couldn't start ffmpeg"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .context(l("ffmpeg çıktısı yok", "No output from ffmpeg"))?;
+    let mut stderr = child
+        .stderr
+        .take()
+        .context(l("ffmpeg hata çıktısı yok", "No error output from ffmpeg"))?;
+    if captions {
+        let mut stdin = child
+            .stdin
+            .take()
+            .context(l("ffmpeg girdisi yok", "No input pipe to ffmpeg"))?;
+        let layer = caption_layer(project);
+        // A write error just means ffmpeg stopped (finished, failed or cancelled).
+        std::thread::spawn(move || {
+            let _ = write_caption_frames(&layer, &mut stdin);
+        });
+    }
+    *child_h.lock().unwrap() = Some(child);
+    // Cancelled while starting: stop it now.
+    if *status.lock().unwrap() == ExportStatus::Cancelled {
+        kill(child_h);
+        return Ok(());
+    }
+    let (status, child) = (status.clone(), child_h.clone());
+
+    let err_text = Arc::new(Mutex::new(String::new()));
+    let err_t = err_text.clone();
+    std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = stderr.read_to_string(&mut s);
+        *err_t.lock().unwrap() = s;
+    });
+
+    let (status_t, child_t) = (status.clone(), child.clone());
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            // `out_time_ms` is actually microseconds, same as `out_time_us`.
+            if let Some(v) = line
+                .strip_prefix("out_time_us=")
+                .or(line.strip_prefix("out_time_ms="))
+                && let Ok(us) = v.trim().parse::<f64>()
+            {
+                let p = (us / 1e6 / total).clamp(0.0, 1.0) as f32;
+                let p = span.0 + p * (span.1 - span.0);
+                let mut s = status_t.lock().unwrap();
+                if matches!(*s, ExportStatus::Running(_)) {
+                    *s = ExportStatus::Running(p);
+                }
+                ctx.request_repaint();
+            }
+        }
+        // stdout closed: ffmpeg is exiting. Take it out so waiting doesn't hold the lock.
+        let taken = child_t.lock().unwrap().take();
+        let exit = taken.map(|mut c| c.wait());
+        let mut s = status_t.lock().unwrap();
+        if *s != ExportStatus::Cancelled {
+            *s = match exit {
+                Some(Ok(code)) if code.success() => ExportStatus::Done(out),
+                _ => {
+                    // Give the stderr reader a moment to finish.
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    let e = err_text.lock().unwrap().trim().to_string();
+                    ExportStatus::Failed(if e.is_empty() {
+                        l("ffmpeg başarısız oldu", "ffmpeg failed").into()
+                    } else {
+                        e
+                    })
+                }
+            };
+        }
+        ctx.request_repaint();
+    });
+
+    Ok(())
+}
+
+/// The first loudness pass: runs `args` (from [`loudness_measure_args`]),
+/// reporting progress into the first `share` of the bar. `Ok(None)` when
+/// cancelled or the sound is silent.
+fn measure_loudness(
+    args: Vec<String>,
+    total: f64,
+    status: &Arc<Mutex<ExportStatus>>,
+    child_h: &ChildHandle,
+    ctx: &eframe::egui::Context,
+    share: f32,
+) -> Result<Option<Loudness>> {
+    let mut child = command("ffmpeg")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context(l("ffmpeg başlatılamadı", "Couldn't start ffmpeg"))?;
+    let stdout = child.stdout.take().context("no ffmpeg output")?;
+    let mut stderr = child.stderr.take().context("no ffmpeg error output")?;
+    *child_h.lock().unwrap() = Some(child);
+    if *status.lock().unwrap() == ExportStatus::Cancelled {
+        kill(child_h);
+        return Ok(None);
+    }
+    let log = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = stderr.read_to_string(&mut s);
+        s
+    });
+    let total = total.max(0.001);
+    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+        if let Some(v) = line
+            .strip_prefix("out_time_us=")
+            .or(line.strip_prefix("out_time_ms="))
+            && let Ok(us) = v.trim().parse::<f64>()
+        {
+            let p = (us / 1e6 / total).clamp(0.0, 1.0) as f32 * share;
+            let mut s = status.lock().unwrap();
+            if matches!(*s, ExportStatus::Running(_)) {
+                *s = ExportStatus::Running(p);
+            }
+            ctx.request_repaint();
+        }
+    }
+    let taken = child_h.lock().unwrap().take();
+    let exit = taken.map(|mut c| c.wait());
+    let log = log.join().unwrap_or_default();
+    match exit {
+        // Taken by cancel.
+        None => Ok(None),
+        Some(Ok(code)) if code.success() => Ok(Loudness::parse(&log)),
+        _ => bail!(
+            "{}: {}",
+            l("Ses seviyesi ölçülemedi", "Couldn't measure the loudness"),
+            log.lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("ffmpeg failed")
+        ),
     }
 }
 
@@ -842,6 +1063,141 @@ mod tests {
         let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
         assert_eq!(width, 320);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn loudness_report_is_read_and_turned_into_a_second_pass() {
+        let log = "[Parsed_loudnorm_1 @ 0x1]\n{\n\t\"input_i\" : \"-27.61\",\n\t\"input_tp\" : \"-4.47\",\n\t\"input_lra\" : \"18.06\",\n\t\"input_thresh\" : \"-39.20\",\n\t\"output_i\" : \"-16.58\",\n\t\"target_offset\" : \"0.58\"\n}\n";
+        let m = Loudness::parse(log).unwrap();
+        assert_eq!((m.i, m.tp, m.offset), (-27.61, -4.47, 0.58));
+        let f = m.filter(-14.0);
+        assert!(f.starts_with("loudnorm=I=-14:TP=-1.5:") && f.contains("measured_I=-27.61"));
+        assert!(f.contains("linear=true") && f.ends_with("aresample=48000"));
+        // Silence can't be normalised.
+        assert!(Loudness::parse(&log.replace("-27.61", "-inf")).is_none());
+        assert!(Loudness::parse("no report").is_none());
+    }
+
+    #[test]
+    fn dim_and_loudness_join_the_graph() {
+        let mut p = Project::default();
+        p.add("/tmp/a.mp4".into(), info(640, 360, true));
+        p.dim = 0.25;
+        let g = build_filter_graph(&p, &[]);
+        assert!(
+            g.contains("drawbox=x=0:y=0:w=iw:h=ih:color=black@0.25:t=fill"),
+            "{g}"
+        );
+        assert!(g.contains("[outv]"));
+        p.export.loudness_lufs = Some(-14);
+        let args = loudness_measure_args(&p, -14.0).unwrap();
+        let fc = &args[args.iter().position(|a| a == "-filter_complex").unwrap() + 1];
+        assert!(fc.ends_with("[pre]loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json[out]"));
+        let m = Loudness {
+            i: -30.0,
+            tp: -10.0,
+            lra: 5.0,
+            thresh: -40.0,
+            offset: 0.0,
+        };
+        let a = build_args_with(&p, Path::new("/tmp/o.mp4"), VideoEncoder::X264, Some(&m));
+        let fc = &a[a.iter().position(|x| x == "-filter_complex").unwrap() + 1];
+        assert!(fc.contains("[prenorm]loudnorm=I=-14") && fc.ends_with("[outa]"));
+        assert_eq!(fc.matches("[outa]").count(), 1);
+    }
+
+    /// Loudness, dimming, CRF and bilingual subtitles in a real export:
+    /// `cargo test -- --ignored youtube_ready`.
+    #[test]
+    #[ignore]
+    fn youtube_ready_export() {
+        use crate::media::probe::probe;
+        use crate::subtitles::{Caption, Word};
+        let dir = std::env::temp_dir().join("editify_e2e_yt");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("grey.mp4");
+        assert!(
+            command("ffmpeg")
+                .args(["-y", "-loglevel", "error", "-f", "lavfi", "-i"])
+                .arg("color=c=0x808080:s=640x360:r=25:d=4")
+                .args([
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=330:duration=4,volume=-28dB"
+                ])
+                .args(["-shortest", "-pix_fmt", "yuv420p"])
+                .arg(&src)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut p = Project::default();
+        p.add(src.clone(), probe(&src).unwrap());
+        p.dim = 0.25;
+        p.export.crf = Some(20);
+        p.export.loudness_lufs = Some(-14);
+        p.caption_style.bilingual = true;
+        p.clips[0].captions = vec![Caption {
+            translation: Some("Merhaba dünya".into()),
+            words: vec![Word {
+                text: "Hello world".into(),
+                start: 2.0,
+                end: 3.5,
+            }],
+        }];
+        let out = dir.join("yt.mp4");
+        let job = ExportJob::start(&p, out.clone(), eframe::egui::Context::default()).unwrap();
+        let started = std::time::Instant::now();
+        let mut seen_progress = 0.0f32;
+        loop {
+            match job.status() {
+                ExportStatus::Running(v) => seen_progress = seen_progress.max(v),
+                ExportStatus::Done(_) => break,
+                s => panic!("{s:?}"),
+            }
+            assert!(started.elapsed().as_secs() < 120, "export took too long");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        // Loudness: measured again on the result.
+        let o = command("ffmpeg")
+            .args(["-hide_banner", "-nostats", "-i"])
+            .arg(&out)
+            .args(["-af", "loudnorm=print_format=json", "-f", "null", "-"])
+            .output()
+            .unwrap();
+        let m = Loudness::parse(&String::from_utf8_lossy(&o.stderr)).unwrap();
+        eprintln!("output loudness {} LUFS, peak {} dBTP", m.i, m.tp);
+        assert!((m.i + 14.0).abs() < 1.0, "loudness {}", m.i);
+        assert!(m.tp <= -1.0, "true peak {}", m.tp);
+        // A frame as RGB, at time `t`.
+        let frame = |t: &str| -> Vec<u8> {
+            command("ffmpeg")
+                .args(["-loglevel", "error", "-ss", t, "-i"])
+                .arg(&out)
+                .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+                .output()
+                .unwrap()
+                .stdout
+        };
+        // Grey 128 darkened by 25 % ≈ 96.
+        let f = frame("0.5");
+        let mid = (180 * 640 + 320) * 3;
+        assert!((f[mid] as i32 - 96).abs() <= 6, "dimmed grey is {}", f[mid]);
+        // While the subtitle shows: white text above, yellow translation below.
+        let f = frame("2.5");
+        let rows_with = |want: &dyn Fn(&[u8]) -> bool| -> Vec<usize> {
+            (0..360)
+                .filter(|y| f[y * 640 * 3..(y + 1) * 640 * 3].chunks(3).any(want))
+                .collect()
+        };
+        let white = rows_with(&|p| p[0] > 235 && p[1] > 235 && p[2] > 235);
+        let yellow = rows_with(&|p| p[0] > 220 && p[1] > 180 && p[2] < 90);
+        assert!(!white.is_empty() && !yellow.is_empty(), "both lines drawn");
+        assert!(
+            white.iter().sum::<usize>() / white.len() < yellow.iter().sum::<usize>() / yellow.len(),
+            "translation under the text"
+        );
     }
 
     /// Renders real files with ffmpeg: `cargo test -- --ignored`.
@@ -1319,6 +1675,7 @@ mod tests {
     fn with_caption(p: &mut Project) {
         use crate::subtitles::{Caption, Word};
         p.clips[0].captions = vec![Caption {
+            translation: None,
             words: vec![
                 Word {
                     text: "Merhaba".into(),

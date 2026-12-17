@@ -55,6 +55,17 @@ Cmd/Ctrl+Z in the window).
   `edit_caption` and change the look with `update_caption_style`. They are burned into
   the export; `export_srt` writes a separate file and `import_srt` loads a
   ready-made .srt/.vtt instead of transcribing.
+- **Subtitles from your script:** `generate_captions`, `wait_for_jobs`, then
+  `align_script` with the script (one subtitle per line). The words on screen are the
+  script's, on the timing speech recognition heard. A line `Hello world | Merhaba dünya`
+  also gives a translation line.
+- **Bilingual subtitles:** with translations (from `align_script`, `edit_caption`, or
+  `import_srt` with bilingual), `update_caption_style` sets the second line's look:
+  e.g. text white and large, the translation yellow (secondary_text) and smaller
+  (secondary_size 0.7).
+- **Dark layer for readable text:** `set_project_settings` with dim (0.25 = 25 %).
+- **YouTube-ready sound and quality:** `update_export_settings` with a patch of
+  loudness_lufs -14 (two-pass loudnorm) and crf (e.g. 20; lower is better quality).
 - **Colour:** `update_clip` with `grade` (preset and sliders), then `apply_grade_to_all`
   to use the same look on every clip.
 - **Green screen:** `detect_chroma_key` picks the key colour, and `set_key_background`

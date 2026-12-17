@@ -32,6 +32,7 @@ pub fn group(words: &[Word]) -> Vec<Caption> {
             let punct = ends_sentence(&last.text) || (ends_clause(&last.text) && cur.len() >= 2);
             if too_long || pause || punct {
                 out.push(Caption {
+                    translation: None,
                     words: std::mem::take(&mut cur),
                 });
             }
@@ -39,7 +40,10 @@ pub fn group(words: &[Word]) -> Vec<Caption> {
         cur.push(w.clone());
     }
     if !cur.is_empty() {
-        out.push(Caption { words: cur });
+        out.push(Caption {
+            translation: None,
+            words: cur,
+        });
     }
     out
 }

@@ -41,7 +41,13 @@ pub fn captions_json(captions: &[Caption]) -> Value {
     captions
         .iter()
         .enumerate()
-        .map(|(i, c)| json!({"index": i, "start": c.start(), "end": c.end(), "text": c.text()}))
+        .map(|(i, c)| {
+            let mut v = json!({"index": i, "start": c.start(), "end": c.end(), "text": c.text()});
+            if let Some(t) = &c.translation {
+                v["translation"] = json!(t);
+            }
+            v
+        })
         .collect()
 }
 
@@ -133,6 +139,7 @@ pub fn project_state(app: &EditorApp) -> Value {
         "export_settings": p.export,
         "caption_style": p.caption_style,
         "voiceover_duck": p.voiceover_duck,
+        "dim": p.dim_amount(),
         "markers": p.markers,
         "clips": clips,
         "titles": titles,

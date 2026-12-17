@@ -4,6 +4,7 @@
 //! Captions belong to a clip and use the clip's *source* time, like trims do,
 //! so trimming, speed changes and reordering keep them in sync.
 
+pub mod align;
 pub mod model;
 pub mod render;
 pub mod segment;
@@ -24,6 +25,10 @@ pub struct Word {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Caption {
     pub words: Vec<Word>,
+    /// A second-language line shown under the words (bilingual subtitles,
+    /// when the caption style's `bilingual` is on). Not timed per word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<String>,
 }
 
 impl Caption {
@@ -168,7 +173,17 @@ pub fn is_subtitle_file(path: &std::path::Path) -> bool {
 /// Reads SubRip (.srt) or WebVTT (.vtt) text into `(start, end, text)`
 /// cues, sorted by start. Formatting tags are dropped and a cue's lines are
 /// joined with spaces. Errors only if no cue could be read at all.
+#[cfg(test)]
 pub fn parse_srt(text: &str) -> Result<Vec<(f64, f64, String)>, String> {
+    Ok(parse_srt_lines(text)?
+        .into_iter()
+        .map(|(s, e, lines)| (s, e, lines.join(" ")))
+        .collect())
+}
+
+/// Like [`parse_srt`], with each cue's lines kept apart (for bilingual
+/// files: the first line is the text, the rest its translation).
+pub fn parse_srt_lines(text: &str) -> Result<Vec<(f64, f64, Vec<String>)>, String> {
     fn time(s: &str) -> Option<f64> {
         // HH:MM:SS,mmm or MM:SS.mmm (VTT drops the hours).
         let s = s.trim().replace(',', ".");
@@ -217,8 +232,7 @@ pub fn parse_srt(text: &str) -> Result<Vec<(f64, f64, String)>, String> {
             .map(strip_tags)
             .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
             .filter(|l| !l.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
+            .collect::<Vec<_>>();
         if end > start && !body.is_empty() {
             cues.push((start, end, body));
         }
@@ -261,10 +275,13 @@ mod tests {
             vec![(3.0, 4.5, "bir iki".to_string())]
         );
         assert!(parse_srt("not subtitles").is_err());
+        let two = parse_srt_lines("1\n00:00:01,000 --> 00:00:02,000\nHello\nMerhaba\n").unwrap();
+        assert_eq!(two[0].2, ["Hello", "Merhaba"]);
     }
 
     fn cap(words: &[(&str, f64, f64)]) -> Caption {
         Caption {
+            translation: None,
             words: words
                 .iter()
                 .map(|(t, s, e)| Word {

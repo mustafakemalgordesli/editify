@@ -29,6 +29,7 @@ pub struct Snapshot {
     pub markers: Vec<f64>,
     pub opening: crate::edge_fade::EdgeFade,
     pub closing: crate::edge_fade::EdgeFade,
+    pub dim: f32,
 }
 
 /// Whether two states are the same as far as the user's edits go.
@@ -44,6 +45,7 @@ pub fn same_edits(a: &Snapshot, b: &Snapshot) -> bool {
         && a.markers == b.markers
         && a.opening == b.opening
         && a.closing == b.closing
+        && a.dim == b.dim
         && a.pips.len() == b.pips.len()
         && a.pips.iter().zip(&b.pips).all(|(x, y)| x.same_edit(y))
         && a.voiceovers.len() == b.voiceovers.len()
@@ -220,6 +222,7 @@ mod tests {
         p.caption_style.uppercase = !p.caption_style.uppercase;
         assert!(h.commit(&p.snapshot()));
         p.clips[0].captions = vec![Caption {
+            translation: None,
             words: vec![Word {
                 text: "selam".into(),
                 start: 0.0,

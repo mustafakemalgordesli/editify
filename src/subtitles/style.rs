@@ -68,6 +68,15 @@ pub struct CaptionStyle {
     /// Language used for new transcriptions.
     pub language: Language,
     pub font: crate::fonts::FontChoice,
+    /// Bilingual subtitles: each caption's `translation` is shown as a
+    /// second line under the words, in its own colour and size.
+    pub bilingual: bool,
+    /// Colour of the translation line.
+    pub secondary_text: Rgba,
+    /// Size of the translation line, relative to `size` (0.3..1.5).
+    pub secondary_size: f32,
+    /// Uppercase the translation line too.
+    pub secondary_uppercase: bool,
 }
 
 impl Default for CaptionStyle {
@@ -84,6 +93,10 @@ impl Default for CaptionStyle {
             uppercase: true,
             // New projects transcribe in the interface language by default.
             font: crate::fonts::FontChoice::Montserrat,
+            bilingual: false,
+            secondary_text: PRESETS[0].1,
+            secondary_size: 0.7,
+            secondary_uppercase: false,
             language: if crate::i18n::en() {
                 Language::English
             } else {
@@ -94,6 +107,15 @@ impl Default for CaptionStyle {
 }
 
 impl CaptionStyle {
+    /// The translation line's size relative to the main line, kept in range.
+    pub fn secondary_scale(&self) -> f32 {
+        if self.secondary_size.is_finite() {
+            self.secondary_size.clamp(0.3, 1.5)
+        } else {
+            0.7
+        }
+    }
+
     /// Vertical centre of the caption, as a fraction of the video height.
     pub fn center(&self) -> f32 {
         (self.position.center() + self.offset).clamp(0.03, 0.97)

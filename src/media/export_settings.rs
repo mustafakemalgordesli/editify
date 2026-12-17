@@ -167,7 +167,24 @@ pub struct ExportSettings {
     pub quality: Quality,
     pub frame_rate: FrameRate,
     pub codec: Codec,
+    /// Constant quality on x264's CRF scale (0 best .. 51 worst; 18–23 is
+    /// typical). Overrides `quality`. Encoders without a CRF mode (the
+    /// platform hardware encoders) get the bitrate that CRF value gives.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crf: Option<u8>,
+    /// Loudness target in LUFS (YouTube: -14). The sound is measured in a
+    /// first pass and normalised in the second (ffmpeg loudnorm, true peak
+    /// -1.5 dBTP). Off when not set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loudness_lufs: Option<i8>,
 }
+
+/// CRF values accepted (x264's scale).
+pub const CRF_RANGE: std::ops::RangeInclusive<u8> = 0..=51;
+/// Loudness targets accepted, in LUFS.
+pub const LOUDNESS_RANGE: std::ops::RangeInclusive<i8> = -40..=-5;
+/// The true-peak ceiling used with a loudness target, in dBTP.
+pub const TRUE_PEAK: f64 = -1.5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preset {
@@ -208,18 +225,21 @@ impl Preset {
                 quality: Quality::Small,
                 frame_rate: FrameRate::F30,
                 codec: Codec::H264,
+                ..ExportSettings::default()
             },
             Self::Social => ExportSettings {
                 resolution: Resolution::P1080,
                 quality: Quality::High,
                 frame_rate: FrameRate::F30,
                 codec: Codec::H264,
+                ..ExportSettings::default()
             },
             Self::YouTube => ExportSettings {
                 resolution: Resolution::P1080,
                 quality: Quality::High,
                 frame_rate: FrameRate::Original,
                 codec: Codec::H264,
+                ..ExportSettings::default()
             },
         }
     }
@@ -264,7 +284,7 @@ impl ExportSettings {
 
     /// The video bitrate for a `w`x`h` export at `fps`, in kbit/s.
     pub fn video_kbps(&self, w: u32, h: u32, fps: f64) -> u32 {
-        let mut bps = w as f64 * h as f64 * fps.clamp(1.0, 120.0) * self.quality.bits_per_pixel();
+        let mut bps = w as f64 * h as f64 * fps.clamp(1.0, 120.0) * self.bits_per_pixel();
         if self.codec == Codec::Hevc {
             bps *= HEVC_SAVING;
         }
@@ -280,6 +300,45 @@ impl ExportSettings {
         }
         let kbps = self.video_kbps(w, h, fps) as f64 + 192.0;
         (kbps * 1000.0 / 8.0 * seconds.max(0.0)) as u64
+    }
+
+    /// H.264 bits per pixel per frame: from `crf` if set (CRF 20 is
+    /// Balanced, and every 6 steps halves or doubles the bitrate, as with
+    /// x264), else from `quality`.
+    pub fn bits_per_pixel(&self) -> f64 {
+        match self.crf {
+            Some(crf) => {
+                Quality::Balanced.bits_per_pixel() * 2f64.powf((20.0 - crf.min(51) as f64) / 6.0)
+            }
+            None => self.quality.bits_per_pixel(),
+        }
+    }
+
+    /// x264's CRF for these settings.
+    pub fn x264_crf(&self) -> u32 {
+        self.crf.map_or(self.quality.crf(), |c| c.min(51) as u32)
+    }
+
+    /// The loudness target, if normalising applies (never for GIFs).
+    pub fn loudness_target(&self) -> Option<f64> {
+        self.loudness_lufs
+            .filter(|_| self.codec != Codec::Gif)
+            .map(|l| l.clamp(*LOUDNESS_RANGE.start(), *LOUDNESS_RANGE.end()) as f64)
+    }
+
+    /// Checks `crf` and `loudness_lufs` are in range.
+    pub fn validate(&self) -> Result<(), String> {
+        if let Some(c) = self.crf
+            && !CRF_RANGE.contains(&c)
+        {
+            return Err(format!("crf must be 0..51 (got {c})"));
+        }
+        if let Some(l) = self.loudness_lufs
+            && !LOUDNESS_RANGE.contains(&l)
+        {
+            return Err(format!("loudness_lufs must be -40..-5 (got {l})"));
+        }
+        Ok(())
     }
 
     /// The preset these settings match, if any.
@@ -355,6 +414,50 @@ mod tests {
         assert_eq!(human_size(bytes), "57 MB");
         assert_eq!(human_size(2_345_000), "2.3 MB");
         assert_eq!(human_size(1_400_000_000), "1.4 GB");
+    }
+
+    #[test]
+    fn crf_sets_x264_and_the_bitrate_of_other_encoders() {
+        let crf = |c| ExportSettings {
+            crf: Some(c),
+            ..ExportSettings::default()
+        };
+        let balanced = ExportSettings::default();
+        assert_eq!(
+            crf(20).video_kbps(1920, 1080, 30.0),
+            balanced.video_kbps(1920, 1080, 30.0)
+        );
+        assert_eq!(crf(20).x264_crf(), 20);
+        assert_eq!(
+            crf(14).video_kbps(1920, 1080, 30.0),
+            2 * balanced.video_kbps(1920, 1080, 30.0) + 1
+        );
+        assert!(crf(26).video_kbps(1920, 1080, 30.0) < balanced.video_kbps(1920, 1080, 30.0));
+        assert!(crf(52).validate().is_err() && crf(18).validate().is_ok());
+        let loud = ExportSettings {
+            loudness_lufs: Some(-14),
+            ..ExportSettings::default()
+        };
+        assert_eq!(loud.loudness_target(), Some(-14.0));
+        assert_eq!(
+            ExportSettings {
+                codec: Codec::Gif,
+                ..loud
+            }
+            .loudness_target(),
+            None
+        );
+        assert!(
+            ExportSettings {
+                loudness_lufs: Some(0),
+                ..loud
+            }
+            .validate()
+            .is_err()
+        );
+        // Saved files without the new fields read as off.
+        let old: ExportSettings = serde_json::from_str(r#"{"quality":"High"}"#).unwrap();
+        assert_eq!((old.crf, old.loudness_lufs), (None, None));
     }
 
     #[test]
