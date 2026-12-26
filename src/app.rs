@@ -1738,7 +1738,7 @@ impl EditorApp {
 
         if self.playing {
             // Crossing into the next clip: use the decoder started ahead of time.
-            if stale && self.next_video.as_ref().is_some_and(&matches) {
+            if stale && self.next_video.as_ref().is_some_and(matches) {
                 self.video = self.next_video.take();
                 self.pending = None;
             }
