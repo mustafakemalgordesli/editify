@@ -33,6 +33,13 @@ pub enum KeyBackground {
 }
 
 impl KeyBackground {
+    pub fn path(&self) -> Option<&std::path::Path> {
+        match self {
+            Self::Color(_) => None,
+            Self::Image(p) | Self::Video { path: p, .. } => Some(p),
+        }
+    }
+
     pub fn path_mut(&mut self) -> Option<&mut PathBuf> {
         match self {
             Self::Color(_) => None,
@@ -53,6 +60,10 @@ pub struct ChromaKey {
     /// Remove the green/blue tint the screen casts on edges and hair.
     pub despill: bool,
     pub background: KeyBackground,
+    /// The chosen background while its file can't be found; `background` is
+    /// then a plain colour. Saving the project writes this one back.
+    #[serde(skip)]
+    pub missing_background: Option<KeyBackground>,
 }
 
 impl Default for ChromaKey {
@@ -63,6 +74,7 @@ impl Default for ChromaKey {
             softness: 0.08,
             despill: true,
             background: KeyBackground::Color([20, 20, 24, 255]),
+            missing_background: None,
         }
     }
 }

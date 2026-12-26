@@ -102,7 +102,10 @@ pub struct EditorApp {
     pub(crate) title_drag: Option<u64>,
     pub(crate) title_textures: HashMap<u64, TitleTexture>,
     /// Rendered template previews, for the interface language they were made in.
+    pub(crate) sticker_previews: Vec<TextureHandle>,
     pub(crate) template_previews: Option<(bool, Vec<TextureHandle>)>,
+    /// The same for the subtitle looks.
+    pub(crate) caption_previews: Option<(bool, Vec<TextureHandle>)>,
     trans_stills: Option<TransitionStills>,
     pub(crate) playhead: f64,
     pub(crate) playing: bool,
@@ -169,6 +172,12 @@ pub struct EditorApp {
 
     pub(crate) timeline_view: crate::ui::timeline::View,
     pub(crate) trim_drag: Option<crate::ui::timeline::TrimDrag>,
+    /// Beats per music file, in song time (empty = no clear beat).
+    pub(crate) beats: HashMap<PathBuf, Beats>,
+    beat_tx: Sender<(PathBuf, Option<Vec<f64>>)>,
+    beat_rx: Receiver<(PathBuf, Option<Vec<f64>>)>,
+    /// Beats per clip for "Cut to the beat" (0 = nearest beat).
+    pub(crate) beats_per_clip: usize,
     /// Audio peaks per media file, for timeline waveforms.
     pub(crate) waveforms: HashMap<PathBuf, Waveform>,
     wave_tx: Sender<(PathBuf, Option<Arc<Vec<f32>>>)>,
@@ -195,6 +204,9 @@ pub struct EditorApp {
     /// The voiceover being recorded.
     pub(crate) recorder: Option<crate::media::recorder::Recorder>,
     pub(crate) selected_voiceover: Option<u64>,
+    pub(crate) selected_sfx: Option<u64>,
+    /// Plays a sound effect on its own, for listening before adding it.
+    listen_player: Option<Player>,
     pub(crate) selected_pip: Option<u64>,
     pub(crate) pip_players: HashMap<u64, PipPlayer>,
     /// Reversed copies of clips set to play backwards.
@@ -215,6 +227,8 @@ pub struct EditorApp {
     /// What the last autosave wrote, to avoid rewriting unchanged work.
     pub(crate) autosaved: crate::history::Snapshot,
     pub(crate) last_autosave: Option<std::time::SystemTime>,
+    /// Where this window's unsaved work is autosaved.
+    pub(crate) recovery_file: crate::autosave::RecoveryFile,
     /// A recovery file from an earlier session, offered at start.
     pub(crate) recovery_offer: Option<crate::autosave::Recovery>,
     /// A newer release found by the update check (hidden once dismissed).
@@ -276,6 +290,14 @@ pub(crate) enum Loaded {
     /// Speech files with their lengths, to place from a timeline time.
     Speech(Vec<(PathBuf, Result<f64, String>)>, f64),
     KeyVideo(u64, PathBuf, ProbeResult),
+    /// The user's own sound effect with its length, for a timeline time.
+    Sfx(PathBuf, Result<f64, String>, f64),
+}
+
+pub enum Beats {
+    Loading,
+    Ready(Arc<Vec<f64>>),
+    Failed,
 }
 
 pub enum Waveform {
@@ -290,6 +312,7 @@ pub enum Copied {
     Clip(crate::project::Clip),
     Title(crate::titles::Title),
     Pip(crate::pip::Pip),
+    Sfx(crate::sfx::Sfx),
 }
 
 /// Put on the system clipboard by Copy, so ⌘V reaches Editify (the window
@@ -349,6 +372,7 @@ impl EditorApp {
 
         let (analysis_tx, analysis_rx) = unbounded();
         let (wave_tx, wave_rx) = unbounded();
+        let (beat_tx, beat_rx) = unbounded();
         let (vo_tx, vo_rx) = unbounded();
         let (load_tx, load_rx) = unbounded();
         let (rev_tx, rev_rx) = unbounded();
@@ -359,7 +383,9 @@ impl EditorApp {
             clipboard: None,
             title_drag: None,
             title_textures: HashMap::new(),
+            sticker_previews: Vec::new(),
             template_previews: None,
+            caption_previews: None,
             trans_stills: None,
             playhead: 0.0,
             playing: false,
@@ -404,6 +430,10 @@ impl EditorApp {
             autocut: None,
             timeline_view: Default::default(),
             trim_drag: None,
+            beats: HashMap::new(),
+            beat_tx,
+            beat_rx,
+            beats_per_clip: 0,
             waveforms: HashMap::new(),
             wave_tx,
             wave_rx,
@@ -422,6 +452,8 @@ impl EditorApp {
             relink: None,
             recorder: None,
             selected_voiceover: None,
+            selected_sfx: None,
+            listen_player: None,
             selected_pip: None,
             pip_players: HashMap::new(),
             reversing: HashMap::new(),
@@ -436,6 +468,7 @@ impl EditorApp {
             autosave_at: Instant::now(),
             autosaved: Default::default(),
             last_autosave: None,
+            recovery_file: crate::autosave::RecoveryFile::new(),
             recovery_offer: crate::autosave::find_recovery(),
             update_available: None,
             update_rx: None,
@@ -833,6 +866,35 @@ impl EditorApp {
         });
     }
 
+    /// Reads a sound file's length in the background, then adds it as a
+    /// sound effect at timeline time `at`.
+    pub(crate) fn load_sfx(&mut self, path: PathBuf, at: f64) {
+        let (tx, ctx) = (self.load_tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let r = crate::media::music::probe_audio(&path).map_err(|e| e.to_string());
+            let _ = tx.send(Loaded::Sfx(path, r, at));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Plays a built-in sound effect once, unless the timeline is playing.
+    pub(crate) fn listen(&mut self, sound: crate::sfx::Sound) {
+        use std::num::NonZero;
+        let Some((sink, _)) = &self.audio_out else {
+            return;
+        };
+        if self.playing {
+            return;
+        }
+        let player = Player::connect_new(sink.mixer());
+        player.append(rodio::buffer::SamplesBuffer::new(
+            NonZero::new(crate::media::audio::CHANNELS).expect("not zero"),
+            NonZero::new(crate::media::audio::RATE).expect("not zero"),
+            sound.samples().concat(),
+        ));
+        self.listen_player = Some(player); // replaces (stops) the last one
+    }
+
     /// Reads a green-screen background video in the background, then uses it.
     pub(crate) fn set_key_video(&mut self, clip_id: u64, path: PathBuf) {
         let (tx, ctx) = (self.load_tx.clone(), self.ctx.clone());
@@ -862,6 +924,16 @@ impl EditorApp {
                 Loaded::Music(_, Err(e)) => {
                     self.error(t!("Müzik eklenemedi: {e}", "Couldn't add the music: {e}"))
                 }
+                Loaded::Sfx(path, Ok(duration), at) => {
+                    let id = self
+                        .project
+                        .add_sfx(crate::sfx::Sfx::from_file(path, duration, at));
+                    self.select_sfx(id);
+                }
+                Loaded::Sfx(_, Err(e), _) => self.error(t!(
+                    "Ses efekti eklenemedi: {e}",
+                    "Couldn't add the sound effect: {e}"
+                )),
                 Loaded::Speech(files, start) => {
                     let mut t = start;
                     let mut added = 0;
@@ -920,9 +992,22 @@ impl EditorApp {
     pub(crate) fn move_to_library(&mut self, files: &[PathBuf]) {
         let (moved, failed) = self.library.add(files);
         for (from, to) in &moved {
+            // Edits not recorded yet become a step before the paths change.
+            self.commit_history_now();
             self.project.relink(from, to);
+            self.history.relink(from, to);
+            match &mut self.clipboard {
+                Some(Copied::Clip(c)) if c.path == *from => c.path = to.clone(),
+                Some(Copied::Pip(p)) if p.clip.path == *from => p.clip.path = to.clone(),
+                Some(Copied::Sfx(s)) if s.path == *from => s.path = to.clone(),
+                Some(Copied::Title(t)) if t.image.as_ref() == Some(from) => {
+                    t.image = Some(to.clone());
+                }
+                _ => {}
+            }
             self.media_cache.forget(from);
             self.waveforms.remove(from);
+            self.beats.remove(from);
             self.media_selection.retain(|p| p != from);
         }
         if failed.is_empty() {
@@ -993,9 +1078,22 @@ impl EditorApp {
         }
     }
 
+    /// The selected sound effect, while the Audio section is open.
+    fn sfx_in_focus(&self) -> Option<usize> {
+        self.selected_sfx
+            .filter(|_| self.inspector_tab == InspectorTab::Music)
+            .and_then(|id| self.project.sfx_index(id))
+    }
+
     /// Delete / the Delete tool: removes what is selected in the current tab
     /// (a text, a take, a PiP) or else the selected clip.
     pub(crate) fn delete_key(&mut self) {
+        if let Some(i) = self.sfx_in_focus() {
+            self.project.sfx.remove(i);
+            self.project.touch();
+            self.selected_sfx = None;
+            return;
+        }
         let title = self
             .selected_title
             .filter(|_| self.inspector_tab == InspectorTab::Text)
@@ -1032,6 +1130,9 @@ impl EditorApp {
     /// What Delete would remove (the selected text, take or PiP in its tab,
     /// else the selected clip), as something that can be copied.
     fn selection_to_copy(&self) -> Option<Copied> {
+        if let Some(i) = self.sfx_in_focus() {
+            return Some(Copied::Sfx(self.project.sfx[i].clone()));
+        }
         if let Some(i) = self
             .selected_title
             .filter(|_| self.inspector_tab == InspectorTab::Text)
@@ -1086,6 +1187,11 @@ impl EditorApp {
                 let id = self.project.paste_title(t, self.playhead);
                 self.selected_title = Some(id);
             }
+            Copied::Sfx(mut s) => {
+                s.start = self.playhead;
+                let id = self.project.add_sfx(s);
+                self.select_sfx(id);
+            }
             Copied::Pip(p) => {
                 let id = self.project.paste_pip(p, self.playhead);
                 self.selected_pip = Some(id);
@@ -1105,6 +1211,11 @@ impl EditorApp {
             Some(Copied::Title(t)) => {
                 let end = t.end;
                 self.selected_title = Some(self.project.paste_title(t, end));
+            }
+            Some(Copied::Sfx(mut s)) => {
+                s.start = s.end();
+                let id = self.project.add_sfx(s);
+                self.select_sfx(id);
             }
             Some(Copied::Pip(p)) => {
                 let end = p.start + p.clip.timeline_len();
@@ -1200,17 +1311,27 @@ impl EditorApp {
         }
     }
 
+    /// Whether an export is running right now.
+    pub(crate) fn exporting(&self) -> bool {
+        let status = self.export.as_ref().map(ExportJob::status);
+        matches!(status, Some(ExportStatus::Running(_)))
+    }
+
     /// Starts exporting to `out` with the project's settings (the same checks
     /// as the Export button). The error is ready to show.
     pub(crate) fn export_to(&mut self, out: PathBuf) -> Result<(), String> {
-        if self
-            .export
-            .as_ref()
-            .is_some_and(|j| matches!(j.status(), ExportStatus::Running(_)))
-        {
+        if self.exporting() {
             return Err(l(
                 "Bir dışa aktarma zaten sürüyor",
                 "An export is already running",
+            )
+            .into());
+        }
+        let same = |p: &std::path::Path| p.canonicalize().is_ok_and(|p| self.project.uses(&p));
+        if self.project.uses(&out) || same(&out) {
+            return Err(l(
+                "Bu dosya projede kullanılıyor; dışa aktarmak için başka bir ad seçin",
+                "This file is used in the project; choose another name for the export",
             )
             .into());
         }
@@ -1523,7 +1644,12 @@ impl EditorApp {
                 title.box_color,
                 w,
                 h,
-                &title.image,
+                (
+                    &title.image,
+                    title.sticker,
+                    title.turn.to_bits(),
+                    title.flip,
+                ),
                 title.opacity.to_bits(),
                 (
                     title.font,
@@ -1534,6 +1660,12 @@ impl EditorApp {
                 ),
             )
                 .hash(&mut hasher);
+            // A text appearing bit by bit: as much of it as shows now.
+            let letters = title
+                .visible_at(self.playhead)
+                .then(|| title.letters_at(self.playhead))
+                .flatten();
+            letters.hash(&mut hasher);
             let key = hasher.finish();
             if self
                 .title_textures
@@ -1542,7 +1674,7 @@ impl EditorApp {
             {
                 continue;
             }
-            let band = title.render(w, h);
+            let band = title.render_part(w, h, letters);
             let size = [band.width as usize, band.height as usize];
             let image = egui::ColorImage::from_rgba_unmultiplied(size, &band.rgba);
             let texture =
@@ -1845,7 +1977,8 @@ impl EditorApp {
         f.rotation = c.rotation;
         f.framing = c.framing;
         f.grade = c.grade;
-        f.effects = c.effects.clone();
+        // (Effects show as they were at that moment and go on from there.)
+        f.effects = crate::media::effects::split(&mut c.effects.clone(), c.tau_at(src));
         f.key = c.key.clone();
         self.selected = Some(f.id);
         self.selected_pip = None;
@@ -2016,6 +2149,41 @@ impl EditorApp {
         });
     }
 
+    /// Finds the music's beats in the background (once per file).
+    fn update_beats(&mut self, ctx: &egui::Context) {
+        while let Ok((path, found)) = self.beat_rx.try_recv() {
+            let b = found.map_or(Beats::Failed, |b| Beats::Ready(Arc::new(b)));
+            self.beats.insert(path, b);
+        }
+        let Some(m) = &self.project.music else {
+            return;
+        };
+        if self.beats.contains_key(&m.path) || !m.path.is_file() {
+            return;
+        }
+        let path = m.path.clone();
+        self.beats.insert(path.clone(), Beats::Loading);
+        let (tx, ctx) = (self.beat_tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let found = crate::media::beats::detect(&path).ok();
+            let _ = tx.send((path, found));
+            ctx.request_repaint();
+        });
+    }
+
+    /// The music's beats in timeline seconds; empty until they're found.
+    pub(crate) fn timeline_beats(&self) -> Vec<f64> {
+        let Some(m) = &self.project.music else {
+            return Vec::new();
+        };
+        match self.beats.get(&m.path) {
+            Some(Beats::Ready(b)) => {
+                crate::media::beats::on_timeline(m, b, self.project.duration())
+            }
+            _ => Vec::new(),
+        }
+    }
+
     fn update_waveforms(&mut self) {
         while let Ok((path, peaks)) = self.wave_rx.try_recv() {
             let w = peaks.map_or(Waveform::Failed, Waveform::Ready);
@@ -2045,7 +2213,7 @@ impl EditorApp {
             self.import_media(dropped);
         }
 
-        // Cmd+Q / Ctrl+Q always goes through the unsaved-changes prompt.
+        // Cmd+Q / Ctrl+Q asks first with unsaved changes or a running export.
         if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::Q)) && self.confirm.is_none() {
             self.request(PendingAction::Quit);
         }
@@ -2387,6 +2555,8 @@ impl EditorApp {
 
 impl eframe::App for EditorApp {
     fn on_exit(&mut self) {
+        // Stops a running export and removes its unfinished file.
+        self.export = None;
         self.mcp = None;
         crate::mcp::clear_discovery();
         self.shutdown_captions();
@@ -2404,6 +2574,7 @@ impl eframe::App for EditorApp {
         self.update_captions(ctx);
         self.update_autocut();
         self.update_waveforms();
+        self.update_beats(ctx);
         self.media_cache.update(ctx);
         self.update_loaded();
         self.update_update_check();

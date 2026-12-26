@@ -46,7 +46,7 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Türkçe karakterler (ğ, ş, ı, İ, ö, ü, ç) doğru; altyazı önizlemede renkli kelime vurgusuyla görünür.
 - [ ] Satıra tıklayıp metin düzeltme, stil değiştirme (renk, boyut, konum).
 
-- [ ] Stil: iki kutu kapalıyken satır düz görünür. "Söylenen kelimeyi renklendir": o anki kelime renklenir. "Kelimeler söylendikçe yazılsın": kelimeler satır kaymadan tek tek belirir. Dışa aktarım önizlemeyle aynıdır.
+- [ ] Stil: Söylenen kelime "Aynı" iken satır düz görünür. "Renkli": o anki kelime renklenir. "Kutulu": renkli kutunun üstünde durur. "Kelimeler söylendikçe yazılsın": kelimeler satır kaymadan tek tek belirir. Dışa aktarım önizlemeyle aynıdır.
 - [ ] Ayrı konuşma: sadece müzik olan bir video ekle, sonra bir konuşma kaydı (m4a/wav) → "Konuşma / anlatım"ı seç. "Altyazı oluştur" (Kaynak: Otomatik) altyazıyı sadece konuşmadan yapar; videonun müziği yazıya dönmez. Satırlar "Konuşma kaydı satırları" altında görünür ve düzenlenebilir.
 - [ ] Müzik olarak eklenmiş bir ses → Ses sekmesi → "Bu müzik değil, konuşma": turuncu şeride geçer ve "Altyazı oluştur" onu kullanır.
 
@@ -128,6 +128,9 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Ctrl/⌘+S ile kaydet, kapat, tekrar aç: her şey yerinde.
 - [ ] Değişiklik yapıp pencereyi kapat → "Kaydedilmemiş değişiklikler" sorusu çıkar. Ctrl/⌘+Q ile de çıkar.
 - [ ] Değişiklik yap, 30 sn bekle, uygulamayı Görev Yöneticisi / Etkinlik Monitörü'nden zorla kapat → tekrar açınca "Geri yükle" sorusu çıkar ve çalışma geri gelir.
+- [ ] İki pencere aç, ikisinde de değişiklik yap, 30 sn bekle, birini zorla kapat ve yeni pencere aç: yalnızca kapanan pencerenin çalışması önerilir; diğeri çalışmaya ve kaydetmeye devam eder.
+- [ ] Dışa aktarma sürerken çık (Ctrl/⌘+Q): önce sorar; "Durdur ve çık" yarım dosya bırakmaz.
+- [ ] Windows: 100'den fazla klipli bir proje oynar ve dışa aktarılır.
 
 ## 8. Yapay zekâ kontrolü (MCP)
 - [ ] Proje → Yapay zekâ kontrolü (MCP)… → aç: üst çubukta "● YZ" görünür; pencerede adres ve kurulum satırları vardır. Kapatınca "● YZ" kaybolur.
@@ -136,3 +139,15 @@ Test videosu olarak **telefonla çekilmiş bir konuşma videosu** kullan (iPhone
 - [ ] Bir anın resmini iste (render_frame): önizlemeyle aynıdır.
 - [ ] Dışa aktarmasını iste: dışa aktarma ilerleme penceresi çıkar, dosya oynar.
 - [ ] Editify'ı simge durumuna küçült ve bir değişiklik iste: yine yapılır (pencereyi açınca görünür).
+
+## Ses efektleri ve zamanlı efektler (0.9.0)
+- [ ] Ses → Ses efektleri: sağ tık her sesi çalar; tık oynatma çizgisine ekler. 16 sesin hepsi düzgün, hiçbiri konuşmanın yanında sert ya da fazla yüksek değil.
+- [ ] Sarı şeritte sürükleme, ⌘D, Delete ve ⌘Z çalışıyor; ses önizlemede ve dışa aktarmada yerinde çalıyor.
+- [ ] Bir geçiş, bir yazı ve bir Flaş varken Otomatik ekle: üç ses gelir, ikinci tık eklemez.
+- [ ] Oynatma çizgisi klibin ortasındayken Ani yakınlaşma ekle: yalnızca orada görünür; ⏵| taşır; klibi içinden bölmek efekti baştan başlatmaz.
+- [ ] Daktilo, Kelime kelime, Zıplayarak ve Titreyerek yazı animasyonları önizlemede akıcı, dışa aktarmada aynı.
+- [ ] Altyazı: her hazır stil tek tıkla uygulanır, konum değişmez, ⌘Z ile geri alınır, dışa aktarmada aynı görünür.
+- [ ] Hızlı savurma, Dönme, Hızlı zoom, Sarsıntı ve Glitch geçişleri önizlemede akıcı, dışa aktarmada aynı.
+- [ ] Ritmi belirgin bir şarkı ekle: BPM ve vuruş çizgileri görünür; Kesimleri vuruşa oturt kesimleri çizgilere getirir, ⌘Z geri alır; klip kenarı kırparken çizgilere yapışır (Alt: serbest).
+- [ ] Çıkartmalar: tıklayınca oynatma çizgisine eklenir; sürükle, döndür, aynala, rengini değiştir; ilerleme çubuğu sona kadar dolar; ikisi de dışa aktarmada aynı.
+- [ ] Önizlemede bir yazıyı sürükle, sonra oynatma çizgisini taşı: kendiliğinden keyframe eklenmez.

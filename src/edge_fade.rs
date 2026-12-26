@@ -38,7 +38,7 @@ impl EdgeColor {
         }
     }
 
-    fn rgb(self) -> [u8; 3] {
+    pub fn rgb(self) -> [u8; 3] {
         match self {
             Self::White => [255, 255, 255],
             _ => [0, 0, 0],

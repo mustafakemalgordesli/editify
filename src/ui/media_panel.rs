@@ -597,8 +597,8 @@ impl EditorApp {
                     ui.add_space(6.0);
                     if self.project.uses(&path) {
                         ui.label(t!(
-                            "“{name}” açık projede kullanılıyor. Silmeden önce timeline'dan (ve müzik / arka plan olarak) kaldırın.",
-                            "“{name}” is used in the open project. Remove it from the timeline (and as music / background) first."
+                            "“{name}” açık projede kullanılıyor. Silmeden önce timeline'dan (müzik, arka plan, logo, dış ses ya da efekt olarak kullanılıyorsa oradan da) kaldırın.",
+                            "“{name}” is used in the open project. Remove it from the timeline (and as music, background, logo, voiceover or sound) first."
                         ));
                         ui.add_space(8.0);
                         no = ui.button(l("Tamam", "OK")).clicked();

@@ -11,6 +11,8 @@ use crate::media::music::Music;
 use crate::project::Clip;
 use crate::subtitles::style::CaptionStyle;
 
+use std::path::{Path, PathBuf};
+
 const MAX_STEPS: usize = 100;
 
 /// Everything the user can undo: the clips and the project's caption style.
@@ -25,11 +27,37 @@ pub struct Snapshot {
     pub media: Vec<std::path::PathBuf>,
     pub voiceovers: Vec<crate::voiceover::Voiceover>,
     pub voiceover_duck: f32,
+    pub sfx: Vec<crate::sfx::Sfx>,
     pub pips: Vec<crate::pip::Pip>,
     pub markers: Vec<f64>,
     pub opening: crate::edge_fade::EdgeFade,
     pub closing: crate::edge_fade::EdgeFade,
     pub dim: f32,
+    pub progress: crate::progress_bar::ProgressBar,
+}
+
+impl Snapshot {
+    /// Points everything that used `from` at `to` (after a file was moved).
+    pub fn relink(&mut self, from: &Path, to: &Path) {
+        let clips = self.clips.iter_mut();
+        let pips = self.pips.iter_mut().map(|p| &mut p.clip);
+        let mut paths: Vec<&mut PathBuf> = Vec::new();
+        for c in clips.chain(pips) {
+            paths.push(&mut c.path);
+            if let Some(k) = &mut c.key {
+                paths.extend(k.background.path_mut());
+                paths.extend(k.missing_background.as_mut().and_then(|b| b.path_mut()));
+            }
+        }
+        paths.extend(self.voiceovers.iter_mut().map(|v| &mut v.path));
+        paths.extend(self.titles.iter_mut().filter_map(|t| t.image.as_mut()));
+        paths.extend(self.music.as_mut().map(|m| &mut m.path));
+        paths.extend(self.sfx.iter_mut().map(|s| &mut s.path));
+        paths.extend(self.media.iter_mut());
+        for p in paths.into_iter().filter(|p| *p == from) {
+            *p = to.to_path_buf();
+        }
+    }
 }
 
 /// Whether two states are the same as far as the user's edits go.
@@ -42,10 +70,12 @@ pub fn same_edits(a: &Snapshot, b: &Snapshot) -> bool {
         && a.titles == b.titles
         && a.media == b.media
         && a.voiceover_duck == b.voiceover_duck
+        && a.sfx == b.sfx
         && a.markers == b.markers
         && a.opening == b.opening
         && a.closing == b.closing
         && a.dim == b.dim
+        && a.progress == b.progress
         && a.pips.len() == b.pips.len()
         && a.pips.iter().zip(&b.pips).all(|(x, y)| x.same_edit(y))
         && a.voiceovers.len() == b.voiceovers.len()
@@ -96,6 +126,16 @@ impl History {
         self.undo.clear();
         self.redo.clear();
         self.committed = state.clone();
+    }
+
+    /// Follows a file that was moved on disk, in every step: undoing must not
+    /// bring back a path where nothing is any more. (So the move itself can't
+    /// be undone.)
+    pub fn relink(&mut self, from: &Path, to: &Path) {
+        for s in self.undo.iter_mut().chain(&mut self.redo) {
+            s.relink(from, to);
+        }
+        self.committed.relink(from, to);
     }
 
     /// Records `state` as current. Returns true if a new undo step was added.
@@ -186,6 +226,28 @@ mod tests {
         p.clips = h.redo(&p.snapshot()).unwrap().clips;
         assert_eq!(p.clips.len(), 1);
         assert!(!h.can_redo());
+    }
+
+    #[test]
+    fn undo_and_redo_follow_a_moved_file() {
+        let (from, to) = (Path::new("a.mp4"), Path::new("/lib/a.mp4"));
+        let mut p = project();
+        let mut h = History::default();
+        h.reset(&p.snapshot());
+        p.clips[0].speed = 2.0;
+        h.commit(&p.snapshot());
+        p.clips[0].speed = 3.0;
+        h.commit(&p.snapshot());
+        p.clips = h.undo(&p.snapshot()).unwrap().clips;
+
+        p.relink(from, to);
+        h.relink(from, to);
+        assert!(!h.commit(&p.snapshot()), "the move is not a step");
+        let next = h.redo(&p.snapshot()).unwrap();
+        assert_eq!((next.clips[0].speed, &*next.clips[0].path), (3.0, to));
+        h.undo(&next).unwrap();
+        let first = h.undo(&p.snapshot()).unwrap();
+        assert_eq!((first.clips[0].speed, &*first.clips[0].path), (1.0, to));
     }
 
     #[test]

@@ -59,6 +59,17 @@ pub fn render(
     w: u32,
     h: u32,
 ) -> Band {
+    // Only the group of words being spoken, if the style asks for it.
+    let n = style.words_shown as usize;
+    if let Some(a) = active
+        && n > 0
+        && caption.words.len() > n
+    {
+        let first = (a.min(caption.words.len() - 1) / n) * n;
+        let mut group = caption.clone();
+        group.words = caption.words.iter().skip(first).take(n).cloned().collect();
+        return render(&group, Some(a - first), style, w, h);
+    }
     let (band_h, _) = band_geometry(style, w, h);
     let base_px = font_px(style, w, h);
     let mut px = base_px;
@@ -80,7 +91,11 @@ pub fn render(
     // Wrap into at most MAX_LINES; shrink the font until it fits.
     let placed = loop {
         let sf = font.as_scaled(PxScale::from(px));
-        let space = sf.h_advance(font.glyph_id(' '));
+        let mut space = sf.h_advance(font.glyph_id(' '));
+        if style.mode == Mode::Box {
+            // Room for the box around a word.
+            space = space.max(px * 0.36);
+        }
         let width_of = |s: &str| {
             let mut wsum = 0.0;
             let mut prev = None;
@@ -118,7 +133,13 @@ pub fn render(
             }
             lines.last_mut().unwrap().push((i, ww));
         }
-        if lines.len() <= MAX_LINES || px <= 10.0 {
+        // A single long word in a big size may be wider than the frame allows.
+        let widest = lines
+            .iter()
+            .flatten()
+            .map(|(_, ww)| *ww)
+            .fold(0.0, f32::max);
+        if (lines.len() <= MAX_LINES && widest <= max_w) || px <= 10.0 {
             let mut placed = Vec::new();
             for (li, line) in lines.iter().enumerate() {
                 let total: f32 = line.iter().map(|(_, ww)| ww).sum::<f32>()
@@ -164,6 +185,8 @@ pub fn render(
     let mut fill = vec![0f32; bw * bh];
     let mut hi = vec![0f32; bw * bh];
     let mut sec = vec![0f32; bw * bh];
+    // The word on a box is drawn apart: an outline would hide its box.
+    let mut boxed = vec![0f32; if style.mode == Mode::Box { bw * bh } else { 0 }];
     let line_h = px * LINE_SPACING;
     let ascent = font.as_scaled(PxScale::from(px)).ascent();
     let main_h = line_h * (n_lines as f32 - 1.0) + px;
@@ -213,7 +236,13 @@ pub fn render(
         };
         let mut x = p.x + (p.width - natural) / 2.0;
         let baseline = top + p.line as f32 * line_h + ascent * (scale / px) - (scale - px) / 2.0;
-        let target = if p.active { &mut hi } else { &mut fill };
+        let target = if p.active {
+            &mut hi
+        } else if style.mode == Mode::Box && active == Some(p.index) {
+            &mut boxed
+        } else {
+            &mut fill
+        };
         let mut prev = None;
         for c in p.text.chars() {
             let id = font.glyph_id(c);
@@ -236,9 +265,44 @@ pub fn render(
         }
     }
 
+    // The box under the whole subtitle, and the spoken word's.
+    let mut under = None;
+    let mut word_box = None;
+    if style.background[3] > 0 {
+        let text_w = placed
+            .iter()
+            .map(|p| {
+                (p.x - w as f32 / 2.0)
+                    .abs()
+                    .max((p.x + p.width - w as f32 / 2.0).abs())
+            })
+            .chain(sec_lines.iter().map(|l| text_width(&font, sec_px, l) / 2.0))
+            .fold(0.0, f32::max);
+        if text_w > 0.0 {
+            let mid = w as f32 / 2.0;
+            under = Some(RoundBox {
+                x: (mid - text_w - px * 0.35, mid + text_w + px * 0.35),
+                y: (top - px * 0.12, top + main_h + sec_h + px * 0.12),
+                radius: px * 0.25,
+                color: style.background,
+            });
+        }
+    }
+    if style.mode == Mode::Box
+        && let Some(p) = placed.iter().find(|p| active == Some(p.index))
+    {
+        let y = top + p.line as f32 * line_h;
+        word_box = Some(RoundBox {
+            x: (p.x - px * 0.16, p.x + p.width + px * 0.16),
+            y: (y - px * 0.08, y + px * 1.08),
+            radius: px * 0.2,
+            color: style.highlight,
+        });
+    }
+
     // The translation is drawn as text of its own colour: merge it in.
     let any_sec = sec.iter().any(|v| *v > 0.0);
-    let rgba = compose_with(
+    let mut rgba = compose_with(
         &fill,
         &hi,
         any_sec.then_some((sec.as_slice(), style.secondary_text)),
@@ -249,13 +313,115 @@ pub fn render(
             text: style.text,
             highlight: style.highlight,
             outline: style.outline,
-            shadow: true,
+            // A shadow would only smudge the bar.
+            shadow: style.background[3] == 0,
         },
     );
+    if let Some(b) = &under {
+        put_under(&mut rgba, bw, b);
+    }
+    if let Some(b) = &word_box {
+        for (i, p) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let cov = b.coverage(i % bw, i / bw);
+            if cov <= 0.0 && boxed[i] <= 0.0 {
+                continue;
+            }
+            let mut dst = [p[0] as f32, p[1] as f32, p[2] as f32, p[3] as f32 / 255.0];
+            over(&mut dst, b.color, cov);
+            over(&mut dst, style.text, boxed[i]);
+            *p = to_bytes(dst);
+        }
+    }
     Band {
         width: w,
         height: band_h,
         rgba,
+    }
+}
+
+/// A few words in `look`, cropped to what's drawn (for the style cards).
+pub fn sample(look: &CaptionStyle) -> Band {
+    let words = crate::i18n::l("Bu çok iyi", "This is great")
+        .split(' ')
+        .map(|t| super::Word {
+            text: t.into(),
+            start: 0.0,
+            end: 1.0,
+        })
+        .collect();
+    let caption = Caption {
+        translation: None,
+        words,
+    };
+    let look = CaptionStyle {
+        size: 0.2,
+        ..look.clone()
+    };
+    // The last word, so looks that build up the line show all of it.
+    let b = render(&caption, Some(2), &look, 640, 360);
+    let w = b.width as usize;
+    let drawn = |i: &usize| b.rgba[i * 4 + 3] > 0;
+    let all = 0..b.rgba.len() / 4;
+    let x0 = all.clone().filter(drawn).map(|i| i % w).min().unwrap_or(0);
+    let x1 = all
+        .clone()
+        .filter(drawn)
+        .map(|i| i % w)
+        .max()
+        .unwrap_or(w - 1);
+    let y0 = all.clone().find(drawn).map_or(0, |i| i / w);
+    let y1 = all
+        .rev()
+        .find(drawn)
+        .map_or(b.height as usize - 1, |i| i / w);
+    Band {
+        width: (x1 - x0 + 1) as u32,
+        height: (y1 - y0 + 1) as u32,
+        rgba: (y0..=y1)
+            .flat_map(|y| &b.rgba[(y * w + x0) * 4..(y * w + x1 + 1) * 4])
+            .copied()
+            .collect(),
+    }
+}
+
+/// A filled box with rounded corners, in pixels.
+pub(crate) struct RoundBox {
+    /// Left and right edge.
+    pub x: (f32, f32),
+    /// Top and bottom edge.
+    pub y: (f32, f32),
+    pub radius: f32,
+    pub color: Rgba,
+}
+
+impl RoundBox {
+    /// How much of pixel (`x`, `y`) the box covers.
+    fn coverage(&self, x: usize, y: usize) -> f32 {
+        let ((x0, x1), (y0, y1)) = (self.x, self.y);
+        let r = self.radius.min((y1 - y0) / 2.0).min((x1 - x0) / 2.0);
+        let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+        let dx = (x0 + r - fx).max(fx - (x1 - r)).max(0.0);
+        let dy = (y0 + r - fy).max(fy - (y1 - r)).max(0.0);
+        (r - dx.hypot(dy) + 0.5).clamp(0.0, 1.0)
+    }
+}
+
+/// A pixel from [`over`] as bytes.
+fn to_bytes(p: [f32; 4]) -> [u8; 4] {
+    [p[0], p[1], p[2], p[3] * 255.0].map(|v| v.round() as u8)
+}
+
+/// Puts a box under an RGBA image `bw` pixels wide.
+pub(crate) fn put_under(rgba: &mut [u8], bw: usize, b: &RoundBox) {
+    for (i, p) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let cov = b.coverage(i % bw, i / bw);
+        if cov <= 0.0 {
+            continue;
+        }
+        let mut dst = [0f32; 4];
+        over(&mut dst, b.color, cov);
+        over(&mut dst, [p[0], p[1], p[2], 255], p[3] as f32 / 255.0);
+        *p = to_bytes(dst);
     }
 }
 
@@ -540,6 +706,75 @@ mod tests {
         };
         let without = render(&cap("Şimdi izleyin"), Some(1), &line, 1280, 720);
         assert_eq!(colored_pixels(&without, s.highlight), 0);
+    }
+
+    #[test]
+    fn spoken_word_gets_a_box_that_moves() {
+        let s = CaptionStyle {
+            mode: Mode::Box,
+            highlight: [124, 58, 237, 255],
+            ..CaptionStyle::default()
+        };
+        let text = cap("Bir iki üç");
+        // The box's left and right edge.
+        let span = |word| {
+            let b = render(&text, Some(word), &s, 1280, 720);
+            let xs: Vec<usize> = (0..b.rgba.len() / 4)
+                .filter(|i| b.rgba[i * 4..i * 4 + 4] == s.highlight)
+                .map(|i| i % 1280)
+                .collect();
+            (*xs.iter().min().unwrap(), *xs.iter().max().unwrap())
+        };
+        let (a, b, c) = (span(0), span(1), span(2));
+        assert!(a.0 < a.1 && a.1 < b.0 && b.1 < c.0, "{a:?} {b:?} {c:?}");
+        // The text stays in its own colour.
+        let r = render(&text, Some(0), &s, 1280, 720);
+        assert!(colored_pixels(&r, s.text) > 300);
+    }
+
+    #[test]
+    fn background_sits_behind_the_whole_line() {
+        let s = CaptionStyle {
+            background: [255, 0, 0, 255],
+            outline: [0, 0, 0, 0],
+            ..CaptionStyle::default()
+        };
+        let b = render(&cap("Merhaba dünya"), Some(0), &s, 1280, 720);
+        assert!(colored_pixels(&b, s.background) > 5000);
+        assert!(colored_pixels(&b, s.text) > 300);
+        assert_eq!(b.rgba[3], 0, "the rest of the band stays clear");
+    }
+
+    #[test]
+    fn only_the_spoken_group_of_words_shows() {
+        let s = CaptionStyle {
+            words_shown: 2,
+            ..CaptionStyle::default()
+        };
+        let whole = CaptionStyle::default();
+        let text = cap("Bir iki üç dört beş");
+        for (word, group) in [(0, "Bir iki"), (1, "Bir iki"), (2, "üç dört"), (4, "beş")] {
+            let got = render(&text, Some(word), &s, 1280, 720);
+            let want = render(&cap(group), Some(0), &whole, 1280, 720);
+            assert!(got.rgba == want.rgba, "word {word} shows {group}");
+        }
+    }
+
+    #[test]
+    fn a_long_word_in_a_big_size_fits_the_frame() {
+        for (name, look) in crate::subtitles::style::templates() {
+            let b = render(
+                &cap("Çekoslovakyalılaştıramadıklarımızdan"),
+                Some(0),
+                &look,
+                1080,
+                1920,
+            );
+            let edge = (0..b.height as usize)
+                .flat_map(|y| [y * 1080, y * 1080 + 1079])
+                .all(|i| b.rgba[i * 4 + 3] == 0);
+            assert!(edge, "{name}");
+        }
     }
 
     #[test]

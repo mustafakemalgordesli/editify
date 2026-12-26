@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod beats;
 pub mod chroma;
 pub mod color;
 pub mod decoder;
@@ -9,6 +10,7 @@ pub mod export;
 pub mod export_settings;
 pub mod framing;
 pub mod grade;
+pub mod graph_file;
 pub mod music;
 pub mod probe;
 pub mod recorder;

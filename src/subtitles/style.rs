@@ -14,6 +14,12 @@ pub enum Mode {
     /// Classic: the whole line in one colour.
     #[default]
     Line,
+    /// The spoken word sits on a rounded box in the highlight colour.
+    Box,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 3] = [Mode::Line, Mode::Highlight, Mode::Box];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +77,11 @@ pub struct CaptionStyle {
     /// Bilingual subtitles: each caption's `translation` is shown as a
     /// second line under the words, in its own colour and size.
     pub bilingual: bool,
+    /// At most this many words on screen at once, the group moving on as
+    /// they're spoken (0 = the whole line).
+    pub words_shown: u8,
+    /// Rounded box behind the whole subtitle; fully transparent = none.
+    pub background: Rgba,
     /// Colour of the translation line.
     pub secondary_text: Rgba,
     /// Size of the translation line, relative to `size` (0.3..1.5).
@@ -94,6 +105,8 @@ impl Default for CaptionStyle {
             // New projects transcribe in the interface language by default.
             font: crate::fonts::FontChoice::Montserrat,
             bilingual: false,
+            words_shown: 0,
+            background: [0, 0, 0, 0],
             secondary_text: PRESETS[0].1,
             secondary_size: 0.7,
             secondary_uppercase: false,
@@ -107,6 +120,26 @@ impl Default for CaptionStyle {
 }
 
 impl CaptionStyle {
+    /// Takes the look of a template, keeping where the subtitles sit, their
+    /// language and the bilingual settings.
+    pub fn apply_look(&mut self, look: &CaptionStyle) {
+        *self = Self {
+            position: self.position,
+            offset: self.offset,
+            language: self.language,
+            bilingual: self.bilingual,
+            secondary_text: self.secondary_text,
+            secondary_size: self.secondary_size,
+            secondary_uppercase: self.secondary_uppercase,
+            ..look.clone()
+        };
+    }
+
+    /// Uses something versions before 0.9.0 don't know.
+    pub fn is_since_0_9(&self) -> bool {
+        self.mode == Mode::Box || self.words_shown > 0 || self.background[3] > 0
+    }
+
     /// The translation line's size relative to the main line, kept in range.
     pub fn secondary_scale(&self) -> f32 {
         if self.secondary_size.is_finite() {
@@ -128,6 +161,88 @@ impl CaptionStyle {
             self.offset = 0.0;
         }
     }
+}
+
+/// Ready-made subtitle looks: `(name, look)`; see [`CaptionStyle::apply_look`].
+pub fn templates() -> Vec<(&'static str, CaptionStyle)> {
+    use crate::fonts::FontChoice as F;
+    let base = CaptionStyle::default();
+    vec![
+        (l("Klasik", "Classic"), base.clone()),
+        (
+            l("Viral", "Viral"),
+            CaptionStyle {
+                mode: Mode::Highlight,
+                words_shown: 3,
+                size: 0.075,
+                ..base.clone()
+            },
+        ),
+        (
+            l("Kutulu kelime", "Word box"),
+            CaptionStyle {
+                mode: Mode::Box,
+                highlight: [124, 58, 237, 255],
+                words_shown: 4,
+                size: 0.065,
+                ..base.clone()
+            },
+        ),
+        (
+            l("Tek kelime", "One word"),
+            CaptionStyle {
+                font: F::Anton,
+                words_shown: 1,
+                size: 0.11,
+                ..base.clone()
+            },
+        ),
+        (
+            l("Karaoke", "Karaoke"),
+            CaptionStyle {
+                mode: Mode::Highlight,
+                highlight: [59, 240, 122, 255],
+                reveal: true,
+                words_shown: 5,
+                size: 0.065,
+                ..base.clone()
+            },
+        ),
+        (
+            l("Sade bant", "Clean bar"),
+            CaptionStyle {
+                outline: [0, 0, 0, 0],
+                background: [0, 0, 0, 170],
+                uppercase: false,
+                size: 0.045,
+                ..base.clone()
+            },
+        ),
+        (
+            l("Sarı bant", "Yellow bar"),
+            CaptionStyle {
+                font: F::BebasNeue,
+                text: [20, 20, 20, 255],
+                outline: [0, 0, 0, 0],
+                background: [255, 214, 10, 255],
+                words_shown: 4,
+                size: 0.075,
+                ..base.clone()
+            },
+        ),
+        (
+            l("Neon", "Neon"),
+            CaptionStyle {
+                mode: Mode::Highlight,
+                font: F::BebasNeue,
+                highlight: [255, 79, 216, 255],
+                outline: [58, 0, 80, 255],
+                words_shown: 3,
+                size: 0.085,
+                ..base
+            },
+        ),
+    ]
 }
 
 /// Ready-made highlight colours.
@@ -173,6 +288,32 @@ mod tests {
         assert_eq!(uppercase("this is it", Language::English), "THIS IS IT");
         assert_eq!(uppercase("şimdi izle", Language::Auto), "ŞİMDİ İZLE");
         assert_eq!(uppercase("simple", Language::Auto), "SIMPLE");
+    }
+
+    #[test]
+    fn templates_keep_place_and_language() {
+        assert_eq!(templates().len(), 8);
+        let mut s = CaptionStyle {
+            position: Position::Top,
+            offset: 0.05,
+            language: Language::English,
+            bilingual: true,
+            ..CaptionStyle::default()
+        };
+        assert!(!s.is_since_0_9());
+        for (name, look) in templates() {
+            s.apply_look(&look);
+            assert_eq!(
+                (s.mode, s.words_shown),
+                (look.mode, look.words_shown),
+                "{name}"
+            );
+            assert_eq!(
+                (s.position, s.offset, s.language, s.bilingual),
+                (Position::Top, 0.05, Language::English, true)
+            );
+        }
+        assert!(s.is_since_0_9());
     }
 
     #[test]

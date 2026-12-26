@@ -22,6 +22,12 @@ const MIN_PIP_LANE: f32 = 8.0;
 const MIN_MAIN_H: f32 = 36.0;
 const PIP_COLOR: Color32 = Color32::from_rgb(0x14, 0x8F, 0x96);
 const VO_COLOR: Color32 = Color32::from_rgb(0xD0, 0x5A, 0x38);
+/// Height of a row of sound effects, and the most rows they stack in.
+const SFX_ROW: f32 = 15.0;
+const SFX_ROWS: usize = 3;
+/// A short sound still gets a block this wide, so it can be grabbed.
+const SFX_MIN_W: f32 = 16.0;
+const SFX_COLOR: Color32 = Color32::from_rgb(0xB0, 0x7A, 0x12);
 const TITLE_LANE: f32 = 18.0;
 const MARKER: Color32 = Color32::from_rgb(0x3B, 0x9A, 0xE8);
 const TITLE_COLOR: Color32 = Color32::from_rgb(0x95, 0x6A, 0xE8);
@@ -439,6 +445,17 @@ impl EditorApp {
         } else {
             vo_row_count.max(1) as f32 * (vo_row_h + 3.0)
         };
+        // Sound effects: a lane under the takes, stacked where they'd overlap.
+        let sfx_spans: Vec<(f64, f64)> = self
+            .project
+            .sfx
+            .iter()
+            .map(|s| (s.start, s.end().max(s.start + (SFX_MIN_W / pps) as f64)))
+            .collect();
+        let (sfx_rows, sfx_row_count) = crate::voiceover::rows_of(&sfx_spans);
+        let sfx_lane = sfx_row_count.min(SFX_ROWS) as f32 * (SFX_ROW + 3.0);
+        // Everything between the clips and the music.
+        let under = vo_lane + sfx_lane;
         // Each overlay (PiP) track gets a lane above the clips, track 0 lowest.
         // While files or a PiP are dragged, one more empty lane on top is the
         // drop target for a new track.
@@ -455,7 +472,7 @@ impl EditorApp {
             0.0
         } else {
             let room =
-                rect.height() - RULER_H - 10.0 - title_lane - music_lane - vo_lane - MIN_MAIN_H;
+                rect.height() - RULER_H - 10.0 - title_lane - music_lane - under - MIN_MAIN_H;
             (room / lanes as f32 - 3.0).clamp(MIN_PIP_LANE, PIP_LANE)
         };
         let pip_lane = lanes as f32 * (lane_h + 3.0);
@@ -464,7 +481,7 @@ impl EditorApp {
                 rect.left(),
                 rect.top() + RULER_H + 4.0 + title_lane + pip_lane,
             ),
-            pos2(rect.right(), rect.bottom() - 6.0 - music_lane - vo_lane),
+            pos2(rect.right(), rect.bottom() - 6.0 - music_lane - under),
         );
         // The lane of overlay track `k`, and the track under a height.
         let lane_rect = |k: u32| {
@@ -487,10 +504,11 @@ impl EditorApp {
         if self.project.clips.is_empty() {
             empty_lanes(&painter, ui.visuals(), track);
         }
+        let beats = self.timeline_beats();
         if let Some(m) = &self.project.music {
             let span = super::music_panel::music_span(m, dur);
             let lane = Rect::from_min_max(
-                pos2(x_of(0.0) + 1.0, track.bottom() + 3.0 + vo_lane),
+                pos2(x_of(0.0) + 1.0, track.bottom() + 3.0 + under),
                 pos2(x_of(span).max(x_of(0.0) + 4.0) - 1.0, rect.bottom() - 4.0),
             );
             track_painter.rect_filled(
@@ -498,6 +516,18 @@ impl EditorApp {
                 CornerRadius::same(5),
                 Color32::from_rgb(0x23, 0x8A, 0x5E),
             );
+            // The beats, once found; hidden where they'd run together.
+            if beats.len() > 1 && (beats[1] - beats[0]) as f32 * pps > 4.0 {
+                for &b in beats.iter().take_while(|b| **b < span) {
+                    let x = x_of(b);
+                    if x >= rect.left() && x <= rect.right() {
+                        track_painter.line_segment(
+                            [pos2(x, lane.bottom() - 6.0), pos2(x, lane.bottom())],
+                            Stroke::new(1.0, Color32::from_white_alpha(150)),
+                        );
+                    }
+                }
+            }
             let label_x = lane.left().max(rect.left() + PAD) + 6.0;
             track_painter.with_clip_rect(lane.shrink(2.0)).text(
                 pos2(label_x, lane.center().y),
@@ -653,6 +683,7 @@ impl EditorApp {
                     }
                     if er_resp.drag_started() {
                         self.selected_voiceover = Some(v.id);
+                        self.selected_sfx = None;
                         self.inspector_tab = crate::app::InspectorTab::Music;
                     }
                     if er_resp.dragged()
@@ -737,6 +768,7 @@ impl EditorApp {
                 }
                 if resp.clicked() || resp.drag_started() {
                     self.selected_voiceover = Some(v.id);
+                    self.selected_sfx = None;
                     self.inspector_tab = crate::app::InspectorTab::Music;
                 }
                 // Like a clip: clicking a take also puts the playhead there,
@@ -783,6 +815,68 @@ impl EditorApp {
                 );
             }
         }
+
+        // Sound effects.
+        let mut sfx_move: Option<(usize, f64)> = None;
+        for (si, s) in self.project.sfx.iter().enumerate() {
+            let row = sfx_rows[si] % SFX_ROWS;
+            let y = track.bottom() + 3.0 + vo_lane + row as f32 * (SFX_ROW + 3.0);
+            let r = Rect::from_min_max(
+                pos2(x_of(s.start), y),
+                pos2(x_of(sfx_spans[si].1) - 1.0, y + SFX_ROW),
+            );
+            if r.right() < rect.left() || r.left() > rect.right() {
+                continue;
+            }
+            let resp = ui
+                .interact(
+                    r,
+                    ui.scope_id().with(("sfx", s.id)),
+                    Sense::click_and_drag(),
+                )
+                .on_hover_text(s.name());
+            let fill = if resp.hovered() || resp.dragged() {
+                SFX_COLOR.gamma_multiply(1.2)
+            } else {
+                SFX_COLOR
+            };
+            track_painter.rect_filled(r, CornerRadius::same(4), fill);
+            track_painter.with_clip_rect(r.shrink(2.0)).text(
+                pos2(r.left() + 4.0, r.center().y),
+                Align2::LEFT_CENTER,
+                s.name(),
+                FontId::proportional(10.0),
+                Color32::WHITE,
+            );
+            if self.selected_sfx == Some(s.id) {
+                track_painter.rect_stroke(
+                    r,
+                    CornerRadius::same(4),
+                    Stroke::new(1.5, Color32::WHITE),
+                    StrokeKind::Inside,
+                );
+            }
+            if resp.clicked() || resp.drag_started() {
+                self.selected_sfx = Some(s.id);
+                self.selected_voiceover = None;
+                self.inspector_tab = crate::app::InspectorTab::Music;
+                if resp.clicked() {
+                    seek_to = Some(s.start);
+                }
+            }
+            if resp.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                sfx_move = Some((si, (resp.drag_delta().x / pps) as f64));
+            } else if resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
+        }
+        if let Some((si, dt)) = sfx_move {
+            let s = &mut self.project.sfx[si];
+            s.start = (s.start + dt).max(0.0);
+            self.project.touch();
+        }
+
         let mut title_move: Option<(usize, f64)> = None;
         for (ti, t) in self.project.titles.iter().enumerate() {
             let r = Rect::from_min_max(
@@ -816,7 +910,7 @@ impl EditorApp {
                 );
             }
             let name = t.display_name();
-            let icon = if t.image.is_some() { "🖼" } else { "T" };
+            let icon = t.icon();
             track_painter.with_clip_rect(r.shrink(2.0)).text(
                 pos2(r.left().max(rect.left() + PAD) + 5.0, r.center().y),
                 Align2::LEFT_CENTER,
@@ -990,6 +1084,7 @@ impl EditorApp {
                 select = Some(c.id);
                 // A clicked clip is what S / Delete act on now, not a take.
                 self.selected_voiceover = None;
+                self.selected_sfx = None;
                 if let Some(p) = pointer {
                     seek_to = Some(t_of(p.x));
                 }
@@ -1057,19 +1152,30 @@ impl EditorApp {
                             c.avg_speed(),
                             c.info.duration,
                         );
-                        // Snap to word boundaries (hold Alt to trim freely).
+                        // Snap to word boundaries and to where the clip's end
+                        // falls on a beat (hold Alt to trim freely).
                         if !alt {
                             let words = c.captions.iter().flat_map(|cap| &cap.words);
                             let tol = (SNAP_PX / pps) as f64 * c.avg_speed();
+                            // Source lengths at which the clip ends on a beat
+                            // (a ramp changes speed as it's trimmed).
+                            let from = self.project.clip_start(i);
+                            let on_beat: Vec<f64> = beats
+                                .iter()
+                                .filter(|b| !c.is_ramped() && **b > from)
+                                .map(|b| (b - from) * c.speed)
+                                .collect();
                             if d.left {
                                 let cands = words
                                     .flat_map(|w| [w.start, w.end])
-                                    .filter(|s| *s < new_out - MIN_LEN);
+                                    .chain(on_beat.iter().map(|len| new_out - len))
+                                    .filter(|s| *s >= 0.0 && *s < new_out - MIN_LEN);
                                 new_in = snap(new_in, cands, tol);
                             } else {
                                 let cands = words
                                     .flat_map(|w| [w.start, w.end])
-                                    .filter(|s| *s > new_in + MIN_LEN);
+                                    .chain(on_beat.iter().map(|len| new_in + len))
+                                    .filter(|s| *s > new_in + MIN_LEN && *s <= c.info.duration);
                                 new_out = snap(new_out, cands, tol);
                             }
                         }

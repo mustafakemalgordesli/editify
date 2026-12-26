@@ -543,64 +543,12 @@ impl EditorApp {
         // ---- effects ----
         ui.label(RichText::new(l("Efektler", "Effects")).bold());
         {
-            use crate::media::effects::{Effect, EffectKind};
+            let start = self.project.clip_start(idx);
+            let now = self.playhead - start;
             let c = &mut self.project.clips[idx];
-            let before = c.effects.clone();
-            let mut remove = None;
-            let mut swap = None;
-            let n_fx = c.effects.len();
-            for (i, e) in c.effects.iter_mut().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.label(e.kind.label());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add(super::icons::IconButton::new(super::icons::Icon::Close).small())
-                            .on_hover_text(l("Kaldır", "Remove"))
-                            .clicked()
-                        {
-                            remove = Some(i);
-                        }
-                        if i + 1 < n_fx
-                            && ui
-                                .small_button("↓")
-                                .on_hover_text(l("Sonra uygula", "Apply later"))
-                                .clicked()
-                        {
-                            swap = Some(i);
-                        }
-                    });
-                });
-                if e.kind.has_amount() {
-                    let mut pct = e.amount * 100.0;
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut pct, 0.0..=100.0)
-                                .max_decimals(0)
-                                .suffix("%"),
-                        )
-                        .changed()
-                    {
-                        e.amount = pct / 100.0;
-                    }
-                }
-            }
-            if let Some(i) = remove {
-                c.effects.remove(i);
-            }
-            if let Some(i) = swap {
-                c.effects.swap(i, i + 1);
-            }
-            ui.menu_button(l("+ Efekt ekle", "+ Add effect"), |ui| {
-                for k in EffectKind::ALL {
-                    if ui.button(k.label()).clicked() {
-                        c.effects.push(Effect::new(k));
-                        ui.close();
-                    }
-                }
-            });
-            if c.effects != before {
-                changed = true;
-            }
+            let len = c.timeline_len();
+            let now = (0.0..len).contains(&now).then_some(now);
+            changed |= super::effects_ui::effect_list(ui, &mut c.effects, now, len);
         }
         ui.separator();
 

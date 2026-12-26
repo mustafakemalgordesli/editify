@@ -227,6 +227,12 @@ pub(super) fn take_index(app: &EditorApp, id: u64) -> Result<usize> {
         .ok_or_else(|| anyhow!("no speech take with id {id}"))
 }
 
+pub(super) fn sfx_index(app: &EditorApp, id: u64) -> Result<usize> {
+    app.project
+        .sfx_index(id)
+        .ok_or_else(|| anyhow!("no sound effect with id {id}"))
+}
+
 /// The editor's last message, to pass on what an action reported.
 pub(super) fn message(app: &EditorApp) -> Value {
     app.message
@@ -408,7 +414,8 @@ pub(super) fn tools() -> &'static [Tool] {
             name: "set_project_settings",
             description: "Output shape and how footage fills it, how much other sound is \
                 lowered under speech takes, and `dim`: a dark layer over the whole picture \
-                (under subtitles and titles) so text stays readable.",
+                (under subtitles and titles) so text stays readable. \
+                `progress_bar`: a bar on the frame's edge that fills up as the video plays.",
             schema: || {
                 use crate::media::framing::{Fill, OutputFormat};
                 object(
@@ -417,6 +424,11 @@ pub(super) fn tools() -> &'static [Tool] {
                         "fill": {"enum": names(&[Fill::Crop, Fill::Blur]), "description": "When the footage doesn't match the format: crop it, or fit it over a blurred copy."},
                         "voiceover_duck": num("0..1: how much clip sound and music are lowered while a speech take plays."),
                         "dim": num("0..0.9: how much the picture is darkened (0.25 = a 25 % black layer; 0 = off)."),
+                        "progress_bar": {
+                            "type": "object",
+                            "description": "Fields to change: on (bool), top (true: top edge, false: bottom), height (0.004..0.05 of the frame height), color and track (the part not reached yet) as [r,g,b,a].",
+                            "additionalProperties": true,
+                        },
                     }),
                     &[],
                 )
@@ -441,7 +453,12 @@ pub(super) fn tools() -> &'static [Tool] {
                 {
                     bail!("dim must be 0..0.9");
                 }
+                let bar = a.get("progress_bar").cloned().filter(|v| !v.is_null());
                 json(ui.edit(move |app| {
+                    if let Some(b) = &bar {
+                        app.project.progress = patch_value(&app.project.progress, b)?;
+                        app.project.progress.sanitize();
+                    }
                     if let Some(d) = dim {
                         app.project.dim = d as f32;
                     }
@@ -600,7 +617,7 @@ pub(super) fn tools() -> &'static [Tool] {
             description: "Selects an item in the editor so the user sees it in the inspector.",
             schema: || {
                 object(
-                    json!({"kind": kind_schema(&["clip", "title", "pip", "take"]), "id": int("Item id.")}),
+                    json!({"kind": kind_schema(&["clip", "title", "pip", "take", "sfx"]), "id": int("Item id.")}),
                     &["kind", "id"],
                 )
             },
@@ -632,7 +649,12 @@ pub(super) fn tools() -> &'static [Tool] {
                         "take" => {
                             take_index(app, id)?;
                             app.selected_voiceover = Some(id);
+                            app.selected_sfx = None;
                             app.inspector_tab = InspectorTab::Music;
+                        }
+                        "sfx" => {
+                            sfx_index(app, id)?;
+                            app.select_sfx(id);
                         }
                         k => bail!("unknown kind {k}"),
                     }
@@ -698,10 +720,10 @@ pub(super) fn tools() -> &'static [Tool] {
         },
         Tool {
             name: "delete_item",
-            description: "Removes a clip (later clips move up), title/overlay, picture-in-picture or speech take.",
+            description: "Removes a clip (later clips move up), title/overlay, picture-in-picture, speech take or sound effect.",
             schema: || {
                 object(
-                    json!({"kind": kind_schema(&["clip", "title", "pip", "take"]), "id": int("Item id.")}),
+                    json!({"kind": kind_schema(&["clip", "title", "pip", "take", "sfx"]), "id": int("Item id.")}),
                     &["kind", "id"],
                 )
             },
@@ -743,6 +765,10 @@ pub(super) fn tools() -> &'static [Tool] {
                             if app.selected_voiceover == Some(id) {
                                 app.selected_voiceover = None;
                             }
+                        }
+                        "sfx" => {
+                            let i = sfx_index(app, id)?;
+                            app.project.sfx.remove(i);
                         }
                         k => bail!("unknown kind {k}"),
                     }
@@ -868,8 +894,9 @@ pub(super) fn tools() -> &'static [Tool] {
                 ([x,y] -1..1, which part stays visible when cropped), transition (into the next \
                 clip: {kind, duration, direction}), key (green screen: {color, strength, softness, \
                 despill, background} or null), grade ({preset, amount, brightness, contrast, \
-                saturation, warmth, vignette}), motion (slow zoom/pan), effects ([{kind, amount}], \
-                applied in order), volume (keyframes [{t, v}] in dB, t from the clip's start), \
+                saturation, warmth, vignette}), motion (slow zoom/pan), effects ([{kind, amount, start, len}], \
+                applied in order; start and len are seconds from the clip's start for an effect on one \
+                moment such as Flash, PunchIn or Glitch, len 0 = to the end), volume (keyframes [{t, v}] in dB, t from the clip's start), \
                 speed_ramp (keyframes [{t, v}], t in source seconds from in_s), reversed, \
                 fade_in/fade_out (seconds). Values are kept in range.",
             schema: || {
@@ -903,7 +930,9 @@ pub(super) fn tools() -> &'static [Tool] {
                                     "amount": num("0..1"), "brightness": num("-1..1"), "contrast": num("-1..1"),
                                     "saturation": num("-1..1"), "warmth": num("-1..1"), "vignette": num("0..1")}},
                                 "effects": {"type": "array", "items": {"type": "object", "properties": {
-                                    "kind": {"enum": names(&EffectKind::ALL)}, "amount": num("0..1")}}},
+                                    "kind": {"enum": names(&EffectKind::ALL)}, "amount": num("0..1"),
+                                    "start": num("Seconds from the clip's start (default 0)."),
+                                    "len": num("Seconds it lasts (default 0: to the clip's end).")}}},
                             }
                         },
                     }),
@@ -1030,7 +1059,10 @@ pub(super) fn tools() -> &'static [Tool] {
         },
         Tool {
             name: "add_title",
-            description: "Adds text over the video. Optionally starts from a template (index or \
+            description: "Adds text, or a `sticker` (arrow, ring, heart, emoji face...), over the \
+                video. A sticker takes the fields size (its width, fraction of frame width), color \
+                (main colour), outline (border), turn (degrees clockwise; Arrow points right at 0) \
+                and flip. Optionally starts from a template (index or \
                 name from list_title_templates). `fields` sets any title field: text (*word* uses \
                 the highlight colour; \\n for new lines), pos [x,y] 0..1 (centre), size (fraction \
                 of frame height), color/outline/box_color/highlight [r,g,b,a], boxed, animation, \
@@ -1042,6 +1074,7 @@ pub(super) fn tools() -> &'static [Tool] {
                 object(
                     json!({
                         "text": text("The text."),
+                        "sticker": {"enum": names(&crate::stickers::Sticker::ALL), "description": "A ready-made sticker instead of text."},
                         "start": num("Timeline seconds (default: the playhead)."),
                         "end": num("Timeline seconds (default: start + the template's length, or 3 s)."),
                         "template": {"description": "Template index or name.", "type": ["integer", "string"]},
@@ -1198,6 +1231,102 @@ pub(super) fn tools() -> &'static [Tool] {
                 json(ui.edit(|app| {
                     let id = app.project.music_to_speech().context("there is no music")?;
                     Ok(json!({"ok": true, "take_id": id}))
+                }))
+            },
+        },
+        // ----- sound effects -----
+        Tool {
+            name: "add_sound_effect",
+            description: "Adds a short sound at timeline time `t` (default: the playhead): a built-in \
+                one (`sound`: whoosh, pop, ding, riser…) or the user's own audio file (`path`). Its \
+                accent falls on `t` (a whoosh starts a little earlier so it peaks there).",
+            schema: || {
+                object(
+                    json!({
+                        "sound": {"enum": names(&crate::sfx::Sound::ALL)},
+                        "path": text("Absolute path of an audio file, instead of `sound`."),
+                        "t": num("Timeline seconds."),
+                        "volume_db": num("-30..12. Default -6 for built-in sounds, 0 for files."),
+                    }),
+                    &[],
+                )
+            },
+            read_only: false,
+            destructive: false,
+            run: |ui, a| {
+                use crate::sfx::{Sfx, Sound};
+                let t = opt_f64(a, "t")?;
+                let volume = opt_f64(a, "volume_db")?;
+                let sound: Option<Sound> = match a.get("sound") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => Some(parse(v, "sound")?),
+                };
+                let file = match opt_str(a, "path")? {
+                    Some(p) => {
+                        let p = existing_path(p)?;
+                        let d = crate::media::music::probe_audio(&p)?;
+                        Some((p, d))
+                    }
+                    None => None,
+                };
+                json(ui.edit(move |app| {
+                    if app.project.clips.is_empty() {
+                        bail!("the timeline is empty: add a video first");
+                    }
+                    let t = t.unwrap_or(app.playhead);
+                    let mut s = match (sound, file) {
+                        (Some(s), None) => Sfx::built_in(s, t - s.accent()),
+                        (None, Some((p, d))) => Sfx::from_file(p, d, t),
+                        _ => bail!("give either `sound` or `path`"),
+                    };
+                    if let Some(v) = volume {
+                        s.volume_db = v as f32;
+                    }
+                    s.sanitize();
+                    let start = s.start;
+                    let id = app.project.add_sfx(s);
+                    Ok(json!({"ok": true, "id": id, "start": start}))
+                }))
+            },
+        },
+        Tool {
+            name: "update_sound_effect",
+            description: "Changes a sound effect: start (timeline seconds) or volume_db (-30..12).",
+            schema: || {
+                object(
+                    json!({"id": int("Sound effect id."), "start": num("Timeline seconds."), "volume_db": num("-30..12.")}),
+                    &["id"],
+                )
+            },
+            read_only: false,
+            destructive: false,
+            run: |ui, a| {
+                let id = req_u64(a, "id")?;
+                let start = opt_f64(a, "start")?;
+                let volume = opt_f64(a, "volume_db")?;
+                json(ui.edit(move |app| {
+                    let i = sfx_index(app, id)?;
+                    let s = &mut app.project.sfx[i];
+                    s.start = start.unwrap_or(s.start);
+                    s.volume_db = volume.map_or(s.volume_db, |v| v as f32);
+                    s.sanitize();
+                    app.project.touch();
+                    ok()
+                }))
+            },
+        },
+        Tool {
+            name: "add_matching_sounds",
+            description: "Puts fitting sound effects on the edit in one step: a fitting sound (whoosh, swish, impact, glitch) on each \
+                transition, a pop on each text, and matching sounds on PunchIn, Flash and Glitch \
+                effects that have a set time. Places that already have a sound are skipped.",
+            schema: none,
+            read_only: false,
+            destructive: false,
+            run: |ui, _| {
+                json(ui.edit(|app| {
+                    let n = app.project.add_matching_sfx();
+                    Ok(json!({"ok": true, "added": n}))
                 }))
             },
         },
@@ -1454,32 +1583,60 @@ pub(super) fn tools() -> &'static [Tool] {
         Tool {
             name: "update_caption_style",
             description: "Changes how subtitles look (same fields as caption_style in \
-                get_project_state: mode, reveal, text/highlight/outline colours, size, position, \
+                get_project_state: mode (Line, Highlight = spoken word coloured, Box = spoken word on \
+                a box in the highlight colour), reveal, words_shown (at most this many words on \
+                screen at once, 1..4 suits short vertical videos; 0 = whole line), background \
+                ([r,g,b,a] box behind the subtitle, alpha 0 = none), text/highlight/outline colours, size, position, \
                 offset (fine vertical shift as a fraction of the video height, + is down), \
                 uppercase, language, font). Bilingual subtitles: bilingual (true shows each \
                 subtitle's translation as a second line), secondary_text (its RGBA colour, \
                 e.g. [255,214,10,255] yellow), secondary_size (its size relative to size, \
-                0.3..1.5, e.g. 0.7) and secondary_uppercase. Colours are [r,g,b,a] 0..255.",
+                0.3..1.5, e.g. 0.7) and secondary_uppercase. Colours are [r,g,b,a] 0..255. \
+                `template` applies a ready-made look first (index from `caption_templates` in \
+                list_options), keeping position, language and bilingual settings; \
+                `patch` then changes single fields.",
             schema: || {
                 use crate::subtitles::style::Position;
                 object(
-                    json!({"patch": {"type": "object", "additionalProperties": true, "properties": {
+                    json!({"template": {"type": "integer", "minimum": 0, "description": "Index of a ready-made look."}, "patch": {"type": "object", "additionalProperties": true, "properties": {
+                        "mode": {"enum": names(&crate::subtitles::style::Mode::ALL)},
+                        "words_shown": {"type": "integer", "minimum": 0, "maximum": 20},
                         "position": {"enum": names(&Position::ALL)},
                         "font": {"enum": names(&crate::fonts::FontChoice::ALL)},
                         "bilingual": {"type": "boolean"},
                         "secondary_text": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 4, "maxItems": 4},
                         "secondary_size": {"type": "number", "minimum": 0.3, "maximum": 1.5},
                         "secondary_uppercase": {"type": "boolean"}}}}),
-                    &["patch"],
+                    &[],
                 )
             },
             read_only: false,
             destructive: false,
             run: |ui, a| {
-                let p = req_patch(a)?;
+                let look = match opt_u64(a, "template")? {
+                    Some(i) => Some(
+                        crate::subtitles::style::templates()
+                            .into_iter()
+                            .nth(i as usize)
+                            .ok_or_else(|| anyhow!("there is no subtitle look {i}"))?
+                            .1,
+                    ),
+                    None => None,
+                };
+                let p = if look.is_some() && a.get("patch").is_none_or(Value::is_null) {
+                    json!({})
+                } else {
+                    req_patch(a)?
+                };
                 json(ui.edit(move |app| {
-                    let style: crate::subtitles::style::CaptionStyle =
-                        patch_value(&app.project.caption_style, &p)?;
+                    let mut style = app.project.caption_style.clone();
+                    if let Some(look) = &look {
+                        style.apply_look(look);
+                    }
+                    let style = patch_value(&style, &p)?;
+                    if style.words_shown > 20 {
+                        bail!("words_shown must be 0..20");
+                    }
                     if !(0.3..=1.5).contains(&style.secondary_size) {
                         bail!("secondary_size must be 0.3..1.5");
                     }
@@ -1987,6 +2144,11 @@ pub(super) fn add_title(ui: &Ui, a: &Value) -> Result<Output> {
     let text_arg = opt_str(a, "text")?.map(String::from);
     let fields = a.get("fields").cloned().filter(|v| !v.is_null());
     let (mut title, len) = match a.get("template") {
+        _ if let Some(s) = a.get("sticker").filter(|v| !v.is_null()) => {
+            let kind = parse(s, "sticker")?;
+            // Sized for the frame below, unless `fields` sets a size.
+            (crate::titles::Title::sticker(kind, true), 3.0)
+        }
         None | Some(Value::Null) => (crate::titles::Title::default(), 3.0),
         Some(v) => {
             let all = crate::titles::templates();
@@ -2007,7 +2169,11 @@ pub(super) fn add_title(ui: &Ui, a: &Value) -> Result<Output> {
     if let Some(t) = text_arg {
         title.text = t;
     }
+    let sized = fields.as_ref().is_some_and(|f| f.get("size").is_some());
     json(ui.edit(move |app| {
+        if let Some(kind) = title.sticker.filter(|_| !sized) {
+            title.size = crate::titles::Title::sticker(kind, app.is_portrait()).size;
+        }
         let s = start.unwrap_or(app.playhead).max(0.0);
         title.start = s;
         title.end = end.unwrap_or(s + len);

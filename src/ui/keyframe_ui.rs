@@ -34,7 +34,8 @@ pub fn key_row(
         let s = ui.spacing().item_spacing.x;
         ui.spacing_mut().slider_width =
             (ui.available_width() - 58.0 - 2.0 * (22.0 + s) - s).max(40.0);
-        let mut v = track.value_at(at, base);
+        let shown = track.value_at(at, base);
+        let mut v = shown;
         let slider = if pct {
             let mut p = v * 100.0;
             let r = ui.add_enabled(
@@ -48,7 +49,9 @@ pub fn key_row(
         } else {
             ui.add_enabled(animated, egui::Slider::new(&mut v, range).max_decimals(2))
         };
-        if slider.changed() {
+        // The slider also reports a change when it only rounds the value to
+        // the decimals it shows; that must not add a keyframe.
+        if slider.changed() && (v - shown).abs() > 0.0051 {
             track.set(at, v);
             changed = true;
         }
@@ -65,7 +68,7 @@ pub fn key_row(
             ))
             .clicked()
         {
-            track.set(at, v);
+            track.set(at, shown);
             changed = true;
         }
         if ui
@@ -132,4 +135,31 @@ pub fn anim_rows(ui: &mut egui::Ui, anim: &mut Anim, pos: (f32, f32), at: Option
         changed = true;
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The rows only show the values: values that aren't whole percents must
+    /// not turn into keyframes (or move them) just by being on screen.
+    #[test]
+    fn showing_the_rows_changes_nothing() {
+        let ctx = egui::Context::default();
+        let mut still = Anim::default();
+        let mut moving = Anim::default();
+        moving.x.set(0.0, 0.1234);
+        moving.x.set(2.0, 0.8766);
+        let before = moving.clone();
+        for frame in 0..5 {
+            let at = Some(0.2 + frame as f64 * 0.3);
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                assert!(!anim_rows(ui, &mut still, (0.3, 0.3127), at));
+                assert!(!anim_rows(ui, &mut moving, (0.3, 0.3127), at));
+            });
+            out.textures_delta.clear();
+        }
+        assert!(!still.is_animated());
+        assert_eq!(moving, before);
+    }
 }

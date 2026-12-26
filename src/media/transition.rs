@@ -7,8 +7,14 @@
 //! does this with ffmpeg's `tpad` + `xfade`; the preview blends the same two
 //! pictures with [`blend`], a port of `xfade`'s formulas (libavfilter/
 //! vf_xfade.c), so both look alike. An end-to-end test checks every kind.
+//!
+//! The camera-like kinds (whip, spin, quick zoom, shake, glitch) work
+//! differently: the clips are joined with a straight cut (whip: a short
+//! slide) and the joined picture is moved, blurred or torn around the cut, by
+//! [`Transition::motion_filter`] in the export and [`blend`] in the preview.
 
 use crate::i18n::l;
+use crate::util::num;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +41,12 @@ pub enum TransitionKind {
     Radial,
     CurtainH,
     CurtainV,
+    /// A fast pan with motion blur (direction applies).
+    Whip,
+    Spin,
+    QuickZoom,
+    CameraShake,
+    Glitch,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,7 +81,7 @@ impl Direction {
 }
 
 impl TransitionKind {
-    pub const ALL: [TransitionKind; 18] = [
+    pub const ALL: [TransitionKind; 23] = [
         Self::None,
         Self::Fade,
         Self::FadeBlack,
@@ -88,6 +100,11 @@ impl TransitionKind {
         Self::Radial,
         Self::CurtainH,
         Self::CurtainV,
+        Self::Whip,
+        Self::Spin,
+        Self::QuickZoom,
+        Self::CameraShake,
+        Self::Glitch,
     ];
 
     pub fn label(self) -> &'static str {
@@ -110,14 +127,67 @@ impl TransitionKind {
             Self::Radial => l("Saat yönünde", "Clock wipe"),
             Self::CurtainH => l("Perde (yatay)", "Curtain (horizontal)"),
             Self::CurtainV => l("Perde (dikey)", "Curtain (vertical)"),
+            Self::Whip => l("Hızlı savurma", "Whip pan"),
+            Self::Spin => l("Dönme", "Spin"),
+            Self::QuickZoom => l("Hızlı zoom", "Quick zoom"),
+            Self::CameraShake => l("Sarsıntı", "Camera shake"),
+            Self::Glitch => l("Glitch (bozulma)", "Glitch"),
         }
     }
 
     /// Whether the transition can go left, right, up or down.
     pub fn has_direction(self) -> bool {
-        matches!(self, Self::Wipe | Self::Slide | Self::Smooth)
+        matches!(self, Self::Wipe | Self::Slide | Self::Smooth | Self::Whip)
+    }
+
+    /// Not known to versions before 0.9.0.
+    pub fn is_since_0_9(self) -> bool {
+        matches!(
+            self,
+            Self::Whip | Self::Spin | Self::QuickZoom | Self::CameraShake | Self::Glitch
+        )
+    }
+
+    /// How much of the transition's length the two clips overlap in.
+    pub fn overlap(self) -> f64 {
+        match self {
+            Self::Whip => WHIP_PART,
+            Self::Spin | Self::QuickZoom | Self::CameraShake | Self::Glitch => 0.0,
+            _ => 1.0,
+        }
+    }
+
+    /// Blur around the cut: `(from, to, radius)`, times as parts of the
+    /// transition and the radius as a part of the frame's width.
+    fn blur(self) -> &'static [(f64, f64, f64)] {
+        match self {
+            Self::Whip => &[(0.25, 0.35, 0.025), (0.35, 0.65, 0.07), (0.65, 0.75, 0.025)],
+            Self::Spin | Self::QuickZoom => {
+                &[(0.3, 0.4, 0.004), (0.4, 0.6, 0.012), (0.6, 0.7, 0.004)]
+            }
+            _ => &[],
+        }
     }
 }
+
+/// A whip pan's slide takes this part of the transition, in its middle.
+const WHIP_PART: f64 = 0.5;
+/// Extra size of a quick zoom at the cut.
+const ZOOM: f64 = 1.2;
+/// Extra size of the shaking picture, which hides its edges.
+const SHAKE_ZOOM: f64 = 0.14;
+/// Jumps per transition of the shake and of the glitch.
+const SHAKE_STEPS: f64 = 12.0;
+const GLITCH_STEPS: f64 = 10.0;
+/// Torn strips of the glitch: height as a part of the frame's, how they jump
+/// up and down (`sin(step * a + b)`), and their colour split and sideways
+/// jump as parts of the width.
+const STRIPS: [(f64, f64, f64, f64, f64); 4] = [
+    (0.16, 5.1, 0.0, 0.02, 0.12),
+    (0.09, 3.7, 2.0, -0.03, 0.2),
+    (0.12, 7.9, 4.0, 0.015, -0.15),
+    (0.05, 2.3, 1.0, -0.04, 0.3),
+];
 
 pub const MIN_DURATION: f64 = 0.2;
 pub const MAX_DURATION: f64 = 2.0;
@@ -148,11 +218,11 @@ impl Transition {
         self.kind == TransitionKind::None
     }
 
-    /// The `xfade` transition name.
-    pub fn xfade(&self) -> String {
+    /// The `xfade` transition name; `None` for a straight cut.
+    pub fn xfade(&self) -> Option<String> {
         use TransitionKind::*;
         let fixed = match self.kind {
-            None | Fade => "fade",
+            TransitionKind::None | Fade => "fade",
             FadeBlack => "fadeblack",
             FadeWhite => "fadewhite",
             FadeGrays => "fadegrays",
@@ -166,11 +236,223 @@ impl Transition {
             Radial => "radial",
             CurtainH => "horzopen",
             CurtainV => "vertopen",
-            Wipe => return format!("wipe{}", self.direction.suffix()),
-            Slide => return format!("slide{}", self.direction.suffix()),
-            Smooth => return format!("smooth{}", self.direction.suffix()),
+            Wipe => return Some(format!("wipe{}", self.direction.suffix())),
+            Slide | Whip => return Some(format!("slide{}", self.direction.suffix())),
+            Spin | QuickZoom | CameraShake | Glitch => return Option::None,
+            Smooth => return Some(format!("smooth{}", self.direction.suffix())),
         };
-        fixed.to_string()
+        Some(fixed.to_string())
+    }
+
+    /// What the export does to the joined picture for a camera-like kind that
+    /// runs `start`..`start + len` on the timeline. `tag` keeps labels apart.
+    pub fn motion_filter(
+        &self,
+        (start, len): (f64, f64),
+        (w, h): (u32, u32),
+        tag: &str,
+    ) -> Option<String> {
+        use TransitionKind as K;
+        if !self.kind.is_since_0_9() {
+            return None;
+        }
+        let (wf, hf) = (w as f64, h as f64);
+        let even = |v: f64| ((v / 2.0).round() as i64 * 2).max(2);
+        // Progress 0..1, and how close to the cut (0 at the ends, 1 there).
+        let p = format!("clip((t-{})/{},0,1)", num(start), num(len));
+        let near = format!("(1-abs(2*{p}-1))");
+        let e = format!("pow({near},3)");
+        let when = |from: f64, to: f64| {
+            format!(
+                "enable='gte(t,{})*lt(t,{})'",
+                num(start + from * len),
+                num(start + to * len)
+            )
+        };
+        let zoomed = |z: &str, x: &str, y: &str| {
+            format!(
+                "scale=w='trunc({w}*{z}/2)*2':h='trunc({h}*{z}/2)*2':eval=frame,\
+                 crop={w}:{h}:x='{x}':y='{y}'"
+            )
+        };
+        let mut parts = Vec::new();
+        match self.kind {
+            K::Spin => {
+                let a = format!("(if(lt({p},0.5),1,-1)*PI/2*{e})");
+                parts.push(format!("rotate=a='{a}':{}", when(0.0, 1.0)));
+                let m = num((wf / hf).max(hf / wf));
+                let z = format!("(abs(cos({a}))+{m}*abs(sin({a}))+0.01*gt({e},0))");
+                parts.push(zoomed(&z, "(iw-ow)/2", "(ih-oh)/2"));
+            }
+            K::QuickZoom => {
+                let z = format!("(1+{ZOOM}*{e})");
+                parts.push(zoomed(&z, "(iw-ow)/2", "(ih-oh)/2"));
+            }
+            K::CameraShake => {
+                let k = format!("floor({p}*{SHAKE_STEPS})");
+                parts.push(zoomed(
+                    &format!("(1+{SHAKE_ZOOM}*{near})"),
+                    &format!("(iw-ow)/2*(1+sin({k}*7.3+1))"),
+                    &format!("(ih-oh)/2*(1+sin({k}*4.1+2))"),
+                ));
+            }
+            K::Glitch => {
+                let k = format!("floor({p}*{GLITCH_STEPS})");
+                let on = when(0.0, 1.0);
+                let n = STRIPS.len();
+                let mut g = format!("split={}[{tag}m0]", n + 1);
+                for i in 0..n {
+                    g.push_str(&format!("[{tag}s{i}]"));
+                }
+                for (i, (sh, a, b, split, jump)) in STRIPS.iter().enumerate() {
+                    let sh = even(sh * hf);
+                    let y = format!("trunc((1+sin({k}*{a}+{b}))/2*{}/2)*2", h as i64 - sh);
+                    let d = (split * wf).round() as i64;
+                    g.push_str(&format!(
+                        ";[{tag}s{i}]crop={w}:{sh}:x=0:y='{y}',rgbashift=rh={}:bh={d}[{tag}t{i}];\
+                         [{tag}m{i}][{tag}t{i}]overlay=x='{}*sin({k}*{a}*2+{b})':y='{y}':{on}",
+                        -d,
+                        num(jump * wf)
+                    ));
+                    if i + 1 < n {
+                        g.push_str(&format!("[{tag}m{}]", i + 1));
+                    }
+                }
+                parts.push(g);
+            }
+            _ => {}
+        }
+        for &(from, to, r) in self.kind.blur() {
+            let (x, y) = self.blur_size(r, w as usize);
+            parts.push(format!("avgblur=sizeX={x}:sizeY={y}:{}", when(from, to)));
+        }
+        Some(parts.join(","))
+    }
+
+    /// Horizontal and vertical blur radius in pixels: along the movement for
+    /// a whip pan, the same both ways otherwise.
+    fn blur_size(&self, r: f64, w: usize) -> (usize, usize) {
+        let r = ((r * w as f64).round() as usize).clamp(1, 1023);
+        match (self.kind, self.direction) {
+            (TransitionKind::Whip, Direction::Left | Direction::Right) => (r, 1),
+            (TransitionKind::Whip, _) => (1, r),
+            _ => (r, r),
+        }
+    }
+}
+
+/// The camera-like kinds, as [`Transition::motion_filter`] draws them.
+fn moving(tr: Transition, a: &[u8], b: &[u8], w: usize, h: usize, p: f32) -> Vec<u8> {
+    use TransitionKind as K;
+    let p = p.clamp(0.0, 1.0) as f64;
+    let (wf, hf) = (w as f64, h as f64);
+    let src = if p < 0.5 { a } else { b };
+    let near = 1.0 - (2.0 * p - 1.0).abs();
+    let e = near.powi(3);
+    let centre = (0.0, 0.0);
+    let mut out = match tr.kind {
+        K::Whip => {
+            let slide = Transition {
+                kind: K::Slide,
+                ..tr
+            };
+            let q = (p - (1.0 - WHIP_PART) / 2.0) / WHIP_PART;
+            blend(slide, a, b, w, h, q as f32)
+        }
+        K::Spin => {
+            let angle = if p < 0.5 { 1.0 } else { -1.0 } * std::f64::consts::FRAC_PI_2 * e;
+            let m = (wf / hf).max(hf / wf);
+            let z = angle.cos().abs() + m * angle.sin().abs() + if e > 0.0 { 0.01 } else { 0.0 };
+            sampled(src, w, h, angle, z, centre)
+        }
+        K::QuickZoom => sampled(src, w, h, 0.0, 1.0 + ZOOM * e, centre),
+        K::CameraShake => {
+            let k = (p * SHAKE_STEPS).floor();
+            let off = ((k * 7.3 + 1.0).sin(), (k * 4.1 + 2.0).sin());
+            sampled(src, w, h, 0.0, 1.0 + SHAKE_ZOOM * near, off)
+        }
+        _ => {
+            let mut out = src.to_vec();
+            let k = (p * GLITCH_STEPS).floor();
+            for (sh, a, b, split, jump) in STRIPS {
+                let sh = ((sh * hf).round() as usize).clamp(1, h);
+                let y0 = ((1.0 + (k * a + b).sin()) / 2.0 * (h - sh) as f64) as usize;
+                let x0 = (jump * wf * (k * a * 2.0 + b).sin()) as i64;
+                let d = (split * wf).round() as i64;
+                for y in y0..y0 + sh {
+                    for x in 0..w as i64 {
+                        let sx = x - x0;
+                        if !(0..w as i64).contains(&sx) {
+                            continue;
+                        }
+                        let from = |x: i64| (y * w + x.clamp(0, w as i64 - 1) as usize) * 4;
+                        let i = (y * w + x as usize) * 4;
+                        out[i] = src[from(sx + d)];
+                        out[i + 1] = src[from(sx) + 1];
+                        out[i + 2] = src[from(sx - d) + 2];
+                    }
+                }
+            }
+            out
+        }
+    };
+    for &(from, to, r) in tr.kind.blur() {
+        if (from..to).contains(&p) {
+            let (x, y) = tr.blur_size(r, w);
+            box_blur(&mut out, w, h, x, true);
+            box_blur(&mut out, w, h, y, false);
+        }
+    }
+    out
+}
+
+/// The picture turned clockwise by `angle` about its centre and enlarged
+/// `zoom` times; `off` (-1..1) picks the part of the enlarged picture shown.
+fn sampled(src: &[u8], w: usize, h: usize, angle: f64, zoom: f64, off: (f64, f64)) -> Vec<u8> {
+    if angle == 0.0 && zoom == 1.0 {
+        return src.to_vec();
+    }
+    let (wf, hf) = (w as f64, h as f64);
+    let (sin, cos) = angle.sin_cos();
+    let shift = (
+        (zoom - 1.0) * wf / 2.0 * off.0,
+        (zoom - 1.0) * hf / 2.0 * off.1,
+    );
+    let mut out = vec![255u8; w * h * 4];
+    for (i, o) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let dx = ((i % w) as f64 + 0.5 - wf / 2.0 + shift.0) / zoom;
+        let dy = ((i / w) as f64 + 0.5 - hf / 2.0 + shift.1) / zoom;
+        let x = (cos * dx + sin * dy + wf / 2.0 - 0.5).clamp(0.0, wf - 1.0);
+        let y = (cos * dy - sin * dx + hf / 2.0 - 0.5).clamp(0.0, hf - 1.0);
+        let (x0, y0) = (x as usize, y as usize);
+        let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
+        let (fx, fy) = ((x - x0 as f64) as f32, (y - y0 as f64) as f32);
+        for (k, v) in o.iter_mut().take(3).enumerate() {
+            let at = |x: usize, y: usize| src[(y * w + x) * 4 + k] as f32;
+            let top = mix(at(x1, y0), at(x0, y0), fx);
+            let bottom = mix(at(x1, y1), at(x0, y1), fx);
+            *v = mix(bottom, top, fy).round() as u8;
+        }
+    }
+    out
+}
+
+/// Averages each pixel with its `r` neighbours on both sides, along rows or
+/// columns (like ffmpeg's `avgblur`).
+fn box_blur(img: &mut [u8], w: usize, h: usize, r: usize, rows: bool) {
+    let (lines, len, step) = if rows { (h, w, 4) } else { (w, h, w * 4) };
+    let mut sums = vec![0u32; len + 1];
+    for line in 0..lines {
+        let first = if rows { line * w * 4 } else { line * 4 };
+        for k in 0..3 {
+            for i in 0..len {
+                sums[i + 1] = sums[i] + img[first + i * step + k] as u32;
+            }
+            for i in 0..len {
+                let (lo, hi) = (i.saturating_sub(r), (i + r + 1).min(len));
+                img[first + i * step + k] = ((sums[hi] - sums[lo]) / (hi - lo) as u32) as u8;
+            }
+        }
     }
 }
 
@@ -198,6 +480,9 @@ pub fn blend(tr: Transition, a: &[u8], b: &[u8], w: usize, h: usize, p: f32) -> 
     use TransitionKind as K;
     debug_assert_eq!(a.len(), w * h * 4);
     debug_assert_eq!(b.len(), w * h * 4);
+    if tr.kind.is_since_0_9() {
+        return moving(tr, a, b, w, h, p);
+    }
     // xfade's own progress runs 1 → 0.
     let q = 1.0 - p.clamp(0.0, 1.0);
     let (wi, hi) = (w as i32, h as i32);
@@ -336,6 +621,9 @@ pub fn blend(tr: Transition, a: &[u8], b: &[u8], w: usize, h: usize, p: f32) -> 
                     let smooth = 2.0 - ((x as f32 - w2) / w2).abs() - q * 2.0;
                     mixed(x, y, 1.0 - smoothstep(0.0, 1.0, smooth))
                 }
+                K::Whip | K::Spin | K::QuickZoom | K::CameraShake | K::Glitch => {
+                    unreachable!("drawn by `moving`")
+                }
             };
             let i = (y * w + x) * 4;
             for k in 0..3 {
@@ -358,6 +646,14 @@ mod tests {
     fn at(img: &[u8], w: usize, x: usize, y: usize) -> [u8; 3] {
         let i = (y * w + x) * 4;
         [img[i], img[i + 1], img[i + 2]]
+    }
+
+    /// Every kind made with `xfade` alone.
+    pub(super) fn xfades() -> Vec<Transition> {
+        all()
+            .into_iter()
+            .filter(|t| !t.kind.is_since_0_9())
+            .collect()
     }
 
     /// Every kind and direction to test.
@@ -400,7 +696,7 @@ mod tests {
 
     #[test]
     fn every_kind_has_an_xfade_name() {
-        let names: Vec<String> = all().iter().map(|t| t.xfade()).collect();
+        let names: Vec<String> = xfades().iter().map(|t| t.xfade().unwrap()).collect();
         assert!(
             names.contains(&"wipeleft".to_string()) && names.contains(&"slidedown".to_string())
         );
@@ -410,6 +706,31 @@ mod tests {
         d.sort();
         d.dedup();
         assert_eq!(d.len(), names.len());
+    }
+
+    #[test]
+    fn camera_kinds_have_a_filter_and_the_rest_dont() {
+        for t in all() {
+            let f = t.motion_filter((4.0, 1.0), (1920, 1080), "k0");
+            assert_eq!(f.is_some(), t.kind.is_since_0_9(), "{t:?}");
+            if t.kind.overlap() == 0.0 {
+                assert!(t.xfade().is_none());
+            }
+        }
+        let whip = |direction| {
+            Transition {
+                kind: TransitionKind::Whip,
+                direction,
+                duration: 1.0,
+            }
+            .motion_filter((4.0, 1.0), (1000, 500), "k0")
+            .unwrap()
+        };
+        assert!(
+            whip(Direction::Left)
+                .contains("avgblur=sizeX=70:sizeY=1:enable='gte(t,4.35)*lt(t,4.65)'")
+        );
+        assert!(whip(Direction::Up).contains("avgblur=sizeX=1:sizeY=70:"));
     }
 
     #[test]
@@ -524,13 +845,13 @@ mod e2e {
         let first = |p: &Path| frame_at(p, 0.5);
         let (fa, fb) = (first(&a), first(&b));
         let enc = encoder::detect().unwrap();
-        for tr in super::tests::all() {
-            let kind = tr.kind;
+        for tr in super::tests::xfades() {
+            let (kind, xfade) = (tr.kind, tr.xfade().unwrap());
             let mut p = Project::default();
             p.add(a.clone(), probe(&a).unwrap());
             p.add(b.clone(), probe(&b).unwrap());
             p.clips[0].transition = tr;
-            let out = dir.join(format!("{}.mp4", tr.xfade()));
+            let out = dir.join(format!("{xfade}.mp4"));
             assert!(
                 command("ffmpeg")
                     .args(build_args(&p, &out, enc))
@@ -540,13 +861,13 @@ mod e2e {
                     .success()
             );
             let d = probe(&out).unwrap().duration;
-            assert!((d - 4.0).abs() < 0.1, "{}: length {d}", tr.xfade());
+            assert!((d - 4.0).abs() < 0.1, "{xfade}: length {d}");
             // The transition runs 1.5..2.5 s; check before and after the cut.
             for t in [1.8, 2.2] {
                 let got = frame_at(&out, t);
                 let pp = p.transition_at(t).unwrap().2 as f32;
                 let want = blend(tr, &fa, &fb, W, H, pp);
-                let name = tr.xfade();
+                let name = &xfade;
                 if kind == TransitionKind::Dissolve {
                     // Per-pixel noise: compare how much of each picture shows.
                     let mean = |img: &[u8], bpp: usize| {
@@ -626,5 +947,109 @@ mod e2e {
                 assert!(worst <= limit, "{name} at {t}s differs by {worst}");
             }
         }
+    }
+
+    /// The same for the camera-like kinds, on a detailed picture and for
+    /// every frame, in a wide and a tall video:
+    /// `cargo test -- --ignored camera_transitions`.
+    #[test]
+    #[ignore]
+    fn camera_transitions_match_export() {
+        let dir = std::env::temp_dir().join("editify_camera_transitions");
+        std::fs::create_dir_all(&dir).unwrap();
+        let enc = encoder::detect().unwrap();
+        let mut failed = false;
+        for (w, h) in [(480usize, 270usize), (270, 480)] {
+            let still = |name: &str, extra: &str| {
+                let p = dir.join(format!("{name}{w}.mp4"));
+                let made = command("ffmpeg")
+                    .args(["-y", "-loglevel", "error", "-f", "lavfi", "-i"])
+                    .arg(format!(
+                        "testsrc=s={w}x{h}:r=30:d=0.03,{extra}loop=loop=59:size=1,setpts=N/30/TB"
+                    ))
+                    .args(["-r", "30", "-pix_fmt", "yuv420p"])
+                    .arg(&p)
+                    .status()
+                    .unwrap();
+                assert!(made.success());
+                p
+            };
+            let (a, b) = (still("a", ""), still("b", "negate,hflip,"));
+            let frames = |video: &Path| {
+                let o = command("ffmpeg")
+                    .args(["-loglevel", "error", "-i"])
+                    .arg(video)
+                    .args(["-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+                    .output()
+                    .unwrap();
+                o.stdout
+                    .chunks(w * h * 4)
+                    .map(<[u8]>::to_vec)
+                    .collect::<Vec<_>>()
+            };
+            let (fa, fb) = (frames(&a).swap_remove(9), frames(&b).swap_remove(9));
+            let diff = |x: &[u8], y: &[u8]| {
+                let sum: u64 = x.iter().zip(y).map(|(a, b)| a.abs_diff(*b) as u64).sum();
+                sum as f64 / (w * h * 3) as f64
+            };
+            for tr in super::tests::all() {
+                if !tr.kind.is_since_0_9() {
+                    continue;
+                }
+                let mut p = Project::default();
+                p.add(a.clone(), probe(&a).unwrap());
+                p.add(b.clone(), probe(&b).unwrap());
+                p.clips[0].transition = tr;
+                let name = format!("{:?}{:?}{w}", tr.kind, tr.direction);
+                let out = dir.join(format!("{name}.mp4"));
+                let args = build_args(&p, &out, enc);
+                assert!(
+                    command("ffmpeg")
+                        .args(args)
+                        .stdout(std::process::Stdio::null())
+                        .status()
+                        .unwrap()
+                        .success(),
+                    "{name}"
+                );
+                let got = frames(&out);
+                assert!(
+                    (119..=121).contains(&got.len()),
+                    "{name}: {} frames",
+                    got.len()
+                );
+                let shown = |t: f64| match p.transition_at(t) {
+                    Some((_, tr, pp, _)) => blend(tr, &fa, &fb, w, h, pp as f32),
+                    None if t < 2.0 => fa.clone(),
+                    None => fb.clone(),
+                };
+                // The preview every half frame, from one frame before the first.
+                let shown: Vec<Vec<u8>> =
+                    (78..=162).map(|k| shown(k as f64 / 60.0 + 1e-6)).collect();
+                let mut worst: (f64, usize) = (0.0, 0);
+                let mut moved = 0.0f64;
+                let mut line = String::new();
+                for (n, got) in got.iter().enumerate().take(80).skip(40) {
+                    // Up to a frame early or late is fine; xfade starts on
+                    // whole frames, so a whip pan can be half a frame off.
+                    let d = shown[2 * n - 80..=2 * n - 76]
+                        .iter()
+                        .map(|want| diff(got, want))
+                        .fold(f64::MAX, f64::min);
+                    line += &format!(" {d:.0}");
+                    if d > worst.0 {
+                        worst = (d, n);
+                    }
+                    moved = moved.max(diff(got, if n < 60 { &fa } else { &fb }));
+                }
+                eprintln!(
+                    "{name}: worst {:.1} (frame {}), moves the picture by {moved:.1}",
+                    worst.0, worst.1
+                );
+                eprintln!("{line}");
+                failed |= worst.0 >= 15.0 || moved <= 20.0;
+            }
+        }
+        assert!(!failed, "see the differences above");
     }
 }

@@ -1,7 +1,7 @@
 //! Autosave and crash recovery.
 //!
 //! While there are unsaved changes, the project is written every
-//! [`INTERVAL`] to a recovery file in the user's data folder. If Editify
+//! [`INTERVAL`] to the window's recovery file in the user's data folder. If Editify
 //! closes without the user saving or discarding (a crash, power loss, quit
 //! from the Dock), the next start offers to restore it. Projects that already
 //! have a file can also be autosaved in place (a setting, on by default).
@@ -24,23 +24,86 @@ pub(crate) fn data_dir() -> PathBuf {
         .join("Editify")
 }
 
-pub fn recovery_path() -> PathBuf {
-    data_dir().join("recovery").join("recovery.editify")
+fn recovery_dir() -> PathBuf {
+    data_dir().join("recovery")
 }
 
-pub fn write_recovery(project: &Project, original: Option<&Path>) -> Result<()> {
-    project_file::save_with(project, &recovery_path(), original)
+/// Locks the recovery file at `path` through a `.lock` file beside it (the
+/// file itself is replaced on every save). The system lets go of the lock
+/// when the window closes or crashes. `None` if another window holds it.
+fn lock(path: &Path) -> Option<Lock> {
+    let path = path.with_extension("lock");
+    let file = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .ok();
+    if let Some(f) = &file
+        && matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+    {
+        return None;
+    }
+    // Where locks don't work, a file may be offered twice; better than never.
+    Some(Lock { path, _file: file })
 }
 
-pub fn clear_recovery() {
-    let _ = std::fs::remove_file(recovery_path());
+#[derive(Debug)]
+struct Lock {
+    path: PathBuf,
+    _file: Option<std::fs::File>,
 }
 
-/// A recovery file left behind by a previous session.
-#[derive(Clone, Debug)]
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// This window's own recovery file. Every window has one, so they never
+/// overwrite, offer or delete each other's.
+pub struct RecoveryFile {
+    path: PathBuf,
+    _lock: Option<Lock>,
+}
+
+impl RecoveryFile {
+    pub fn new() -> Self {
+        Self::new_in(&recovery_dir())
+    }
+
+    fn new_in(dir: &Path) -> Self {
+        let _ = std::fs::create_dir_all(dir);
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let now = now.unwrap_or_default().as_nanos();
+        let path = dir.join(format!("recovery-{now}-{}.editify", std::process::id()));
+        let _lock = lock(&path);
+        Self { path, _lock }
+    }
+
+    pub fn write(&self, project: &Project, original: Option<&Path>) -> Result<()> {
+        project_file::save_with(project, &self.path, original)
+    }
+
+    pub fn clear(&self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+
+    /// Carries on with a restored recovery's file as this window's own, so
+    /// the work stays on disk all along.
+    pub fn adopt(&mut self, r: Recovery) {
+        self.path = r.path;
+        self._lock = Some(r.lock);
+    }
+}
+
+/// A recovery file left behind by a window that is gone. While this exists,
+/// no other window is offered it.
+#[derive(Debug)]
 pub struct Recovery {
-    pub saved: SystemTime,
-    pub path: PathBuf,
+    saved: SystemTime,
+    path: PathBuf,
+    lock: Lock,
 }
 
 impl Recovery {
@@ -52,16 +115,37 @@ impl Recovery {
                 .unwrap_or_default(),
         )
     }
+
+    pub fn load(&self) -> Result<Loaded> {
+        project_file::open(&self.path)
+    }
+
+    pub fn delete(self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
+/// The newest recovery file that no open window owns.
 pub fn find_recovery() -> Option<Recovery> {
-    let path = recovery_path();
-    let saved = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
-    Some(Recovery { saved, path })
+    find_in(&recovery_dir())
 }
 
-pub fn load_recovery(r: &Recovery) -> Result<Loaded> {
-    project_file::open(&r.path)
+fn find_in(dir: &Path) -> Option<Recovery> {
+    let time = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let files = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path());
+    // Includes `recovery.editify`, the one file all windows shared up to 0.8.
+    let mut files: Vec<_> = files
+        .filter(|p| p.extension().is_some_and(|e| e == project_file::EXTENSION))
+        .filter_map(|p| Some((time(&p)?, p)))
+        .collect();
+    files.sort();
+    files.into_iter().rev().find_map(|(_, path)| {
+        let lock = lock(&path)?;
+        // Read again: its window may have saved or deleted it just before
+        // letting go.
+        let saved = time(&path)?;
+        Some(Recovery { saved, path, lock })
+    })
 }
 
 pub fn human_age(d: Duration) -> String {
@@ -172,6 +256,82 @@ mod tests {
         assert!(Settings::default().autosave_project);
         let s: Settings = serde_json::from_str("{}").unwrap();
         assert!(s.autosave_project);
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("editify_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn marked(m: f64) -> Project {
+        let mut p = Project::default();
+        p.markers = vec![m];
+        p
+    }
+
+    fn marker(r: &Recovery) -> f64 {
+        r.load().unwrap().project.markers[0]
+    }
+
+    #[test]
+    fn windows_leave_each_others_recovery_alone() {
+        let dir = temp("recovery_two");
+        let (a, b) = (RecoveryFile::new_in(&dir), RecoveryFile::new_in(&dir));
+        a.write(&marked(1.0), None).unwrap();
+        b.write(&marked(2.0), None).unwrap();
+        // Both windows are open: nothing to offer a third one.
+        assert!(find_in(&dir).is_none());
+        // One saves its work and closes; the other's file stays.
+        b.clear();
+        drop(b);
+        assert!(find_in(&dir).is_none());
+        // The other is gone without saving: its work is offered, once.
+        drop(a);
+        let r = find_in(&dir).unwrap();
+        assert_eq!(marker(&r), 1.0);
+        assert!(find_in(&dir).is_none(), "already offered elsewhere");
+        // Not answered: offered again next time. Deleted: gone, with its lock.
+        drop(r);
+        find_in(&dir).unwrap().delete();
+        assert!(find_in(&dir).is_none());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn every_lost_window_is_offered_and_restored_work_stays_on_disk() {
+        let dir = temp("recovery_many");
+        // The shared file of earlier versions, then a newer one.
+        project_file::save(&marked(1.0), &dir.join("recovery.editify")).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        let lost = RecoveryFile::new_in(&dir);
+        lost.write(&marked(2.0), None).unwrap();
+        drop(lost);
+
+        let mut own = RecoveryFile::new_in(&dir);
+        let r = find_in(&dir).unwrap();
+        assert_eq!(marker(&r), 2.0, "newest first");
+        let file = r.path.clone();
+        own.adopt(r);
+        assert!(file.exists());
+        // It's this window's now; another one gets the older file.
+        let r = find_in(&dir).unwrap();
+        assert_eq!(marker(&r), 1.0);
+        drop(r);
+        own.clear();
+        assert!(!file.exists());
+        assert_eq!(marker(&find_in(&dir).unwrap()), 1.0);
+    }
+
+    #[test]
+    fn a_damaged_recovery_is_not_deleted() {
+        let dir = temp("recovery_bad");
+        std::fs::write(dir.join("recovery-1-1.editify"), "{").unwrap();
+        let r = find_in(&dir).unwrap();
+        assert!(r.load().is_err());
+        drop(r);
+        assert!(find_in(&dir).is_some());
     }
 
     #[test]

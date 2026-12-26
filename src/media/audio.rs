@@ -115,6 +115,8 @@ pub struct AudioStream {
     played: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     child: ChildHandle,
+    /// Kept while ffmpeg may still read it.
+    _graph: super::graph_file::GraphFile,
 }
 
 impl AudioStream {
@@ -122,8 +124,9 @@ impl AudioStream {
     pub fn start(project: &Project, t: f64, player: Arc<Player>) -> Result<Self> {
         let args =
             timeline_audio_args(project, t).context(l("Çalınacak ses yok", "Nothing to play"))?;
-        let mut child = ffmpeg()
-            .args(args)
+        let mut cmd = ffmpeg();
+        let graph = super::graph_file::add_args(&mut cmd, args)?;
+        let mut child = cmd
             .args([
                 "-f",
                 "f32le",
@@ -165,6 +168,7 @@ impl AudioStream {
             played,
             stop,
             child,
+            _graph: graph,
         })
     }
 

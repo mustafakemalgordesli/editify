@@ -113,9 +113,10 @@ fn take_sound(take: &Voiceover) -> Result<Vec<f32>> {
 
 /// Runs ffmpeg with `inputs` (inputs and mapping) and reads mono f32 at RATE.
 fn decode(inputs: Vec<String>) -> Result<Vec<f32>> {
-    let mut child = command("ffmpeg")
-        .args(["-hide_banner", "-nostdin", "-loglevel", "error"])
-        .args(&inputs)
+    let mut cmd = command("ffmpeg");
+    cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error"]);
+    let _graph = super::graph_file::add_args(&mut cmd, inputs)?;
+    let mut child = cmd
         .args([
             "-vn",
             "-ac",

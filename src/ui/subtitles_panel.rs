@@ -25,6 +25,46 @@ pub(super) fn color_row(ui: &mut egui::Ui, label: &str, value: &mut Rgba) -> boo
 }
 
 impl EditorApp {
+    /// Ready-made subtitle looks as rendered cards; a click applies one.
+    fn caption_template_gallery(&mut self, ui: &mut egui::Ui) {
+        let list = crate::subtitles::style::templates();
+        let en = crate::i18n::en();
+        if self
+            .caption_previews
+            .as_ref()
+            .is_none_or(|(lang, _)| *lang != en)
+        {
+            let textures = list
+                .iter()
+                .enumerate()
+                .map(|(i, (_, look))| {
+                    let band = crate::subtitles::render::sample(look);
+                    let img = egui::ColorImage::from_rgba_unmultiplied(
+                        [band.width as usize, band.height as usize],
+                        &band.rgba,
+                    );
+                    ui.ctx().load_texture(
+                        format!("caption_template{i}"),
+                        img,
+                        egui::TextureOptions::LINEAR,
+                    )
+                })
+                .collect();
+            self.caption_previews = Some((en, textures));
+        }
+        let mut pick = None;
+        egui::CollapsingHeader::new(l("Hazır stiller", "Ready-made looks"))
+            .default_open(true)
+            .show(ui, |ui| {
+                let previews = &self.caption_previews.as_ref().expect("made above").1;
+                let names = list.iter().map(|(name, _)| *name);
+                pick = super::titles_panel::template_cards(ui, names.zip(previews), true);
+            });
+        if let Some(i) = pick {
+            self.project.caption_style.apply_look(&list[i].1);
+        }
+    }
+
     pub(crate) fn subtitles_panel(&mut self, ui: &mut egui::Ui) {
         self.caption_edit_seen = false;
         self.subtitles_panel_inner(ui);
@@ -187,25 +227,50 @@ impl EditorApp {
 
         // ---- style ----
         ui.label(RichText::new(l("Stil", "Style")).bold());
+        self.caption_template_gallery(ui);
         let style = &mut self.project.caption_style;
-        let mut highlight = style.mode == Mode::Highlight;
-        if ui
-            .checkbox(
-                &mut highlight,
-                l("Söylenen kelimeyi renklendir", "Colour the spoken word"),
-            )
-            .on_hover_text(l(
-                "O an söylenen kelime vurgu renginde ve biraz büyük görünür",
-                "The word being spoken shows in the highlight colour, a little larger",
-            ))
-            .changed()
-        {
-            style.mode = if highlight {
-                Mode::Highlight
-            } else {
-                Mode::Line
+        ui.horizontal(|ui| {
+            ui.label(l("Söylenen kelime", "Spoken word"));
+            let label = |m: Mode| match m {
+                Mode::Line => l("Aynı", "Same"),
+                Mode::Highlight => l("Renkli", "Coloured"),
+                Mode::Box => l("Kutulu", "Boxed"),
             };
-        }
+            for m in Mode::ALL {
+                ui.selectable_value(&mut style.mode, m, label(m))
+                    .on_hover_text(match m {
+                        Mode::Line => l("Satırın tamamı tek renk", "The whole line in one colour"),
+                        Mode::Highlight => l(
+                            "O an söylenen kelime vurgu renginde ve biraz büyük görünür",
+                            "The word being spoken shows in the highlight colour, a little larger",
+                        ),
+                        Mode::Box => l(
+                            "O an söylenen kelimenin arkasında vurgu renginde bir kutu olur",
+                            "The word being spoken sits on a box in the highlight colour",
+                        ),
+                    });
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(l("Aynı anda", "At once"));
+            let label = |n: u8| match n {
+                0 => l("Tüm satır", "Whole line").to_string(),
+                1 => l("1 kelime", "1 word").to_string(),
+                n => t!("{n} kelime", "{n} words"),
+            };
+            egui::ComboBox::from_id_salt("caption_words")
+                .selected_text(label(style.words_shown))
+                .show_ui(ui, |ui| {
+                    for n in 0..=6 {
+                        ui.selectable_value(&mut style.words_shown, n, label(n));
+                    }
+                })
+                .response
+                .on_hover_text(l(
+                    "Ekranda aynı anda en çok kaç kelime görünsün",
+                    "How many words show on screen at most",
+                ));
+        });
         ui.checkbox(
             &mut style.reveal,
             l(
@@ -217,7 +282,7 @@ impl EditorApp {
             "Satır kelime kelime belirir; kapalıyken satırın tamamı birden görünür",
             "The line appears word by word; when off, the whole line shows at once",
         ));
-        if style.mode == Mode::Highlight {
+        if style.mode != Mode::Line {
             ui.horizontal_wrapped(|ui| {
                 for (name, col) in PRESETS {
                     let selected = style.highlight == col;
@@ -241,6 +306,18 @@ impl EditorApp {
         }
         color_row(ui, l("Yazı rengi", "Text colour"), &mut style.text);
         color_row(ui, l("Kenarlık", "Outline"), &mut style.outline);
+        ui.horizontal(|ui| {
+            let mut on = style.background[3] > 0;
+            if ui
+                .checkbox(&mut on, l("Arka plan kutusu", "Background box"))
+                .changed()
+            {
+                style.background = if on { [0, 0, 0, 170] } else { [0, 0, 0, 0] };
+            }
+            if on {
+                color_row(ui, "", &mut style.background);
+            }
+        });
         ui.horizontal(|ui| {
             ui.label(l("Boyut", "Size"));
             let mut pct = style.size * 100.0;
