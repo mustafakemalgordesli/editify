@@ -46,6 +46,8 @@ impl EditorApp {
             }
         });
         self.template_gallery(ui, has_clips);
+        self.sticker_gallery(ui, has_clips);
+        self.progress_bar_ui(ui, has_clips);
         if self.project.titles.is_empty() {
             ui.add_space(6.0);
             ui.label(
@@ -78,7 +80,7 @@ impl EditorApp {
             } else {
                 name
             };
-            let icon = if t.image.is_some() { "🖼" } else { "T" };
+            let icon = t.icon();
             let label = format!("{}  {icon}  {}", fmt_time(t.start), name);
             let selected = self.selected_title == Some(t.id);
             if ui.selectable_label(selected, label).clicked() {
@@ -114,8 +116,11 @@ impl EditorApp {
         let mut delete = false;
         let mut replace_image = false;
         let t = &mut self.project.titles[i];
-        let is_image = t.image.is_some();
-        if let Some(p) = &t.image {
+        let is_image = t.is_picture();
+        let is_sticker = t.sticker.is_some();
+        if is_sticker {
+            ui.label(RichText::new(t.display_name()).bold());
+        } else if let Some(p) = &t.image {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(t.display_name()).bold());
                 if ui.small_button(l("Değiştir…", "Change…")).clicked() {
@@ -223,6 +228,19 @@ impl EditorApp {
                 t.opacity = pct / 100.0;
             }
         });
+        if is_sticker {
+            ui.horizontal(|ui| {
+                ui.label(l("Döndür", "Turn"));
+                ui.add(
+                    egui::Slider::new(&mut t.turn, -180.0..=180.0)
+                        .max_decimals(0)
+                        .suffix("°"),
+                );
+            });
+            ui.checkbox(&mut t.flip, l("Aynala", "Mirror"));
+            color_row(ui, l("Renk", "Colour"), &mut t.color);
+            color_row(ui, l("Kenarlık", "Outline"), &mut t.outline);
+        }
         if !is_image {
             ui.horizontal_wrapped(|ui| {
                 for (name, col) in COLORS {
@@ -328,7 +346,11 @@ impl EditorApp {
             egui::ComboBox::from_id_salt("title_anim")
                 .selected_text(t.animation.label())
                 .show_ui(ui, |ui| {
-                    for a in Animation::ALL {
+                    // Letters or words one by one are only for text.
+                    let fits = |a: &Animation| {
+                        !is_image || !matches!(a, Animation::Typewriter | Animation::Words)
+                    };
+                    for a in Animation::ALL.into_iter().filter(fits) {
                         ui.selectable_value(&mut t.animation, a, a.label());
                     }
                 });
@@ -387,58 +409,8 @@ impl EditorApp {
             .default_open(true)
             .show(ui, |ui| {
                 let previews = &self.template_previews.as_ref().expect("made above").1;
-                // Two cards per row, as wide as the (indented) panel allows.
-                let w = ((ui.available_width() - 6.0) / 2.0)
-                    .floor()
-                    .clamp(80.0, 116.0);
-                let size = egui::vec2(w, 58.0);
-                egui::Grid::new("templates")
-                    .num_columns(2)
-                    .spacing([6.0, 6.0])
-                    .show(ui, |ui| {
-                        for (i, ((name, _, _), tex)) in list.iter().zip(previews).enumerate() {
-                            let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-                            let hovered = resp.hovered() && enabled;
-                            ui.painter().rect_filled(
-                                rect,
-                                4.0,
-                                if hovered {
-                                    egui::Color32::from_gray(70)
-                                } else {
-                                    egui::Color32::from_gray(40)
-                                },
-                            );
-                            // The preview, fitted inside the tile.
-                            let t = tex.size_vec2();
-                            let k = ((size.x - 10.0) / t.x).min((size.y - 18.0) / t.y).min(1.0);
-                            let r = egui::Rect::from_center_size(
-                                rect.center() - egui::vec2(0.0, 6.0),
-                                t * k,
-                            );
-                            ui.painter().image(
-                                tex.id(),
-                                r,
-                                egui::Rect::from_min_max(
-                                    egui::pos2(0.0, 0.0),
-                                    egui::pos2(1.0, 1.0),
-                                ),
-                                egui::Color32::WHITE,
-                            );
-                            ui.painter().text(
-                                rect.center_bottom() - egui::vec2(0.0, 3.0),
-                                egui::Align2::CENTER_BOTTOM,
-                                *name,
-                                egui::FontId::proportional(10.0),
-                                egui::Color32::from_gray(200),
-                            );
-                            if enabled && resp.on_hover_text(*name).clicked() {
-                                add = Some(i);
-                            }
-                            if i % 2 == 1 {
-                                ui.end_row();
-                            }
-                        }
-                    });
+                let names = list.iter().map(|(name, ..)| *name);
+                add = template_cards(ui, names.zip(previews), enabled);
             });
         if let Some(i) = add {
             let (_, len, mut t) = list.into_iter().nth(i).expect("index from the list");
@@ -451,6 +423,108 @@ impl EditorApp {
         }
     }
 
+    /// The ready-made stickers; a click adds one at the playhead.
+    fn sticker_gallery(&mut self, ui: &mut egui::Ui, enabled: bool) {
+        use crate::stickers::Sticker;
+        let mut add = None;
+        egui::CollapsingHeader::new(l("Çıkartmalar", "Stickers")).show(ui, |ui| {
+            if self.sticker_previews.is_empty() {
+                self.sticker_previews = Sticker::ALL
+                    .iter()
+                    .map(|s| {
+                        let band = s.render(72.0, 0.0, false, s.color(), [255; 4]);
+                        let img = egui::ColorImage::from_rgba_unmultiplied(
+                            [band.width as usize, band.height as usize],
+                            &band.rgba,
+                        );
+                        let name = format!("sticker{s:?}");
+                        ui.ctx()
+                            .load_texture(name, img, egui::TextureOptions::LINEAR)
+                    })
+                    .collect();
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                for (s, tex) in Sticker::ALL.into_iter().zip(&self.sticker_previews) {
+                    let (rect, resp) =
+                        ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::click());
+                    let gray = if resp.hovered() && enabled { 70 } else { 40 };
+                    ui.painter()
+                        .rect_filled(rect, 4.0, egui::Color32::from_gray(gray));
+                    let t = tex.size_vec2();
+                    let r = egui::Rect::from_center_size(rect.center(), t * (34.0 / t.x.max(t.y)));
+                    ui.painter().image(
+                        tex.id(),
+                        r,
+                        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                        egui::Color32::WHITE,
+                    );
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, enabled, s.label())
+                    });
+                    if resp.on_hover_text(s.label()).clicked() && enabled {
+                        add = Some(s);
+                    }
+                }
+            });
+        });
+        if let Some(s) = add {
+            let dur = self.project.duration();
+            let start = self.playhead.min((dur - MIN_LEN).max(0.0));
+            let id = self.project.add_title(Title {
+                start,
+                end: (start + 3.0).min(dur.max(start + MIN_LEN)),
+                ..Title::sticker(s, self.is_portrait())
+            });
+            self.selected_title = Some(id);
+        }
+    }
+
+    /// Whether the finished video is taller than wide.
+    pub(crate) fn is_portrait(&self) -> bool {
+        let (w, h, _) = crate::media::export::output_format(&self.project);
+        h > w
+    }
+
+    fn progress_bar_ui(&mut self, ui: &mut egui::Ui, enabled: bool) {
+        use crate::progress_bar::ProgressBar;
+        egui::CollapsingHeader::new(l("İlerleme çubuğu", "Progress bar")).show(ui, |ui| {
+            let b = &mut self.project.progress;
+            ui.add_enabled(
+                enabled,
+                egui::Checkbox::new(&mut b.on, l("Videoda göster", "Show on the video")),
+            )
+            .on_hover_text(l(
+                "Video oynadıkça dolan ince bir çubuk",
+                "A thin bar that fills up as the video plays",
+            ));
+            if !b.on {
+                return;
+            }
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut b.top, false, l("Altta", "Bottom"));
+                ui.selectable_value(&mut b.top, true, l("Üstte", "Top"));
+            });
+            ui.horizontal(|ui| {
+                ui.label(l("Kalınlık", "Thickness"));
+                let mut pct = b.height * 100.0;
+                let range = ProgressBar::MIN_HEIGHT * 100.0..=ProgressBar::MAX_HEIGHT * 100.0;
+                if ui
+                    .add(
+                        egui::Slider::new(&mut pct, range)
+                            .max_decimals(1)
+                            .suffix("%"),
+                    )
+                    .changed()
+                {
+                    b.height = pct / 100.0;
+                }
+            });
+            color_row(ui, l("Renk", "Colour"), &mut b.color);
+            color_row(ui, l("Zemin", "Background"), &mut b.track);
+        });
+    }
+
     /// Adds a logo/picture over the whole video, selected for editing.
     pub(crate) fn add_image_overlay(&mut self, path: std::path::PathBuf) {
         let dur = self.project.duration().max(crate::titles::MIN_LEN);
@@ -458,4 +532,60 @@ impl EditorApp {
         self.selected_title = Some(id);
         self.inspector_tab = crate::app::InspectorTab::Text;
     }
+}
+
+/// Cards with a preview picture and a name, two per row. Returns the clicked one.
+pub(super) fn template_cards<'a>(
+    ui: &mut egui::Ui,
+    cards: impl Iterator<Item = (&'static str, &'a egui::TextureHandle)>,
+    enabled: bool,
+) -> Option<usize> {
+    let mut clicked = None;
+    // Two cards per row, as wide as the (indented) panel allows.
+    let w = ((ui.available_width() - 6.0) / 2.0)
+        .floor()
+        .clamp(80.0, 116.0);
+    let size = egui::vec2(w, 58.0);
+    egui::Grid::new("templates")
+        .num_columns(2)
+        .spacing([6.0, 6.0])
+        .show(ui, |ui| {
+            for (i, (name, tex)) in cards.enumerate() {
+                let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+                let hovered = resp.hovered() && enabled;
+                ui.painter().rect_filled(
+                    rect,
+                    4.0,
+                    if hovered {
+                        egui::Color32::from_gray(70)
+                    } else {
+                        egui::Color32::from_gray(40)
+                    },
+                );
+                // The preview, fitted inside the tile.
+                let t = tex.size_vec2();
+                let k = ((size.x - 10.0) / t.x).min((size.y - 18.0) / t.y).min(1.0);
+                let r = egui::Rect::from_center_size(rect.center() - egui::vec2(0.0, 6.0), t * k);
+                ui.painter().image(
+                    tex.id(),
+                    r,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+                ui.painter().text(
+                    rect.center_bottom() - egui::vec2(0.0, 3.0),
+                    egui::Align2::CENTER_BOTTOM,
+                    name,
+                    egui::FontId::proportional(10.0),
+                    egui::Color32::from_gray(200),
+                );
+                if enabled && resp.on_hover_text(name).clicked() {
+                    clicked = Some(i);
+                }
+                if i % 2 == 1 {
+                    ui.end_row();
+                }
+            }
+        });
+    clicked
 }

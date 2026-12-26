@@ -183,8 +183,17 @@ pub fn timeline_audio_args(project: &Project, t: f64) -> Option<Vec<String>> {
             project.voiceover_duck,
         ));
     }
+    let mut next = first_pip;
     if pip_audio.is_some() {
         a.extend(crate::pip::input_args(&pips, t));
+        next += pips.len();
+    }
+    // Sound effects over all of it, so nothing ducks under or because of them.
+    if let Some(m) = crate::sfx::Mix::new(&project.sfx, t, total) {
+        a.extend(m.input_args());
+        g = g.replace("[out]", "[sfxb]");
+        g.push(';');
+        g.push_str(&m.filters(next, "sfxb", "out"));
     }
     let af = crate::edge_fade::audio_filters(&project.opening, &project.closing, total, t);
     if !af.is_empty() {
@@ -203,8 +212,10 @@ struct Inputs {
     music: Option<usize>,
     /// First voiceover input.
     voiceovers: usize,
-    /// First picture-in-picture input (they come last).
+    /// First picture-in-picture input.
     pips: usize,
+    /// First sound effect input (they come last).
+    sfx: usize,
 }
 
 fn inputs(project: &Project, n_titles: usize) -> Inputs {
@@ -220,6 +231,7 @@ fn inputs(project: &Project, n_titles: usize) -> Inputs {
         music,
         voiceovers,
         pips,
+        sfx: pips + crate::pip::in_export(&project.pips, project.duration()).len(),
     }
 }
 
@@ -266,11 +278,11 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
         // A transition holds the neighbouring clips' edge frames for its
         // half-length, so the overlap doesn't change the timeline's length.
         let before = if i > 0 {
-            project.transition_half(i - 1)
+            project.overlap_half(i - 1)
         } else {
             0.0
         };
-        let after = project.transition_half(i);
+        let after = project.overlap_half(i);
         if before > 0.0 || after > 0.0 {
             g.push_str(&format!(
                 ",tpad=start_mode=clone:start_duration={}:stop_mode=clone:stop_duration={}",
@@ -299,25 +311,30 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
         crate::pip::audio_filters(&pips, layout.pips, "c0", voice, 0.0, project.duration());
     let voice = if pip_audio.is_some() { "c0" } else { voice };
     let dim = project.dim_amount();
-    let overlays = layout.captions.is_some() || !titles.is_empty() || !pips.is_empty() || dim > 0.0;
+    let overlays = layout.captions.is_some()
+        || !titles.is_empty()
+        || !pips.is_empty()
+        || dim > 0.0
+        || project.progress.on;
     let mut video = if overlays { "vj" } else { "outv" }.to_string();
     if transitions {
         // Video: clips joined pairwise, with xfade where a transition is set.
         let mut cur = "v0".to_string();
-        let mut acc = project.clips[0].timeline_len() + project.transition_half(0);
+        let mut acc = project.clips[0].timeline_len() + project.overlap_half(0);
         for i in 1..n {
             let out = if i + 1 == n {
                 video.clone()
             } else {
                 format!("x{i}")
             };
-            let h = project.transition_half(i - 1);
-            let seg = project.clips[i].timeline_len() + h + project.transition_half(i);
-            if h > 0.0 {
-                let tr = project.clips[i - 1].transition;
+            let h = project.overlap_half(i - 1);
+            let seg = project.clips[i].timeline_len() + h + project.overlap_half(i);
+            if h > 0.0
+                && let Some(xfade) = project.clips[i - 1].transition.xfade()
+            {
                 g.push_str(&format!(
                     "[{cur}][v{i}]xfade=transition={}:duration={}:offset={}[{out}];",
-                    tr.xfade(),
+                    xfade,
                     num(2.0 * h),
                     num(acc - 2.0 * h)
                 ));
@@ -327,6 +344,20 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
                 acc += seg;
             }
             cur = out;
+        }
+        // Camera-like transitions move the joined picture around their cut.
+        let mut cut = 0.0;
+        for (i, c) in project.clips.iter().enumerate() {
+            cut += c.timeline_len();
+            let half = project.transition_half(i);
+            let when = (cut - half, 2.0 * half);
+            if half > 0.0
+                && let Some(f) = c.transition.motion_filter(when, (w, h), &format!("k{i}"))
+            {
+                // The joined video is only ever an output so far.
+                g = g.replace(&format!("[{video}];"), &format!("[mv{i}];"));
+                g.push_str(&format!("[mv{i}]{f}[{video}];"));
+            }
         }
         let audio: String = (0..n).map(|i| format!("[a{i}]")).collect();
         g.push_str(&format!("{audio}concat=n={n}:v=0:a=1[{voice}]"));
@@ -384,6 +415,15 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
         ));
         video = out;
     }
+    if project.progress.on {
+        g.push(';');
+        g.push_str(
+            &project
+                .progress
+                .filter(&video, "vpb", (w, h, fps), project.duration()),
+        );
+        video = "vpb".into();
+    }
     if overlays {
         g.push_str(&format!(";[{video}]format=yuv420p[outv]"));
     }
@@ -394,6 +434,12 @@ pub fn build_filter_graph(project: &Project, titles: &[TitleInput]) -> String {
             m.level_chain(0.0, total, total),
             mix(voice, "mus", m.duck, "outa")
         ));
+    }
+    if let Some(m) = crate::sfx::Mix::new(&project.sfx, 0.0, project.duration()) {
+        // `[outa]` is only ever an output, so it can be renamed.
+        g = g.replace("[outa]", "[sfxb]");
+        g.push(';');
+        g.push_str(&m.filters(layout.sfx, "sfxb", "outa"));
     }
     // Opening and closing: over everything (titles and captions fade too).
     let total = project.duration();
@@ -474,7 +520,8 @@ fn caption_layer(project: &Project) -> Project {
     layer
 }
 
-/// Every input of the export (clips, captions, titles, music, takes, PiPs),
+/// Every input of the export (clips, captions, titles, music, takes, PiPs,
+/// sound effects),
 /// in the order the filter graph expects, with the prepared titles.
 fn input_args(project: &Project) -> (Vec<String>, Vec<TitleInput>) {
     let mut a = Vec::new();
@@ -486,16 +533,7 @@ fn input_args(project: &Project) -> (Vec<String>, Vec<TitleInput>) {
     }
     let titles = prepare_titles(project);
     for (_, t) in &titles {
-        a.extend([
-            "-f".into(),
-            "rawvideo".into(),
-            "-pix_fmt".into(),
-            "rgba".into(),
-            "-video_size".into(),
-            format!("{}x{}", t.width, t.height),
-            "-i".into(),
-            t.path.to_string_lossy().into_owned(),
-        ]);
+        a.extend(t.input_args());
     }
     if let Some(m) = &project.music {
         a.extend(m.input_args(0.0));
@@ -504,6 +542,9 @@ fn input_args(project: &Project) -> (Vec<String>, Vec<TitleInput>) {
     a.extend(crate::voiceover::input_args(&takes, 0.0));
     let pips = crate::pip::in_export(&project.pips, project.duration());
     a.extend(crate::pip::input_args(&pips, 0.0));
+    if let Some(m) = crate::sfx::Mix::new(&project.sfx, 0.0, project.duration()) {
+        a.extend(m.input_args());
+    }
     (a, titles)
 }
 
@@ -543,8 +584,9 @@ pub fn render_still(project: &Project, t: f64, out: &Path, max_width: u32) -> Re
     );
     a.push(out.to_string_lossy().into_owned());
     let captions = project.has_captions();
-    let mut child = command("ffmpeg")
-        .args(a)
+    let mut cmd = command("ffmpeg");
+    let _graph = super::graph_file::add_args(&mut cmd, a)?;
+    let mut child = cmd
         .stdin(if captions {
             Stdio::piped()
         } else {
@@ -707,6 +749,8 @@ pub fn build_args_with(
 pub struct ExportJob {
     pub status: Arc<Mutex<ExportStatus>>,
     child: ChildHandle,
+    /// The unfinished file (see [`part_path`]).
+    part: PathBuf,
 }
 
 impl ExportJob {
@@ -724,11 +768,16 @@ impl ExportJob {
                 "No HEVC encoder on this system; choose MP4 (H.264)",
             ));
         }
+        let part = part_path(&out);
         let status = Arc::new(Mutex::new(ExportStatus::Running(0.0)));
         let child: ChildHandle = Arc::new(Mutex::new(None));
         let Some(target) = project.export.loudness_target() else {
             run_export(project, out, enc, None, &status, &child, ctx, (0.0, 1.0))?;
-            return Ok(Self { status, child });
+            return Ok(Self {
+                status,
+                child,
+                part,
+            });
         };
         // Loudness: a first pass measures the mixed sound, then the export
         // normalises it. Both run in the background.
@@ -767,7 +816,11 @@ impl ExportJob {
                 ctx.request_repaint();
             }
         });
-        Ok(Self { status, child })
+        Ok(Self {
+            status,
+            child,
+            part,
+        })
     }
 
     pub fn status(&self) -> ExportStatus {
@@ -775,8 +828,40 @@ impl ExportJob {
     }
 
     pub fn cancel(&self) {
-        *self.status.lock().unwrap() = ExportStatus::Cancelled;
+        let was = std::mem::replace(&mut *self.status.lock().unwrap(), ExportStatus::Cancelled);
         kill(&self.child);
+        // Here too, as the app may be quitting. A finished export that
+        // couldn't be moved into place stays.
+        if matches!(was, ExportStatus::Running(_)) {
+            let _ = std::fs::remove_file(&self.part);
+        }
+    }
+}
+
+/// Where the export is written until it's complete, next to `out` (so moving
+/// it into place is instant). The extension stays: ffmpeg goes by it.
+fn part_path(out: &Path) -> PathBuf {
+    let mut name = out.file_stem().unwrap_or_default().to_os_string();
+    name.push(".editify-part");
+    if let Some(ext) = out.extension() {
+        name.push(".");
+        name.push(ext);
+    }
+    out.with_file_name(name)
+}
+
+/// Moves the complete export into place, replacing an earlier file.
+fn finish(part: &Path, out: PathBuf) -> ExportStatus {
+    match std::fs::rename(part, &out) {
+        Ok(()) => ExportStatus::Done(out),
+        // E.g. the earlier file is open in a player on Windows. The video
+        // itself is fine, so it's kept.
+        Err(e) => ExportStatus::Failed(t!(
+            "Video hazır ama {} yerine konamadı ({e}). Şurada duruyor: {}",
+            "The video is ready but couldn't replace {} ({e}). It's here: {}",
+            out.display(),
+            part.display()
+        )),
     }
 }
 
@@ -795,8 +880,11 @@ fn run_export(
 ) -> Result<()> {
     let total = project.duration().max(0.001);
     let captions = project.has_captions();
-    let mut child = command("ffmpeg")
-        .args(build_args_with(project, &out, enc, loudness))
+    let part = part_path(&out);
+    let mut cmd = command("ffmpeg");
+    let args = build_args_with(project, &part, enc, loudness);
+    let graph = super::graph_file::add_args(&mut cmd, args)?;
+    let mut child = cmd
         .stdin(if captions {
             Stdio::piped()
         } else {
@@ -829,6 +917,7 @@ fn run_export(
     // Cancelled while starting: stop it now.
     if *status.lock().unwrap() == ExportStatus::Cancelled {
         kill(child_h);
+        let _ = std::fs::remove_file(&part);
         return Ok(());
     }
     let (status, child) = (status.clone(), child_h.clone());
@@ -862,11 +951,15 @@ fn run_export(
         // stdout closed: ffmpeg is exiting. Take it out so waiting doesn't hold the lock.
         let taken = child_t.lock().unwrap().take();
         let exit = taken.map(|mut c| c.wait());
+        drop(graph);
         let mut s = status_t.lock().unwrap();
-        if *s != ExportStatus::Cancelled {
+        if *s == ExportStatus::Cancelled {
+            let _ = std::fs::remove_file(&part);
+        } else {
             *s = match exit {
-                Some(Ok(code)) if code.success() => ExportStatus::Done(out),
+                Some(Ok(code)) if code.success() => finish(&part, out),
                 _ => {
+                    let _ = std::fs::remove_file(&part);
                     // Give the stderr reader a moment to finish.
                     std::thread::sleep(std::time::Duration::from_millis(100));
                     let e = err_text.lock().unwrap().trim().to_string();
@@ -895,8 +988,9 @@ fn measure_loudness(
     ctx: &eframe::egui::Context,
     share: f32,
 ) -> Result<Option<Loudness>> {
-    let mut child = command("ffmpeg")
-        .args(args)
+    let mut cmd = command("ffmpeg");
+    let _graph = super::graph_file::add_args(&mut cmd, args)?;
+    let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -971,6 +1065,82 @@ mod tests {
             hdr: None,
             still: false,
         }
+    }
+
+    /// Exports `p` as the app does and waits for the end; `cancel` stops it
+    /// once the unfinished file is there.
+    fn run_job(p: &Project, out: &Path, cancel: bool) -> ExportStatus {
+        let job = ExportJob::start(p, out.to_path_buf(), Default::default()).unwrap();
+        let t = std::time::Instant::now();
+        while matches!(job.status(), ExportStatus::Running(_)) {
+            assert!(t.elapsed().as_secs() < 60, "too slow");
+            if cancel && part_path(out).exists() {
+                assert_eq!(std::fs::read(out).unwrap(), b"earlier video");
+                job.cancel();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // Until the job's threads are done with the file.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        job.status()
+    }
+
+    /// An earlier video is only replaced by a complete one, and nothing
+    /// unfinished stays behind. The project is long enough that its filter
+    /// graph goes to ffmpeg in a file.
+    #[test]
+    #[ignore = "end to end: needs ffmpeg"]
+    fn only_a_complete_export_replaces_the_file() {
+        let dir = std::env::temp_dir().join(format!("editify_part_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src.mp4");
+        let made = command("ffmpeg")
+            .args(["-y", "-loglevel", "error", "-f", "lavfi", "-i"])
+            .args(["testsrc2=s=320x180:r=30:d=10", "-f", "lavfi", "-i"])
+            .args(["sine=d=10", "-c:v", "mpeg4", "-c:a", "aac"])
+            .arg(&src)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let info = crate::media::probe::probe(&src).unwrap();
+        let mut p = Project::default();
+        for i in 0..80 {
+            p.add(src.clone(), info.clone());
+            let c = p.clips.last_mut().unwrap();
+            c.in_s = (i as f64 * 0.37) % 9.0;
+            c.out_s = c.in_s + 0.2;
+        }
+        let out = dir.join("video.mp4");
+        std::fs::write(&out, b"earlier video").unwrap();
+        let files = || {
+            let mut n: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            n.sort();
+            n
+        };
+
+        assert_eq!(run_job(&p, &out, true), ExportStatus::Cancelled);
+        assert_eq!(std::fs::read(&out).unwrap(), b"earlier video");
+        assert_eq!(files(), ["src.mp4", "video.mp4"]);
+
+        let mut broken = p.clone();
+        broken.clips[40].path = dir.join("gone.mp4");
+        assert!(matches!(
+            run_job(&broken, &out, false),
+            ExportStatus::Failed(_)
+        ));
+        assert_eq!(std::fs::read(&out).unwrap(), b"earlier video");
+        assert_eq!(files(), ["src.mp4", "video.mp4"]);
+
+        // Also with the loudness pass first.
+        p.export.loudness_lufs = Some(-14);
+        assert_eq!(run_job(&p, &out, false), ExportStatus::Done(out.clone()));
+        let made = crate::media::probe::probe(&out).unwrap();
+        assert!((made.duration - 16.0).abs() < 0.3, "{}", made.duration);
+        assert_eq!(files(), ["src.mp4", "video.mp4"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -2071,6 +2241,7 @@ mod tests {
             path: n.into(),
             width: 200,
             height: 80,
+            steps: false,
         };
         let titles = vec![
             (Title::default(), img("t1.rgba")),

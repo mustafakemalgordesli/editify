@@ -6,7 +6,6 @@ use eframe::egui::{self, RichText};
 use super::subtitles_panel::color_row;
 use crate::app::EditorApp;
 use crate::i18n::l;
-use crate::media::effects::{Effect, EffectKind};
 use crate::media::grade::Preset;
 use crate::pip::Shape;
 use crate::project::MIN_LEN;
@@ -247,42 +246,10 @@ impl EditorApp {
                 ui.selectable_value(&mut p.clip.grade.preset, preset, preset.label());
             }
         });
-        let mut remove = None;
-        for (k, e) in p.clip.effects.iter_mut().enumerate() {
-            ui.horizontal(|ui| {
-                ui.label(e.kind.label());
-                if e.kind.has_amount() {
-                    let mut pct = e.amount * 100.0;
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut pct, 0.0..=100.0)
-                                .max_decimals(0)
-                                .suffix("%"),
-                        )
-                        .changed()
-                    {
-                        e.amount = pct / 100.0;
-                    }
-                }
-                if ui
-                    .add(super::icons::IconButton::new(super::icons::Icon::Close).small())
-                    .clicked()
-                {
-                    remove = Some(k);
-                }
-            });
-        }
-        if let Some(k) = remove {
-            p.clip.effects.remove(k);
-        }
-        ui.menu_button(l("+ Efekt ekle", "+ Add effect"), |ui| {
-            for kind in EffectKind::ALL {
-                if ui.button(kind.label()).clicked() {
-                    p.clip.effects.push(Effect::new(kind));
-                    ui.close();
-                }
-            }
-        });
+        let len = p.clip.timeline_len();
+        let now = playhead - p.start;
+        let now = (0.0..len).contains(&now).then_some(now);
+        super::effects_ui::effect_list(ui, &mut p.clip.effects, now, len);
         ui.separator();
         if ui.button(l("🗑 Sil", "🗑 Delete")).clicked() {
             delete = true;

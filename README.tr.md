@@ -49,11 +49,13 @@ Başka hiçbir şey kurman gerekmez. Otomatik altyazıyı ilk kullandığında k
 - Otomatik kesme: uzun sessizlikleri ve "ııı, eee, um" gibi dolgu seslerini tek tıkla keser (aşağıya bakın)
 - Fotoğraflar: timeline'da klip olarak (süre ayarlanır, yavaş yakınlaşma / kaydırma ile); fotoğraf slayt gösterisi yapılabilir (aşağıya bakın)
 - Logo ve filigran: saydam PNG dahil resimleri videonun üzerine boyut, opaklık ve zamanla yerleştirme (aşağıya bakın)
+- 22 hazır çıkartma ve ilerleme çubuğu (aşağıya bakın)
 - Yazı ekleme: videonun istediğin yerine başlık ya da açıklama; 7 yazı tipi, renk, kutu, vurgulu kelimeler, hizalama, animasyon ve 8 hazır şablon (aşağıya bakın)
 - Renk filtreleri ve ayarları: hazır görünümler, parlaklık, kontrast, doygunluk, sıcaklık, vinyet (aşağıya bakın)
 - Yeşil / mavi perde kaldırma: arkaplanı renk, resim ya da videoyla değiştirir (aşağıya bakın)
-- Klipler arası geçişler: 18 tür (çapraz, siyah/beyaz/gri geçiş, çözülme, pikselleşme, yakınlaşma, silme/kaydırma/yumuşak silme 4 yönde, daire, maske, saat yönü, perde) (aşağıya bakın)
-- Video efektleri: bulanıklık, keskinlik, RGB ayrışma, sarsıntı, nabız, film greni, VHS, pikselleştirme, ayna, negatif, hayalet iz; klip başına birden çok (aşağıya bakın)
+- Klipler arası geçişler: 22 tür (hızlı savurma, dönme, hızlı zoom, sarsıntı, glitch, çapraz, siyah/beyaz/gri geçiş, çözülme, pikselleşme, yakınlaşma, silme/kaydırma/yumuşak silme 4 yönde, daire, maske, saat yönü, perde) (aşağıya bakın)
+- Video efektleri: bulanıklık, keskinlik, RGB ayrışma, sarsıntı, nabız, film greni, VHS, pikselleştirme, ayna, negatif, hayalet iz, ani yakınlaşma, flaş, glitch, ışıma, ışık sızıntısı, el kamerası, sinema bantları, balık gözü, üçlü ekran; klip başına birden çok, klibin tamamında ya da tek bir anda (aşağıya bakın)
+- Ses efektleri: 16 yerleşik ses (vuuş, pop, zil, darbe, yükselen gerilim…) ya da kendi dosyalarınız; elle veya tek tıkla kurguya uygun yerlere eklenir (aşağıya bakın)
 - Geri al / yinele (100 adım). Bir sürükleme ya da kaydırıcı hareketi tek adım sayılır.
 - Klip, yazı ve PiP'leri kopyalama, kesme, yapıştırma ve çoğaltma (⌘C / ⌘X / ⌘V / ⌘D). Yapıştırılan klip playhead'in altındaki klibin arkasına gelir; yazı ya da PiP playhead'den başlar. Ayarlar ve altyazılar da kopyalanır.
 - Timeline işaretleri (M) ve J / K / L oynatma tuşları (Kısayollar'a bakın)
@@ -89,7 +91,7 @@ Sağ paneldeki Sol menüdeki **Altyazı** bölümü:
 1. Dili seç (İngilizce / Türkçe / Otomatik algıla; yeni projelerde varsayılan İngilizce) ve **Altyazı oluştur**'a tıkla: tüm proje yazıya dökülür. **Kaynak** konuşmanın nerede olduğunu söyler: **Otomatik**, konuşma kaydı varsa (seslendirmeler ve konuşma olarak eklenen ses dosyaları) onu, yoksa kliplerin kendi sesini kullanır; ya da **Konuşma kayıtları**, **Videonun kendi sesi** veya **İkisi de** seç. Altındaki satır neyin kullanılacağını yazar. Seçilmeyen kaynağın eski altyazıları kaldırılır (geri alınabilir), böylece videodaki müzik yazıya dönüşmez. Konuşma bilgisayarında, Whisper large-v3-turbo modeliyle yazıya dökülür; ses hiçbir sunucuya gönderilmez.
 2. Kelimeler kısa satırlara otomatik bölünür (en fazla 5 kelime / 32 karakter; cümle sonunda ve duraklamalarda yeni satır).
 3. Bir satıra tıklayıp metni düzeltebilir, ✕ ile silebilir, zamanına tıklayıp o ana gidebilirsin. Düzeltmeler de geri alınabilir.
-4. **Stil:** ikisi de varsayılan kapalı iki efekt: **Söylenen kelimeyi renklendir** (o an söylenen kelime vurgu renginde ve biraz büyük) ve **Kelimeler söylendikçe yazılsın** (satır kelime kelime belirir; kelimeler yerinde durur, kayma olmaz). Yazı, vurgu ve kenarlık renkleri; boyut; konum (alt/orta/üst); BÜYÜK HARF (Türkçe i/İ kurallarıyla).
+4. **Stil:** bir **hazır stil** seçin (Klasik, Viral, Kutulu kelime, Tek kelime, Karaoke, Sade bant, Sarı bant, Neon; altyazının yeri değişmez) ya da kendiniz ayarlayın: **Söylenen kelime** (satırla aynı, renkli ve biraz büyük ya da renkli kutuda), **Aynı anda** (en çok kaç kelime görünsün: 1-6 ya da tüm satır), **Arka plan kutusu** ve **Kelimeler söylendikçe yazılsın** (satır kelime kelime belirir; kelimeler yerinde durur, kayma olmaz). Yazı, vurgu ve kenarlık renkleri; boyut; konum (alt/orta/üst); BÜYÜK HARF (Türkçe i/İ kurallarıyla).
 5. Altyazılar dışa aktarılan videoya yakılır; önizlemede gördüğünle birebir aynıdır. **SRT kaydet** ile ayrı bir `.srt` dosyası da alabilirsin.
 
 Model indirmesi yarıda kesilirse (bağlantı koparsa ya da iptal edilirse) bir sonraki denemede kaldığı yerden devam eder; kopan bağlantı birkaç kez otomatik olarak yeniden denenir.
@@ -115,7 +117,8 @@ Altyazılar klibe ya da konuşma kaydına bağlıdır: kırpar, hızlandırır y
 - Metin birden çok satır olabilir (Enter ile yeni satır). Türkçe karakterler desteklenir.
 - Başlangıç/bitiş süresi, boyut, yazı rengi (hazır renkler ya da renk seçici), kenarlık ya da **arka plan kutusu**.
 - Konum: Üst / Orta / Alt düğmeleri ya da yazıyı **önizlemede sürükleyerek** istediğin yere taşı.
-- Animasyon: Yok, Belirerek, Büyüyerek, Kayarak. Yazı aynı şekilde kaybolur.
+- Animasyon: Yok, Belirerek, Büyüyerek, Kayarak, **Daktilo** (harf harf), **Kelime kelime**, **Zıplayarak**, **Titreyerek**. Yazılar sonunda solarak kaybolur.
+- Daktilo ve kelime kelime, yazının süresinin ilk %60'ında tamamlanır; okumaya zaman kalır.
 - Timeline'ın üstündeki mor şeritte her yazının ne zaman göründüğü görülür; şeridi sürükleyerek yazıyı zamanda kaydırabilirsin.
 - Seçili yazı, Yazı bölümü açıkken Delete ile silinir. Yazılar geri al/yinele ve proje dosyasına dahildir.
 
@@ -139,7 +142,15 @@ Sağdaki klip ayarları → **Renk**:
 Görünüm ve ayarlar tek bir renk tablosunda (3D LUT) birleştirilip tek filtreyle uygulanır; önizleme ve dışa aktarma aynı tabloyu kullanır. Yeşil perdeli klipte renk ayarı kişiye uygulanır, yeni arka plana değil.
 
 ## Efektler
-Sağdaki klip ayarları → **Efektler** → **+ Efekt ekle**: Bulanıklık, Keskinlik, RGB ayrışma, Sarsıntı, Nabız (zoom), Film greni, VHS, Pikselleştir, Ayna, Ayna (yarım), Negatif, Hayalet iz. Her efektin bir güç kaydırıcısı vardır; bir klibe birden çok efekt eklenebilir, ↓ ile sıraları değişir, ✕ ile kaldırılır. Efektler çerçevenin boyutuna göre ölçeklenir, bu yüzden önizleme dışa aktarmayla aynı görünür (film greni ve VHS doğası gereği her karede rastgeledir).
+Sağdaki klip ayarları → **Efektler** → **+ Efekt ekle**: Bulanıklık, Keskinlik, RGB ayrışma, Sarsıntı, Nabız (zoom), Film greni, VHS, Pikselleştir, Ayna, Ayna (yarım), Negatif, Hayalet iz, Ani yakınlaşma, Flaş, Glitch, Işıma, Işık sızıntısı, El kamerası, Sinema bantları, Balık gözü, Üçlü ekran. Her efektin bir güç kaydırıcısı vardır; bir klibe birden çok efekt eklenebilir, ↓ ile sıraları değişir, ✕ ile kaldırılır. Efektler çerçevenin boyutuna göre ölçeklenir, bu yüzden önizleme dışa aktarmayla aynı görünür (film greni ve VHS doğası gereği her karede rastgeledir).
+
+**Belirli an** efekti tek bir ana sınırlar: başlangıcı (klibin başından) ve süresi ayarlanır; **⏵|** onu oynatma çizgisine taşır. Ani yakınlaşma, Flaş ve Glitch kendiliğinden böyle, oynatma çizgisine eklenir. Klip bölününce efektler zamanında kalır.
+
+## Ses efektleri
+**Ses** bölümü → **Ses efektleri**: bir sese tıklayınca oynatma çizgisine eklenir, sağ tıklayınca yalnızca çalar. Vuuş, Hızlı vuuş, Pop, Tık, Zil, Başarı, Hata, Vurucu darbe, Bas düşüşü, Yükselen gerilim, Ters vuuş, Glitch, Fotoğraf makinesi, Klavye, Kalp atışı, Plak çizme. Sesleri Editify kendisi üretir; indirilecek ya da lisans gerektiren bir şey yoktur.
+- **Dosyadan…** kendi sesinizi ekler.
+- **Otomatik ekle** her geçişe uygun ses (vuuş, svış, darbe ya da glitch), her yazıya pop (daktilo yazısına klavye sesi), belirli ana ayarlı Ani yakınlaşma, Flaş ve Glitch efektlerine uygun ses koyar. Zaten sesi olan yerler atlanır; tek adımda geri alınır.
+- Sesler kliplerin altındaki sarı şeritte görünür; sürükleyerek taşıyın, tıklayıp başlangıcını ve ses seviyesini ayarlayın, Delete siler, ⌘C / ⌘V / ⌘D kopyalar. Yazılar gibi, klipler değişse de kendi saniyesinde kalır.
 
 ## Yeşil / mavi perde (arka plan kaldırma)
 Yeşil ya da mavi perde önünde çekilmiş bir klibi seç → Sağdaki klip ayarları → **Arka planı kaldır** → **Yeşil / mavi perdeyi kaldır**. Perde rengi o anki kareden otomatik ölçülür (gerçek perdeler hiçbir zaman tam yeşil değildir; ölçülen renk çok daha temiz sonuç verir).
@@ -158,6 +169,11 @@ Fotoğrafları (png, jpg, jpeg, webp, bmp) video gibi medyaya ekleyip timeline'a
 - Geçişler, renk görünümleri, yeşil perde, yazılar ve altyazı katmanı fotoğraf kliplerinde de çalışır. Fotoğrafın sesi yoktur; müzik eklenebilir.
 - Çok büyük fotoğraflar önce uygun boyuta küçültülür; 12 MP bir fotoğraf önizlemeyi yavaşlatmaz.
 
+## Çıkartmalar ve ilerleme çubuğu
+**Yazı** bölümü → **Çıkartmalar**: tıklayınca oynatma çizgisine 3 saniyelik eklenir. 22 tane var: oklar, daire, alt çizgi, onay, çarpı, soru işareti, ünlem, kalp, yıldız, ateş, şimşek, patlama, taç, zil, beğeni, oynat düğmesi ve beş yüz ifadesi. Hepsini Editify çizer; her boyutta nettir, lisans gerekmez.
+- Önizlemede sürükleyerek yerleştirin; **boyut**, **döndürme**, **aynalama**, renk, kenarlık ve animasyonu listenin altından ayarlayın. Keyframe de kullanılabilir.
+- **İlerleme çubuğu:** alt ya da üst kenarda, video oynadıkça dolan ince bir çubuk. Kalınlığı ve renkleri ayarlanır.
+
 ## Logo ve filigran
 **Yazı** bölümü → **+ Logo / resim** (ya da medyada bir resme sağ tık → **Logo / filigran olarak ekle**). Resim varsayılan olarak sağ üst köşede, videonun tamamı boyunca görünür.
 - **Genişlik** (çerçeve genişliğinin %'si), **Opaklık** (filigran için düşür), **Köşe** düğmeleri (↖ ↗ ↙ ↘) ya da önizlemede sürükleyerek konum.
@@ -167,7 +183,7 @@ Fotoğrafları (png, jpg, jpeg, webp, bmp) video gibi medyaya ekleyip timeline'a
 ## Geçişler
 Timeline'da iki klibin arasındaki noktanın üstüne gelip **+** işaretine tıkla: çapraz geçiş eklenir. sağdaki klip ayarlarındaki **Sonraki klibe geçiş** bölümünden türü ve süresini (0.2–2 sn) değiştir; **Tüm kesimlere uygula** aynı geçişi her klip arasına koyar.
 
-Türler: çapraz geçiş, siyahtan / beyazdan / griden geçiş, çözülme, pikselleşme, yakınlaşma, silme, kaydırma, yumuşak silme (bu üçü ← → ↑ ↓ yönlerinde), daire açılış / kapanış, daire ve kutu maske, saat yönünde, yatay ve dikey perde. Önizleme her geçişi ffmpeg'in xfade formülleriyle aynı şekilde çizer; bir test tüm türleri gerçek dışa aktarmayla karşılaştırır.
+Türler: çapraz geçiş, siyahtan / beyazdan / griden geçiş, çözülme, pikselleşme, yakınlaşma, silme, kaydırma, yumuşak silme (bu üçü ← → ↑ ↓ yönlerinde), daire açılış / kapanış, daire ve kutu maske, saat yönünde, yatay ve dikey perde; kısa ve hızlı videolar için **hızlı savurma** (← → ↑ ↓), **dönme**, **hızlı zoom**, **sarsıntı** ve **glitch** (bunlara 0.3–0.6 sn yakışır). Önizleme her geçişi ffmpeg'in xfade formülleriyle aynı şekilde çizer; bir test tüm türleri gerçek dışa aktarmayla karşılaştırır.
 
 Geçiş kesim noktasının iki yanına eşit yayılır ve **videonun toplam süresini değiştirmez**: ilk yarıda giden klip oynamaya devam eder, gelen klip ilk karesinde bekler; ikinci yarıda tersi. Böylece altyazı, yazı ve müzik zamanlaması kaymaz. Ses geçişte kesintisiz devam eder. Klipler kısaysa geçiş otomatik olarak kısaltılır. Önizleme ve dışa aktarma aynı formülleri kullanır.
 
@@ -208,6 +224,7 @@ Timeline'ın üstündeki araç çubuğunda bulunan kırmızı **●** düğmesi 
 Sağ paneldeki **Ses** bölümünden bir şarkı ekle (ya da mp3/m4a/wav/flac/ogg dosyasını pencereye sürükle). Müzik videonun tamamının altında çalar ve timeline'da yeşil bir şerit olarak görünür.
 
 - **Konuşmada kıs (ducking):** biri konuşurken müzik otomatik kısılır, duraklamalarda geri gelir. Konuşmanın sesi müziği kontrol eder; elle ayar gerekmez. %100'de müzik konuşma sırasında ~20 dB düşer.
+- **Kesimleri vuruşa oturt:** Editify şarkının vuruşlarını bulur; müzik şeridinde çizgi olarak, panelde BPM olarak gösterir. **Kesimleri vuruşa oturt** kliplerin sonunu kaydırıp kesimleri vuruşlara getirir: en yakın vuruşa ya da hızlı montaj için her 1, 2, 4 veya 8 vuruşta bir. Kırparken klip kenarları vuruşlara yapışır (serbest kırpmak için Alt). Yazılar ve sesler yerinde kalır; bu yüzden bunu onları yerleştirmeden önce yapın.
 - **Ses seviyesi**, şarkının **başlangıç** noktası, **açılış/kapanış** (fade) süreleri, video daha uzunsa **başa sarma**.
 
 Önizlemede de aynı karışım çalar. Müzik ayarları geri alınabilir ve projeyle kaydedilir.
@@ -249,7 +266,7 @@ Yapay zekâ asistanları Editify'ı [Model Context Protocol](https://modelcontex
 
 **Güvenlik:** sunucu sadece bu bilgisayarda (127.0.0.1) dinler, anahtar ister ve web sayfalarından gelen istekleri reddeder. Editify'da bir pencere cevabınızı beklerken, siz kapatana kadar düzenlemeler reddedilir.
 
-**Araçlar** (61): asistan için kurgu rehberi (zaman çizelgesinin işleyişi, iyi bir çalışma sırası, sık işler için tarifler ve çalışmayı silmeden önce sormak gibi kurallar); proje durumu ve işler; uygulama bilgisi (sürüm, kodlayıcılar, ayarlar, cevabınızı bekleyen pencereler); kabul edilen tüm seçenekler ve adları; eklemeden önce medya dosyasını okuma ve görüntülerden kareler; bir anda neyin oynadığı; dışa aktarma boyutu tahmini ve dışa aktarmayı neyin engellediği; bir klipte sesin ve duraklamaların nerede olduğu; Editify ayarlarını değiştirme; "bulunamayan dosyalar" penceresini cevaplama; yeni / aç / kaydet, geri al / yinele; medya ekleme, timeline'a video, resim içinde resim, konuşma, müzik veya logo olarak koyma; konuma gitme, oynatma, durdurma, seçme; bölme, silme, çoğaltma, taşıma, kare dondurma, işaretler; tüm klip ayarları (kırpma, hız, hız rampası ve ses keyframe'leri, ters oynatma, döndürme, ses geçişleri, ses iyileştirme, kadraj, renk, efektler, geçişler, yeşil perde); yazılar (şablonlar, tüm stil alanları, keyframe animasyonu); PiP, müzik ve konuşma kaydı ayarları, ses eşleme, seslendirme kaydı; altyazı (oluşturma, düzenleme, stil, .srt kaydetme); otomatik kesme; dışa aktarma ayarları, dışa aktarma ve iptal; arka plan işlerini bekleme; ve herhangi bir anın dışa aktarmadaki hâliyle resmini döndüren **render_frame** (asistan işini kontrol edebilsin diye).
+**Araçlar** (68): asistan için kurgu rehberi (zaman çizelgesinin işleyişi, iyi bir çalışma sırası, sık işler için tarifler ve çalışmayı silmeden önce sormak gibi kurallar); proje durumu ve işler; uygulama bilgisi (sürüm, kodlayıcılar, ayarlar, cevabınızı bekleyen pencereler); kabul edilen tüm seçenekler ve adları; eklemeden önce medya dosyasını okuma ve görüntülerden kareler; bir anda neyin oynadığı; dışa aktarma boyutu tahmini ve dışa aktarmayı neyin engellediği; bir klipte sesin ve duraklamaların nerede olduğu; Editify ayarlarını değiştirme; "bulunamayan dosyalar" penceresini cevaplama; yeni / aç / kaydet, geri al / yinele; medya ekleme, timeline'a video, resim içinde resim, konuşma, müzik veya logo olarak koyma; konuma gitme, oynatma, durdurma, seçme; bölme, silme, çoğaltma, taşıma, kare dondurma, işaretler; tüm klip ayarları (kırpma, hız, hız rampası ve ses keyframe'leri, ters oynatma, döndürme, ses geçişleri, ses iyileştirme, kadraj, renk, efektler, geçişler, yeşil perde); yazılar (şablonlar, tüm stil alanları, keyframe animasyonu); PiP, müzik ve konuşma kaydı ayarları, ses eşleme, seslendirme kaydı; altyazı (oluşturma, düzenleme, stil, .srt kaydetme); otomatik kesme; dışa aktarma ayarları, dışa aktarma ve iptal; arka plan işlerini bekleme; ve herhangi bir anın dışa aktarmadaki hâliyle resmini döndüren **render_frame** (asistan işini kontrol edebilsin diye).
 
 Rehber, proje, altyazılar, işler ve uygulama durumu MCP **kaynakları** (resources) olarak da sunulur; ayrıca üç hazır **istem** (prompt) vardır: *Dikey kısa video yap*, *Konuşma videosunu temizle* ve *Kurguyu gözden geçir*.
 
@@ -275,7 +292,7 @@ Rehber, proje, altyazılar, işler ve uygulama durumu MCP **kaynakları** (resou
 - Kaydedilmemiş değişiklik varsa çalışma **30 saniyede bir** otomatik saklanır. Üst çubukta "✓ otomatik kayıt: az önce" görünür.
 - Daha önce kaydedilmiş projeler kendi dosyalarına kaydedilir. Bunu **Proje → Otomatik kaydet** ile kapatabilirsin; ayar hatırlanır.
 - Henüz kaydedilmemiş projeler (ya da otomatik kaydetme kapalıysa her proje) uygulama veri klasöründeki bir kurtarma dosyasına yazılır. Editify çökerse, elektrik giderse ya da Dock'tan kapatılırsa, bir sonraki açılışta **"Kaydedilmemiş çalışma bulundu → Geri yükle / Sil"** sorulur. Geri yüklenen çalışma kaydedilene kadar "kaydedilmemiş" sayılır.
-- Kaydedip ya da "Kaydetme" deyip çıktığında kurtarma dosyası silinir.
+- Kaydedip ya da "Kaydetme" deyip çıktığında kurtarma dosyası silinir. Açık her pencerenin kendi dosyası vardır, bu yüzden iki pencere birbirininkine dokunmaz; birden fazlası yarım kaldıysa "Sil" sıradakine geçer, kalanlar sonraki açılışta sorulur.
 
 ## Taşınan dosyalar
 Bir proje açıldığında bazı dosyaları bulunamazsa (taşınmış ya da silinmiş) **Bulunamayan dosyalar** penceresi açılır: her dosya için **Bul…** ile yerini gösterin ya da **Klasörde ara…** ile bir klasörde (alt klasörler dahil) aynı adlı dosyaları otomatik bulun, sonra **Uygula**. Proje bulunan dosyalarla yeniden açılır; yeni yolları dosyaya yazmak için projeyi kaydedin. Proje dosyasının yanındaki aynı adlı dosyalar zaten otomatik bulunur.
@@ -352,7 +369,11 @@ src/
   pip.rs           resim içinde resim: şekil maskesi, kenarlık, yerleşim, ses
   voiceover.rs     seslendirme kayıtları: miksaj, video sesini kısma
   media/chroma.rs  yeşil/mavi perde: anahtar filtreleri, yeni arka plan, perde rengi ölçümü
+  media/beats.rs   müziğin vuruşlarını bulma (ani ses artışları, tempo, dinamik programlama)
   media/transition.rs klipler arası geçişler (xfade ile aynı karıştırma formülleri)
+  sfx.rs           ses efektleri: üretilen yerleşik sesler, miksaj, kurguya göre ekleme
+  stickers.rs      hazır çıkartmalar (şekillerden çizilir)
+  progress_bar.rs  video oynadıkça dolan çubuk
   titles.rs        yazılar: model, çizim, animasyon, dışa aktarma filtresi
   ui/              üst bar + önizleme, sol menü + bölüm panelleri, timeline + araç çubuğu, inspector, ikonlar
 ```

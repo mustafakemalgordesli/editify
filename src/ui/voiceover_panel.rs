@@ -190,6 +190,7 @@ impl EditorApp {
             let label = format!("{}  {name} ({})", fmt_time(v.start), fmt_time(v.duration));
             if ui.selectable_label(selected, label).clicked() {
                 self.selected_voiceover = Some(v.id);
+                self.selected_sfx = None;
                 seek = Some(v.start);
             }
         }

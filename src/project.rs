@@ -211,6 +211,37 @@ impl Clip {
         }
     }
 
+    /// How long the clip can get by moving its end. A ramped clip isn't
+    /// made longer: its speed past the end isn't set.
+    pub fn longest_len(&self) -> f64 {
+        if self.is_ramped() {
+            self.timeline_len()
+        } else {
+            (self.info.duration - self.in_s).max(self.source_len()) / self.speed
+        }
+    }
+
+    /// Moves the clip's end so it lasts `len` seconds on the timeline
+    /// (at most [`Clip::longest_len`]).
+    pub fn set_timeline_len(&mut self, len: f64) {
+        let len = len.min(self.longest_len());
+        if !self.is_ramped() {
+            self.out_s = self.in_s + len * self.speed;
+            return;
+        }
+        // The ramp is cut into pieces depending on the length: search.
+        let (mut lo, mut hi) = (self.in_s, self.out_s);
+        for _ in 0..40 {
+            self.out_s = (lo + hi) / 2.0;
+            if self.timeline_len() < len {
+                lo = self.out_s;
+            } else {
+                hi = self.out_s;
+            }
+        }
+        self.out_s = hi;
+    }
+
     pub fn is_ramped(&self) -> bool {
         self.speed_ramp.is_animated()
     }
@@ -435,6 +466,9 @@ pub struct Project {
     next_voiceover_id: u64,
     /// How much the clips' sound is turned down under a voiceover (0..1).
     pub voiceover_duck: f32,
+    /// Sound effects, in timeline time.
+    pub sfx: Vec<crate::sfx::Sfx>,
+    pub(crate) last_sfx_id: u64,
     /// The whole video comes up from a colour at the start...
     pub opening: crate::edge_fade::EdgeFade,
     /// ...and goes down to one at the end.
@@ -442,6 +476,8 @@ pub struct Project {
     /// Darkens the whole picture (0 = off, 0.25 = 25 %), under subtitles and
     /// titles, so text over busy footage stays readable.
     pub dim: f32,
+    /// The bar that fills up as the video plays.
+    pub progress: crate::progress_bar::ProgressBar,
     /// Text overlays, in timeline time.
     pub titles: Vec<crate::titles::Title>,
     next_title_id: u64,
@@ -449,6 +485,8 @@ pub struct Project {
     pub markers: Vec<f64>,
     /// Bumped on every edit, so cached preview streams know to restart.
     pub revision: u64,
+    /// Items whose media wasn't found on opening; saved back as they were.
+    pub missing: crate::project_file::Missing,
 }
 
 /// Longest sound fade on a clip, in seconds.
@@ -545,6 +583,15 @@ impl Project {
         None
     }
 
+    /// Half the time clip `i` and the next one overlap in the export.
+    pub fn overlap_half(&self, i: usize) -> f64 {
+        let part = self
+            .clips
+            .get(i)
+            .map_or(0.0, |c| c.transition.kind.overlap());
+        self.transition_half(i) * part
+    }
+
     pub fn has_transitions(&self) -> bool {
         (0..self.clips.len()).any(|i| self.transition_half(i) > 0.0)
     }
@@ -577,10 +624,12 @@ impl Project {
             voiceovers: self.voiceovers.clone(),
             pips: self.pips.clone(),
             voiceover_duck: self.voiceover_duck,
+            sfx: self.sfx.clone(),
             markers: self.markers.clone(),
             opening: self.opening,
             closing: self.closing,
             dim: self.dim,
+            progress: self.progress,
         }
     }
 
@@ -599,6 +648,63 @@ impl Project {
     /// How much of the opening/closing colour covers the picture at `t`.
     pub fn edge_cover(&self, t: f64) -> Option<(crate::edge_fade::EdgeColor, f32)> {
         crate::edge_fade::cover_at(&self.opening, &self.closing, self.duration(), t)
+    }
+
+    /// [`Project::cut_to_beats`] with the background music's beats, given
+    /// in song time.
+    pub fn cut_to_music(&mut self, song_beats: &[f64], every: usize) -> usize {
+        let Some(m) = &self.music else {
+            return 0;
+        };
+        // Clips may get longer, by up to `every` beats (1.1 s at most) each.
+        let room = (every + 1) as f64 * 1.1 * self.clips.len() as f64;
+        let beats = crate::media::beats::on_timeline(m, song_beats, self.duration() + room);
+        self.cut_to_beats(&beats, every)
+    }
+
+    /// Trims clips so that the cuts fall on `beats` (timeline seconds,
+    /// sorted). With `every` = 0 each cut goes to the beat nearest to it;
+    /// otherwise each clip lasts that many beats, the last one too. A clip
+    /// whose footage is too short gets the last beat it can reach. Returns
+    /// how many clips changed.
+    pub fn cut_to_beats(&mut self, beats: &[f64], every: usize) -> usize {
+        /// Shorter clips would only flicker.
+        const SHORTEST: f64 = 0.2;
+        let n = self.clips.len();
+        let (mut start, mut changed) = (0.0, 0);
+        for (i, c) in self.clips.iter_mut().enumerate() {
+            let len = c.timeline_len();
+            if every == 0 && i + 1 == n {
+                break; // its end isn't a cut
+            }
+            let (lo, hi) = (start + SHORTEST, start + c.longest_len() + 1e-6);
+            let fits = |t: &f64| (lo..=hi).contains(t);
+            let target = if every == 0 {
+                let end = start + len;
+                beats
+                    .iter()
+                    .copied()
+                    .filter(fits)
+                    .min_by(|a, b| (a - end).abs().total_cmp(&(b - end).abs()))
+            } else {
+                // Count from the beat this clip starts on (or just before).
+                let first = beats.partition_point(|b| *b < start - 0.05);
+                let on_beat = beats.get(first).is_some_and(|b| *b <= start + 0.05);
+                let last = first + every - usize::from(!on_beat);
+                beats.iter().take(last + 1).rev().copied().find(fits)
+            };
+            if let Some(t) = target
+                && (t - start - len).abs() > 1e-3
+            {
+                c.set_timeline_len(t - start);
+                changed += 1;
+            }
+            start += c.timeline_len();
+        }
+        if changed > 0 {
+            self.touch();
+        }
+        changed
     }
 
     /// Adds a marker at `t`, or removes the one already within `near` of it.
@@ -831,44 +937,47 @@ impl Project {
         self.media.len() - before
     }
 
-    /// Whether `path` is used anywhere in the edit (a clip, the music or a
-    /// green-screen background).
+    /// Whether `path` is used anywhere in the edit: a clip or its
+    /// green-screen background, a PiP, a take, a logo, a sound or the music.
     pub fn uses(&self, path: &std::path::Path) -> bool {
         self.clips.iter().any(|c| {
             c.path == path
-                || c.key
-                    .as_ref()
-                    .and_then(|k| match &k.background {
-                        crate::media::chroma::KeyBackground::Image(p)
-                        | crate::media::chroma::KeyBackground::Video { path: p, .. } => Some(p),
-                        _ => None,
-                    })
-                    .is_some_and(|p| p == path)
-        }) || self.music.as_ref().is_some_and(|m| m.path == path)
+                || (c.key.as_ref()).is_some_and(|k| {
+                    k.background.path() == Some(path)
+                        || k.missing_background.as_ref().and_then(|b| b.path()) == Some(path)
+                })
+        }) || self.pips.iter().any(|p| p.clip.path == path)
+            || self.voiceovers.iter().any(|v| v.path == path)
+            || self.titles.iter().any(|t| t.image.as_deref() == Some(path))
+            || self.music.as_ref().is_some_and(|m| m.path == path)
+            || self.sfx.iter().any(|s| s.path == path)
+            || self.missing.uses(path)
+    }
+
+    /// Gives up on the media that wasn't found on opening: nothing of it is
+    /// saved any more.
+    pub fn forget_missing(&mut self, files: &[PathBuf]) {
+        self.missing = Default::default();
+        for k in self.clips.iter_mut().filter_map(|c| c.key.as_mut()) {
+            k.missing_background = None;
+        }
+        self.titles
+            .retain(|t| !t.image.as_ref().is_some_and(|i| files.contains(i)));
+        self.media.retain(|m| !files.contains(m));
+        self.touch();
     }
 
     /// Points everything that used `from` at `to` (after a file was moved).
     pub fn relink(&mut self, from: &std::path::Path, to: &std::path::Path) {
-        for c in &mut self.clips {
-            if c.path == from {
-                c.path = to.to_path_buf();
-            }
-            if let Some(p) = c.key.as_mut().and_then(|k| k.background.path_mut())
-                && p == from
-            {
-                *p = to.to_path_buf();
-            }
-        }
-        if let Some(m) = &mut self.music
-            && m.path == from
-        {
-            m.path = to.to_path_buf();
-        }
-        for m in &mut self.media {
-            if m == from {
-                *m = to.to_path_buf();
-            }
-        }
+        let mut s = self.snapshot();
+        s.relink(from, to);
+        self.clips = s.clips;
+        self.pips = s.pips;
+        self.voiceovers = s.voiceovers;
+        self.titles = s.titles;
+        self.music = s.music;
+        self.sfx = s.sfx;
+        self.media = s.media;
         self.touch();
     }
 
@@ -1136,6 +1245,8 @@ impl Project {
         second.in_s = src;
         second.volume = second.volume.shifted(-c.tau_at(src));
         second.speed_ramp = second.speed_ramp.shifted(-(src - c.in_s));
+        let cut = self.clips[i].tau_at(src);
+        second.effects = crate::media::effects::split(&mut self.clips[i].effects, cut);
         self.clips[i].out_s = src;
         self.clips[i].fade_out = 0.0;
         second.fade_in = 0.0;
@@ -1374,6 +1485,59 @@ mod tests {
     }
 
     #[test]
+    fn cuts_move_onto_beats() {
+        let beats: Vec<f64> = (0..200).map(|k| 0.25 + k as f64 * 0.5).collect();
+        let make = || {
+            let mut p = Project::default();
+            for (a, b) in [(0.0, 2.1), (1.0, 4.4), (0.0, 3.0)] {
+                p.add_with("a.mp4".into(), info(10.0), |c| {
+                    c.in_s = a;
+                    c.out_s = b;
+                });
+            }
+            p
+        };
+        let cuts = |p: &Project| -> Vec<f64> {
+            (1..=p.clips.len())
+                .map(|i| p.clips[..i].iter().map(Clip::timeline_len).sum())
+                .collect()
+        };
+        let close = |a: &[f64], b: &[f64]| {
+            assert!(
+                a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3),
+                "{a:?} {b:?}"
+            );
+        };
+        // Nearest: cuts at 2.1 and 5.65; the end stays as long as it was.
+        let mut p = make();
+        assert_eq!(p.cut_to_beats(&beats, 0), 2);
+        close(&cuts(&p), &[2.25, 5.75, 8.75]);
+        assert_eq!(p.clips[1].in_s, 1.0, "only the ends move");
+        assert_eq!(p.cut_to_beats(&beats, 0), 0, "nothing left to move");
+        // Every 2 beats, the first clip from before the first beat.
+        let mut p = make();
+        p.cut_to_beats(&beats, 2);
+        close(&cuts(&p), &[0.75, 1.75, 2.75]);
+        // Not enough footage: the last beat it reaches.
+        let mut p = make();
+        p.clips[0].info.duration = 2.0;
+        p.clips[0].out_s = 2.0;
+        p.cut_to_beats(&beats, 8);
+        close(&cuts(&p), &[1.75, 5.75, 9.75]);
+        // Speed and ramps are respected.
+        let mut p = make();
+        p.clips[0].speed = 2.0;
+        p.clips[1].speed_ramp = Default::default();
+        p.clips[1].speed_ramp.set(0.0, 1.0);
+        p.clips[1].speed_ramp.set(3.4, 3.0);
+        p.cut_to_beats(&beats, 0);
+        for t in &cuts(&p)[..2] {
+            assert!(beats.iter().any(|b| (b - t).abs() < 2e-3), "{t}");
+        }
+        assert_eq!(make().cut_to_beats(&[], 1), 0);
+    }
+
+    #[test]
     fn markers_toggle_and_navigate() {
         let mut p = project();
         p.toggle_marker(5.0, 0.05);
@@ -1580,6 +1744,48 @@ mod tests {
         );
         assert!(p.media.contains(&"/lib/x.mp4".into()));
         assert!(!p.uses(std::path::Path::new("x.mp4")));
+    }
+
+    /// Every kind of item that holds a file counts as using it (the library
+    /// refuses to delete those) and follows it when it's moved.
+    #[test]
+    fn every_kind_of_item_is_counted_and_relinked() {
+        use crate::media::chroma::{ChromaKey, KeyBackground};
+        let mut p = project();
+        p.add_pip("pip.mp4".into(), info(3.0), 0.0);
+        p.add_voiceover(crate::voiceover::Voiceover {
+            path: "take.wav".into(),
+            duration: 2.0,
+            ..Default::default()
+        });
+        p.add_title(crate::titles::Title::image("logo.png".into(), 0.0, 2.0));
+        p.add_sfx(crate::sfx::Sfx {
+            sound: None,
+            path: "boom.wav".into(),
+            ..crate::sfx::Sfx::built_in(crate::sfx::Sound::Pop, 1.0)
+        });
+        p.music = Some(crate::media::music::Music {
+            path: "song.mp3".into(),
+            ..Default::default()
+        });
+        p.clips[0].key = Some(ChromaKey {
+            background: KeyBackground::Image("beach.png".into()),
+            ..Default::default()
+        });
+        for name in [
+            "a.mp4",
+            "pip.mp4",
+            "take.wav",
+            "logo.png",
+            "boom.wav",
+            "song.mp3",
+            "beach.png",
+        ] {
+            let (from, to) = (PathBuf::from(name), PathBuf::from("/lib").join(name));
+            assert!(p.uses(&from), "{name}");
+            p.relink(&from, &to);
+            assert!(!p.uses(&from) && p.uses(&to), "{name}");
+        }
     }
 
     #[test]

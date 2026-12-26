@@ -19,8 +19,11 @@ mod mcp;
 mod media;
 mod media_bin;
 mod pip;
+mod progress_bar;
 mod project;
 mod project_file;
+mod sfx;
+mod stickers;
 mod subtitles;
 #[cfg(test)]
 mod testing;

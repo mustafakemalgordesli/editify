@@ -88,13 +88,16 @@ impl EditorApp {
             media,
             voiceovers,
             voiceover_duck,
+            sfx,
             pips,
             markers,
             opening,
             closing,
             dim,
+            progress,
         } = snapshot;
         self.project.dim = dim;
+        self.project.progress = progress;
         self.project.markers = markers;
         self.project.opening = opening;
         self.project.closing = closing;
@@ -108,6 +111,7 @@ impl EditorApp {
         self.project.media = media;
         self.project.set_voiceovers(voiceovers);
         self.project.voiceover_duck = voiceover_duck;
+        self.project.sfx = sfx;
         self.project.music = music;
         self.project.set_titles(titles);
         if self
@@ -136,9 +140,10 @@ impl EditorApp {
 
     // ---------- new / open / save ----------
 
-    /// Runs `action`, asking first if there are unsaved changes.
+    /// Runs `action`, asking first if there are unsaved changes (or, when
+    /// quitting, a running export).
     pub(crate) fn request(&mut self, action: PendingAction) {
-        if self.is_dirty() {
+        if self.is_dirty() || (action == PendingAction::Quit && self.exporting()) {
             self.confirm = Some(action);
         } else {
             self.perform(action);
@@ -195,7 +200,7 @@ impl EditorApp {
             },
             PendingAction::Quit => {
                 // The user saved or chose to discard: no recovery needed.
-                crate::autosave::clear_recovery();
+                self.recovery_file.clear();
                 self.quit_allowed = true;
                 self.quit_requested = true;
             }
@@ -209,9 +214,7 @@ impl EditorApp {
 
     fn load_project(&mut self, project: Project, path: Option<PathBuf>) {
         // The previous project was saved or discarded on purpose.
-        if self.recovery_offer.is_none() {
-            crate::autosave::clear_recovery();
-        }
+        self.recovery_file.clear();
         self.autosaved = project.snapshot();
         self.reset_playback();
         self.project = project;
@@ -277,6 +280,7 @@ impl EditorApp {
         };
         let mut apply = false;
         let mut skip = false;
+        let mut remove = false;
         let mut pick: Option<PathBuf> = None;
         let mut search = false;
         egui::Modal::new(egui::Id::unique("relink")).show(ctx, |ui| {
@@ -284,8 +288,8 @@ impl EditorApp {
             ui.heading(l("Bulunamayan dosyalar", "Files not found"));
             ui.label(
                 egui::RichText::new(l(
-                    "Bu projenin kullandığı bazı dosyalar taşınmış ya da silinmiş. Yerlerini gösterin; proje onlarla yeniden açılır.",
-                    "Some files this project uses were moved or deleted. Show where they are and the project reopens with them.",
+                    "Bu projenin kullandığı bazı dosyalar taşınmış ya da silinmiş. Yerlerini gösterin; proje onlarla yeniden açılır. Atlarsanız projede saklanırlar ve dosyalar geri geldiğinde yerlerine dönerler.",
+                    "Some files this project uses were moved or deleted. Show where they are and the project reopens with them. If you skip, they stay saved in the project and return when the files do.",
                 ))
                 .small(),
             );
@@ -336,6 +340,18 @@ impl EditorApp {
                 if ui.button(l("Atla", "Skip")).clicked() {
                     skip = true;
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .button(l("Projeden çıkar", "Remove from project"))
+                        .on_hover_text(l(
+                            "Bulunamayan dosyaları ve düzenlemelerini projeden siler. Proje kaydedilene kadar dosyası değişmez.",
+                            "Deletes the missing files and their edits from the project. The project file doesn't change until it's saved.",
+                        ))
+                        .clicked()
+                    {
+                        remove = true;
+                    }
+                });
             });
         });
         if let Some(m) = pick {
@@ -372,7 +388,21 @@ impl EditorApp {
         }
         if skip {
             let n = self.relink.take().map_or(0, |r| r.missing.len());
-            self.error(t!("{n} dosya olmadan açıldı", "Opened without {n} file(s)"));
+            self.error(t!(
+                "{n} dosya olmadan açıldı; projede saklanıyorlar",
+                "Opened without {n} file(s); they stay saved in the project"
+            ));
+        }
+        if remove && let Some(r) = self.relink.take() {
+            self.project.forget_missing(&r.missing);
+            // Not an edit that can be compared: the file still lists them.
+            self.saved = Default::default();
+            self.refresh_dirty();
+            self.info(t!(
+                "{} dosya projeden çıkarıldı",
+                "{} file(s) removed from the project",
+                r.missing.len()
+            ));
         }
         if apply {
             self.apply_relink();
@@ -428,7 +458,10 @@ impl EditorApp {
             self.window_title = title;
         }
 
-        if ctx.input(|i| i.viewport().close_requested()) && !self.quit_allowed && self.is_dirty() {
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.quit_allowed
+            && (self.is_dirty() || self.exporting())
+        {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.confirm = Some(PendingAction::Quit);
         }
@@ -444,7 +477,7 @@ impl EditorApp {
     /// else goes to the recovery file.
     pub(crate) fn autosave_tick(&mut self, ctx: &egui::Context) {
         if self.recovery_offer.is_some() {
-            return; // never overwrite a recovery the user hasn't answered yet
+            return; // the user hasn't answered yet, so there's nothing to save
         }
         if !self.dirty {
             return;
@@ -468,10 +501,12 @@ impl EditorApp {
                 crate::project_file::save(&self.project, &path).map(|_| {
                     self.saved = self.project.snapshot();
                     self.dirty = false;
-                    crate::autosave::clear_recovery();
+                    self.recovery_file.clear();
                 })
             }
-            _ => crate::autosave::write_recovery(&self.project, self.project_path.as_deref()),
+            _ => self
+                .recovery_file
+                .write(&self.project, self.project_path.as_deref()),
         };
         match result {
             Ok(()) => self.last_autosave = Some(std::time::SystemTime::now()),
@@ -489,14 +524,16 @@ impl EditorApp {
             return;
         }
         if self.is_dirty() && !self.quit_allowed {
-            let _ = crate::autosave::write_recovery(&self.project, self.project_path.as_deref());
+            let _ = self
+                .recovery_file
+                .write(&self.project, self.project_path.as_deref());
         } else {
-            crate::autosave::clear_recovery();
+            self.recovery_file.clear();
         }
     }
 
     pub(crate) fn recovery_modal(&mut self, ctx: &egui::Context) {
-        let Some(r) = self.recovery_offer.clone() else {
+        let Some(r) = &self.recovery_offer else {
             return;
         };
         let mut choice = None;
@@ -523,7 +560,7 @@ impl EditorApp {
             });
         });
         match choice {
-            Some(true) => match crate::autosave::load_recovery(&r) {
+            Some(true) => match r.load() {
                 Ok(loaded) => {
                     let n = loaded.project.clips.len();
                     let missing = loaded.missing.clone();
@@ -531,7 +568,9 @@ impl EditorApp {
                     // Restored work is unsaved until the user saves it.
                     self.saved = Default::default();
                     self.refresh_dirty();
-                    self.recovery_offer = None;
+                    if let Some(r) = self.recovery_offer.take() {
+                        self.recovery_file.adopt(r);
+                    }
                     if missing.is_empty() {
                         let ps = crate::i18n::plural_s(n);
                         self.info(t!(
@@ -549,14 +588,52 @@ impl EditorApp {
                 }
                 Err(e) => {
                     self.recovery_offer = None;
-                    self.error(t!("Geri yüklenemedi: {e:#}", "Couldn't restore: {e:#}"));
+                    self.error(t!(
+                        "Geri yüklenemedi, kurtarma dosyası saklandı: {e:#}",
+                        "Couldn't restore; the recovery file was kept: {e:#}"
+                    ));
                 }
             },
             Some(false) => {
-                crate::autosave::clear_recovery();
-                self.recovery_offer = None;
+                if let Some(r) = self.recovery_offer.take() {
+                    r.delete();
+                }
+                // Another window may have been lost too.
+                self.recovery_offer = crate::autosave::find_recovery();
             }
             None => {}
+        }
+    }
+
+    /// Quitting while an export runs: asks before stopping it. Unsaved
+    /// changes are asked about afterwards.
+    fn quit_export_modal(&mut self, ctx: &egui::Context) {
+        let mut stop = false;
+        let mut stay = false;
+        egui::Modal::new(egui::Id::unique("quit_export_modal")).show(ctx, |ui| {
+            ui.set_width(360.0);
+            ui.heading(l("Dışa aktarma sürüyor", "An export is running"));
+            ui.add_space(4.0);
+            ui.label(l(
+                "Şimdi çıkarsanız video tamamlanmaz ve yarım kalan dosya silinir.",
+                "If you quit now, the video won't be finished and the partial file is deleted.",
+            ));
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let text = RichText::new(l("Dışa aktarmaya devam et", "Keep exporting"));
+                stay = ui.button(text.bold()).clicked();
+                stop = ui.button(l("Durdur ve çık", "Stop and quit")).clicked();
+            });
+        });
+        if stay {
+            self.confirm = None;
+        }
+        if stop {
+            self.export = None;
+            if !self.is_dirty() {
+                self.confirm = None;
+                self.perform(PendingAction::Quit);
+            }
         }
     }
 
@@ -564,6 +641,17 @@ impl EditorApp {
         let Some(action) = self.confirm.clone() else {
             return;
         };
+        if action == PendingAction::Quit {
+            if self.exporting() {
+                self.quit_export_modal(ctx);
+                return;
+            }
+            if !self.is_dirty() {
+                // The export ended while asking: show how it went instead.
+                self.confirm = None;
+                return;
+            }
+        }
         let verb = match action {
             PendingAction::New => l("Yeni proje açmadan", "starting a new project"),
             PendingAction::Open(_) => l("Başka bir proje açmadan", "opening another project"),

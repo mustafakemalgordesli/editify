@@ -42,8 +42,8 @@ impl Section {
                 "Project media and the library",
             ),
             Section::Audio => l(
-                "Seslendirme ve arka plan müziği",
-                "Voiceover and background music",
+                "Seslendirme, ses efektleri ve arka plan müziği",
+                "Voiceover, sound effects and background music",
             ),
             Section::Text => l("Yazılar, logolar ve resimler", "Texts, logos and images"),
             Section::Captions => l(

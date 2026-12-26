@@ -123,9 +123,9 @@ pub(super) fn tools() -> &'static [Tool] {
         Tool {
             name: "list_options",
             description: "Every value the editor's choice fields accept, with their labels: \
-                effects, transitions and directions, colour presets, motions, output formats and \
+                effects, sound effects, transitions and directions, colour presets, motions, output formats and \
                 fills, fonts, text animations and alignment, PiP shapes, subtitle modes, positions \
-                and languages, export settings and presets, speed ramp presets and text templates.",
+                and languages, export settings and presets, speed ramp presets, subtitle looks and text templates.",
             schema: none,
             read_only: true,
             destructive: false,
@@ -142,6 +142,7 @@ pub(super) fn tools() -> &'static [Tool] {
                 use crate::titles::{Align, Animation};
                 Ok(Output::Json(json!({
                     "effects": label_list(&EffectKind::ALL, EffectKind::label),
+                    "sound_effects": label_list(&crate::sfx::Sound::ALL, crate::sfx::Sound::label),
                     "transitions": label_list(&TransitionKind::ALL, TransitionKind::label),
                     "transition_directions": names(&Direction::ALL),
                     "grade_presets": label_list(&Preset::ALL, Preset::label),
@@ -150,9 +151,13 @@ pub(super) fn tools() -> &'static [Tool] {
                     "fills": label_list(&[Fill::Crop, Fill::Blur], Fill::label),
                     "fonts": label_list(&FontChoice::ALL, FontChoice::label),
                     "title_animations": label_list(&Animation::ALL, Animation::label),
+                    "stickers": label_list(&crate::stickers::Sticker::ALL, crate::stickers::Sticker::label),
                     "title_align": names(&[Align::Left, Align::Center, Align::Right]),
                     "pip_shapes": label_list(&crate::pip::Shape::ALL, crate::pip::Shape::label),
-                    "caption_modes": names(&[Mode::Line, Mode::Highlight]),
+                    "caption_modes": names(&Mode::ALL),
+                    "caption_templates": crate::subtitles::style::templates().into_iter().enumerate()
+                        .map(|(i, (name, look))| json!({"index": i, "name": name, "style": look}))
+                        .collect::<Vec<_>>(),
                     "caption_positions": names(&Position::ALL),
                     "caption_languages": names(&[crate::subtitles::Language::Auto, crate::subtitles::Language::English, crate::subtitles::Language::Turkish]),
                     "export_resolutions": label_list(&Resolution::ALL, Resolution::label),
@@ -283,16 +288,18 @@ pub(super) fn tools() -> &'static [Tool] {
                         json!({"from_clip": p.clips[i].id, "to_clip": p.clips.get(i + 1).map(|c| c.id), "transition": tr})
                     });
                     let titles: Vec<Value> = p.titles.iter().filter(|x| t >= x.start && t < x.end)
-                        .map(|x| json!({"id": x.id, "text": x.text, "image": x.image})).collect();
+                        .map(|x| json!({"id": x.id, "text": x.text, "image": x.image, "sticker": x.sticker})).collect();
                     let pips: Vec<Value> = p.pips.iter().filter(|x| x.visible_at(t))
                         .map(|x| json!({"id": x.id(), "name": x.clip.name(), "source_time": x.source_at(t)})).collect();
                     let takes: Vec<Value> = p.voiceovers.iter().filter(|v| t >= v.start && t < v.end())
                         .map(|v| json!({"id": v.id, "file_time": v.file_at(t)})).collect();
+                    let sfx: Vec<Value> = p.sfx.iter().filter(|s| t >= s.start && t < s.end())
+                        .map(|s| json!({"id": s.id, "name": s.name()})).collect();
                     let caption = p.caption_shown(t).map(|(_, c, _)| c.text());
                     let markers: Vec<f64> = p.markers.iter().copied().filter(|m| (m - t).abs() <= 2.0).collect();
                     Ok(json!({
                         "t": t, "duration": p.duration(), "clip": clip, "transition": transition,
-                        "titles": titles, "pips": pips, "speech_takes": takes,
+                        "titles": titles, "pips": pips, "speech_takes": takes, "sound_effects": sfx,
                         "music_playing": p.music.is_some(), "subtitle": caption, "markers_within_2s": markers,
                     }))
                 }))
@@ -346,6 +353,62 @@ pub(super) fn tools() -> &'static [Tool] {
                         "can_start": blockers.is_empty(),
                         "blockers": blockers,
                     }))
+                }))
+            },
+        },
+        Tool {
+            name: "get_beats",
+            description: "The beats of the background music in timeline seconds, with its tempo \
+                (bpm). Empty when the music has no clear beat. Useful for placing cuts, texts \
+                and effects; `cut_to_beat` moves the cuts for you.",
+            schema: none,
+            read_only: true,
+            destructive: false,
+            run: |ui, _| {
+                let (song, beats) = music_beats(ui)?;
+                let bpm = crate::media::beats::bpm(&beats);
+                json(ui.read(move |app| {
+                    let total = app.project.duration();
+                    let t = crate::media::beats::on_timeline(&song, &beats, total);
+                    Ok(json!({"bpm": bpm, "beats": t}))
+                }))
+            },
+        },
+        Tool {
+            name: "cut_to_beat",
+            description: "Trims or extends the ends of the clips so the cuts fall on the \
+                background music's beats. `every` 0 (default) moves each cut to the nearest \
+                beat; 1..32 makes each clip last that many beats (quick montage). Clips with too \
+                little footage end on an earlier beat. Texts, sounds and overlays stay where \
+                they are, so do this before adding them. It can cut into speech.",
+            schema: || {
+                object(
+                    json!({"every": {"type": "integer", "minimum": 0, "maximum": 32, "description": "Beats per clip; 0 = nearest beat."}}),
+                    &[],
+                )
+            },
+            read_only: false,
+            destructive: false,
+            run: |ui, a| {
+                let every = opt_u64(a, "every")?.unwrap_or(0) as usize;
+                if every > 32 {
+                    bail!("every must be 0..32");
+                }
+                let (song, beats) = music_beats(ui)?;
+                if beats.is_empty() {
+                    bail!("this music has no clear beat");
+                }
+                json(ui.edit(move |app| {
+                    if app
+                        .project
+                        .music
+                        .as_ref()
+                        .is_none_or(|m| m.path != song.path)
+                    {
+                        bail!("the music changed; try again");
+                    }
+                    let n = app.project.cut_to_music(&beats, every);
+                    Ok(json!({"ok": true, "clips_changed": n}))
                 }))
             },
         },
@@ -482,7 +545,7 @@ pub(super) fn tools() -> &'static [Tool] {
                     json!({
                         "found": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Stored path → new absolute path."},
                         "search_folder": text("Absolute folder path to search."),
-                        "skip": boolean("Continue without the missing files."),
+                        "skip": boolean("Continue without the missing files. Their edits stay saved in the project and return when the files do."),
                     }),
                     &[],
                 )
@@ -590,6 +653,28 @@ pub(super) fn tools() -> &'static [Tool] {
             },
         },
     ]
+}
+
+/// The background music and its beats in song time, found now if the editor
+/// hasn't yet (not on the window's thread: it takes a moment).
+fn music_beats(ui: &crate::mcp::Ui) -> Result<(crate::media::music::Music, Vec<f64>)> {
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    ui.read(move |app| {
+        let m = app.project.music.clone();
+        let m = m.ok_or_else(|| anyhow!("the project has no background music"))?;
+        let known = match app.beats.get(&m.path) {
+            Some(crate::app::Beats::Ready(b)) => Some(b.to_vec()),
+            _ => None,
+        };
+        let _ = tx.send((m, known));
+        Ok(Value::Null)
+    })?;
+    let (m, known) = rx.recv().context("the editor didn't answer")?;
+    let beats = match known {
+        Some(b) => b,
+        None => crate::media::beats::detect(&m.path)?,
+    };
+    Ok((m, beats))
 }
 
 /// How source times of an analysed item map to the timeline.

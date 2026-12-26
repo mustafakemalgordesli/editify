@@ -1,7 +1,7 @@
 use crate::ui::theme::Bold;
 use eframe::egui::{self, RichText};
 
-use crate::app::EditorApp;
+use crate::app::{Beats, EditorApp};
 use crate::i18n::l;
 use crate::media::music::{AUDIO_EXTS, Music};
 use crate::util::fmt_time;
@@ -18,6 +18,7 @@ impl EditorApp {
 
     pub(crate) fn music_panel(&mut self, ui: &mut egui::Ui) {
         self.voiceover_panel(ui);
+        self.sfx_panel(ui);
         let weak = ui.visuals().weak_text_color();
         ui.label(RichText::new(l("Arka plan müziği", "Background music")).bold());
         let Some(m) = &mut self.project.music else {
@@ -33,6 +34,8 @@ impl EditorApp {
             return;
         };
 
+        let beats = self.beats.get(&m.path);
+        let mut to_beat = false;
         let before = m.clone();
         ui.label(RichText::new(m.name()).small());
         ui.label(
@@ -116,9 +119,78 @@ impl EditorApp {
             l("Video daha uzunsa başa sar", "Loop if the video is longer"),
         );
 
+        ui.separator();
+        ui.label(RichText::new(l("Vuruşlar", "Beats")).bold());
+        match beats {
+            Some(Beats::Ready(b)) if !b.is_empty() => {
+                let bpm = crate::media::beats::bpm(b).unwrap_or(0.0);
+                ui.label(
+                    RichText::new(t!(
+                        "{bpm:.0} BPM. Müzik şeridindeki çizgiler vuruşlardır; klip kenarı sürüklenirken onlara yapışır.",
+                        "{bpm:.0} BPM. The ticks on the music lane are the beats; clip edges snap to them while you trim."
+                    ))
+                    .small()
+                    .color(weak),
+                );
+                let label = |n: usize| match n {
+                    0 => l("En yakın vuruş", "Nearest beat").to_string(),
+                    1 => l("Her vuruşta kes", "Every beat").to_string(),
+                    n => t!("{n} vuruşta bir kes", "Every {n} beats"),
+                };
+                egui::ComboBox::from_id_salt("beats_per_clip")
+                    .selected_text(label(self.beats_per_clip))
+                    .show_ui(ui, |ui| {
+                        for n in [0, 1, 2, 4, 8] {
+                            ui.selectable_value(&mut self.beats_per_clip, n, label(n));
+                        }
+                    });
+                to_beat = ui
+                    .button(l("Kesimleri vuruşa oturt", "Cut to the beat"))
+                    .on_hover_text(l(
+                        "Kliplerin sonunu kırparak ya da uzatarak kesimleri vuruşlara getirir. Yazılar ve sesler yerinde kalır. Geri alınabilir.",
+                        "Trims or extends the ends of the clips so the cuts fall on beats. Texts and sounds stay where they are. Can be undone.",
+                    ))
+                    .clicked();
+            }
+            Some(Beats::Loading) | None => {
+                ui.label(
+                    RichText::new(l("Vuruşlar aranıyor…", "Looking for beats…"))
+                        .small()
+                        .color(weak),
+                );
+            }
+            _ => {
+                ui.label(
+                    RichText::new(l(
+                        "Bu müzikte belirgin bir vuruş bulunamadı.",
+                        "No clear beat found in this music.",
+                    ))
+                    .small()
+                    .color(weak),
+                );
+            }
+        }
+
         let changed = *m != before;
         if changed {
             self.project.touch();
+        }
+        if to_beat {
+            let n = match self.project.music.as_ref().map(|m| self.beats.get(&m.path)) {
+                Some(Some(Beats::Ready(b))) => self.project.cut_to_music(b, self.beats_per_clip),
+                _ => 0,
+            };
+            if n > 0 {
+                self.info(t!(
+                    "{n} klip vuruşa oturtuldu",
+                    "Clips moved onto the beat: {n}"
+                ));
+            } else {
+                self.info(l(
+                    "Değişiklik yok: kesimler zaten vuruşta ya da kesim yok",
+                    "Nothing changed: the cuts are already on the beat, or there are none",
+                ));
+            }
         }
         if to_speech {
             let offset = self.project.music.as_ref().map_or(0.0, |m| m.offset);

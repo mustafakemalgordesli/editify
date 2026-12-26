@@ -316,6 +316,7 @@ impl EditorApp {
 
             if let Some(img) = shown {
                 let hits = self.paint_titles(&painter, img);
+                self.paint_progress_bar(&painter, img);
                 let on_title = |p: Option<egui::Pos2>| {
                     p.is_some_and(|p| hits.iter().any(|(_, r)| r.contains(p)))
                 };
@@ -362,11 +363,12 @@ impl EditorApp {
             } else {
                 (0.0, 1.0, 0.0)
             };
+            let (sx, sy) = t.shake_at(self.playhead);
             // Keyframes (same curves as the export).
             let (kx, ky, ks, ko) = t.anim.at(self.playhead - t.start, t.pos);
             let center = pos2(
-                img.left() + kx * w as f32 * k,
-                img.top() + (ky + dy) * h as f32 * k,
+                img.left() + (kx * w as f32 + sx * h as f32) * k,
+                img.top() + (ky + dy + sy) * h as f32 * k,
             );
             let r = Rect::from_center_size(center, tex.size * k * scale * ks);
             painter.image(
@@ -376,7 +378,10 @@ impl EditorApp {
                 Color32::WHITE.gamma_multiply(alpha * ko),
             );
             let full = Rect::from_center_size(
-                pos2(center.x, img.top() + ky * h as f32 * k),
+                pos2(
+                    img.left() + kx * w as f32 * k,
+                    img.top() + ky * h as f32 * k,
+                ),
                 tex.size * k * ks,
             );
             if selected {
@@ -395,6 +400,32 @@ impl EditorApp {
             }
         }
         hits
+    }
+
+    /// The bar that fills up as the video plays, over everything (as in the export).
+    fn paint_progress_bar(&self, painter: &egui::Painter, img: Rect) {
+        let b = &self.project.progress;
+        let total = self.project.duration();
+        if !b.on || total <= 0.0 {
+            return;
+        }
+        let (_, h, _) = output_format(&self.project);
+        let (y, high) = b.band(h);
+        let k = img.height() / h as f32;
+        let strip = Rect::from_min_size(
+            pos2(img.left(), img.top() + y as f32 * k),
+            vec2(img.width(), high as f32 * k),
+        );
+        let mut done = strip;
+        done.set_width(img.width() * (self.playhead / total).clamp(0.0, 1.0) as f32);
+        painter.rect_filled(strip, 0.0, super::subtitles_panel::color32(b.track));
+        painter.rect_filled(done, 0.0, super::subtitles_panel::color32(b.color));
+        // The opening and closing cover it too.
+        if let Some((c, amount)) = self.project.edge_cover(self.playhead) {
+            let [r, g, bl] = c.rgb();
+            let cover = Color32::from_rgba_unmultiplied(r, g, bl, (amount * 255.0) as u8);
+            painter.rect_filled(strip, 0.0, cover);
+        }
     }
 
     /// Draws the PiPs showing at the playhead; returns their rectangles.

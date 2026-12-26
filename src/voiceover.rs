@@ -158,19 +158,25 @@ impl Voiceover {
 /// each take's row (in `takes` order) and the number of rows. Takes go,
 /// earliest first, into the lowest row that's free at their start.
 pub fn rows(takes: &[Voiceover]) -> (Vec<usize>, usize) {
-    let mut order: Vec<usize> = (0..takes.len()).collect();
-    order.sort_by(|&a, &b| takes[a].start.total_cmp(&takes[b].start).then(a.cmp(&b)));
+    let spans: Vec<(f64, f64)> = takes.iter().map(|v| (v.start, v.end())).collect();
+    rows_of(&spans)
+}
+
+/// [`rows`] for any (start, end) times.
+pub fn rows_of(spans: &[(f64, f64)]) -> (Vec<usize>, usize) {
+    let mut order: Vec<usize> = (0..spans.len()).collect();
+    order.sort_by(|&a, &b| spans[a].0.total_cmp(&spans[b].0).then(a.cmp(&b)));
     let mut row_end: Vec<f64> = Vec::new();
-    let mut row = vec![0; takes.len()];
+    let mut row = vec![0; spans.len()];
     for i in order {
-        let v = &takes[i];
+        let (start, end) = spans[i];
         // A touching take (one ends where the next starts) shares the row.
-        let free = row_end.iter().position(|&end| end <= v.start + 1e-3);
+        let free = row_end.iter().position(|&e| e <= start + 1e-3);
         let r = free.unwrap_or_else(|| {
             row_end.push(0.0);
             row_end.len() - 1
         });
-        row_end[r] = v.end();
+        row_end[r] = end;
         row[i] = r;
     }
     (row, row_end.len())

@@ -5,6 +5,10 @@
 //! The animation (fade, grow, slide) is then applied on top of that image:
 //! by egui in the preview and by ffmpeg expressions in the export, both from
 //! the formulas in [`Title::look_at`] / [`Title::overlay_filter`].
+//!
+//! Typewriter and word-by-word texts are drawn once per step instead (each
+//! with more of the text, in the same place): the preview redraws the texture
+//! and the export plays the steps as a small lossless video.
 
 use std::path::PathBuf;
 
@@ -12,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::i18n::l;
-use crate::subtitles::render::{Band, Colors, ascent, compose, over, text_width};
+use crate::subtitles::render::{Band, Colors, RoundBox, ascent, compose, put_under, text_width};
 use crate::subtitles::style::Rgba;
 use crate::util::num;
 
@@ -23,10 +27,23 @@ pub enum Animation {
     #[default]
     Pop,
     Slide,
+    Typewriter,
+    Words,
+    Bounce,
+    Shake,
 }
 
 impl Animation {
-    pub const ALL: [Animation; 4] = [Self::None, Self::Fade, Self::Pop, Self::Slide];
+    pub const ALL: [Animation; 8] = [
+        Self::None,
+        Self::Fade,
+        Self::Pop,
+        Self::Slide,
+        Self::Typewriter,
+        Self::Words,
+        Self::Bounce,
+        Self::Shake,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -34,6 +51,10 @@ impl Animation {
             Self::Fade => l("Belirerek", "Fade"),
             Self::Pop => l("Büyüyerek", "Grow"),
             Self::Slide => l("Kayarak", "Slide"),
+            Self::Typewriter => l("Daktilo", "Typewriter"),
+            Self::Words => l("Kelime kelime", "Word by word"),
+            Self::Bounce => l("Zıplayarak", "Bounce"),
+            Self::Shake => l("Titreyerek", "Shake"),
         }
     }
 }
@@ -44,6 +65,19 @@ const ANIM_MAX: f64 = 0.4;
 const POP_FROM: f64 = 0.6;
 /// How far a sliding title travels, as a fraction of the frame height.
 const SLIDE: f64 = 0.05;
+/// How long a bouncing title takes to settle.
+const BOUNCE_LEN: f64 = 0.7;
+/// How far a shaking title moves each way, as a fraction of the frame
+/// height, and how many times a second.
+const SHAKE: f64 = 0.006;
+const SHAKE_HZ: f64 = 15.0;
+/// Seconds per letter and per word, when the text appears bit by bit.
+const LETTER: f64 = 0.045;
+const WORD: f64 = 0.22;
+/// The whole text is there after at most this part of its time.
+const REVEAL_PART: f64 = 0.6;
+/// Longer texts appear several letters at a time.
+const MAX_STEPS: usize = 80;
 pub const MIN_LEN: f64 = 0.2;
 
 /// Ready-made text colours.
@@ -81,6 +115,16 @@ pub struct Title {
     /// An image overlay (logo, watermark) instead of text. `size` is then
     /// the image's width as a fraction of the frame width.
     pub image: Option<PathBuf>,
+    /// A ready-made sticker instead of text: `size` as for an image, `color`
+    /// its main colour and `outline` its border.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sticker: Option<crate::stickers::Sticker>,
+    /// How far a sticker is turned, degrees clockwise.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub turn: f32,
+    /// Mirrors a sticker left to right.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub flip: bool,
     /// 0..1, applied to text and images alike.
     pub opacity: f32,
     /// Keyframed position, size and opacity (times from `start`).
@@ -92,6 +136,10 @@ pub struct Title {
     pub shadow: bool,
     /// Colour for words written between asterisks: `this is *huge*`.
     pub highlight: Rgba,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 /// How lines line up inside a multi-line text.
@@ -118,6 +166,9 @@ impl Default for Title {
             box_color: [0, 0, 0, 170],
             animation: Animation::Pop,
             image: None,
+            sticker: None,
+            turn: 0.0,
+            flip: false,
             opacity: 1.0,
             anim: Default::default(),
             font: Default::default(),
@@ -145,6 +196,7 @@ impl Title {
     /// Text to show, or an image.
     pub fn has_content(&self) -> bool {
         match &self.image {
+            _ if self.sticker.is_some() => true,
             Some(p) => p.is_file(),
             None => !self.text.trim().is_empty(),
         }
@@ -163,8 +215,40 @@ impl Title {
         }
     }
 
+    /// A new sticker in the upper middle, sized for a `portrait` frame or a
+    /// wide one.
+    pub fn sticker(kind: crate::stickers::Sticker, portrait: bool) -> Self {
+        Self {
+            sticker: Some(kind),
+            text: String::new(),
+            pos: (0.5, 0.35),
+            size: if portrait { 0.3 } else { 0.16 },
+            color: kind.color(),
+            outline: [255, 255, 255, 255],
+            animation: Animation::Bounce,
+            ..Self::default()
+        }
+    }
+
+    /// An image or a sticker: sized by its width, and without text.
+    pub fn is_picture(&self) -> bool {
+        self.image.is_some() || self.sticker.is_some()
+    }
+
+    /// The symbol before its name in lists.
+    pub fn icon(&self) -> &'static str {
+        match self.image {
+            _ if self.sticker.is_some() => "★",
+            Some(_) => "🖼",
+            None => "T",
+        }
+    }
+
     /// The name shown in lists: the first line of text, or the image's file name.
     pub fn display_name(&self) -> String {
+        if let Some(s) = self.sticker {
+            return s.label().into();
+        }
         match &self.image {
             Some(p) => p
                 .file_name()
@@ -183,6 +267,89 @@ impl Title {
         }
     }
 
+    /// The text as drawn (in capitals if set), still with its asterisks.
+    fn shown_text(&self) -> String {
+        if self.uppercase {
+            crate::subtitles::style::uppercase(&self.text, crate::subtitles::Language::Auto)
+        } else {
+            self.text.clone()
+        }
+    }
+
+    /// For a text that appears bit by bit: how many letters show at each
+    /// step, and the seconds between steps.
+    pub fn reveal(&self) -> Option<(Vec<usize>, f64)> {
+        let words = match self.animation {
+            Animation::Typewriter => false,
+            Animation::Words => true,
+            _ => return None,
+        };
+        if self.is_picture() {
+            return None;
+        }
+        let text = self.shown_text();
+        // Counted like `render_text` does: without line breaks and asterisks.
+        // `None` marks a line break.
+        let chars: Vec<Option<char>> = text
+            .lines()
+            .enumerate()
+            .flat_map(|(i, line)| {
+                (i > 0)
+                    .then_some(None)
+                    .into_iter()
+                    .chain(line.chars().filter(|c| *c != '*').map(Some))
+            })
+            .collect();
+        let mut steps = Vec::new();
+        let mut n = 0;
+        for (i, c) in chars.iter().enumerate() {
+            let Some(c) = c else { continue };
+            n += 1;
+            let ends_word = !matches!(chars.get(i + 1), Some(Some(d)) if !d.is_whitespace());
+            if !c.is_whitespace() && (ends_word || !words) {
+                steps.push(n);
+            }
+        }
+        if steps.is_empty() {
+            return None;
+        }
+        let every = steps.len().div_ceil(MAX_STEPS);
+        if every > 1 {
+            let last = steps[steps.len() - 1];
+            steps = steps.into_iter().skip(every - 1).step_by(every).collect();
+            if steps.last() != Some(&last) {
+                steps.push(last);
+            }
+        }
+        let pace = if words { WORD } else { LETTER } * every as f64;
+        let step = pace.min(self.len() * REVEAL_PART / steps.len() as f64);
+        Some((steps, step.max(1e-3)))
+    }
+
+    /// How many letters show at timeline time `t` (`None` = all of them).
+    pub fn letters_at(&self, t: f64) -> Option<usize> {
+        let (steps, step) = self.reveal()?;
+        let k = ((t - self.start) / step).max(0.0) as usize;
+        steps.get(k).copied()
+    }
+
+    /// Sideways and vertical shake at timeline time `t`, as fractions of the
+    /// frame height.
+    pub fn shake_at(&self, t: f64) -> (f32, f32) {
+        if self.animation != Animation::Shake {
+            return (0.0, 0.0);
+        }
+        let k = ((t - self.start) * SHAKE_HZ).floor();
+        (
+            (SHAKE * (k * 7.3).sin()) as f32,
+            (SHAKE * (k * 4.1 + 1.0).sin()) as f32,
+        )
+    }
+
+    fn bounce_len(&self) -> f64 {
+        BOUNCE_LEN.min(self.len() / 2.0).max(0.01)
+    }
+
     /// How the title looks at timeline time `t`:
     /// `(opacity, scale, vertical offset as a fraction of the frame height)`.
     pub fn look_at(&self, t: f64) -> (f32, f32, f32) {
@@ -192,10 +359,19 @@ impl Title {
         let a = self.anim_len();
         let p_in = ((t - self.start) / a).clamp(0.0, 1.0);
         let p_out = ((self.end - t) / a).clamp(0.0, 1.0);
-        let alpha = p_in.min(p_out);
+        let alpha = if self.reveal().is_some() {
+            p_out // the letters come in by themselves
+        } else {
+            p_in.min(p_out)
+        };
         let (scale, dy) = match self.animation {
             Animation::Pop => (POP_FROM + (1.0 - POP_FROM) * ease(p_in), 0.0),
             Animation::Slide => (1.0, SLIDE * (1.0 - ease(p_in))),
+            Animation::Bounce => {
+                // Shoots past its size, then settles.
+                let p = ((t - self.start) / self.bounce_len()).clamp(0.0, 1.0);
+                (1.0 - (-6.0 * p).exp() * (10.0 * p).cos(), 0.0)
+            }
             _ => (1.0, 0.0),
         };
         (alpha as f32, scale as f32, dy as f32)
@@ -210,9 +386,19 @@ impl Title {
 
     /// Draws the title for a `w`x`h` video into a tightly fitting image.
     pub fn render(&self, w: u32, h: u32) -> Band {
+        self.render_part(w, h, None)
+    }
+
+    /// Like [`Title::render`], with only the first `letters` of the text, in
+    /// the same place and image size as the whole.
+    pub fn render_part(&self, w: u32, h: u32, letters: Option<usize>) -> Band {
+        let wide = self.size as f64 * w as f64;
         let mut band = match &self.image {
-            Some(p) => render_image(p, (self.size as f64 * w as f64).round().max(2.0) as u32),
-            None => self.render_text(w, h),
+            _ if let Some(s) = self.sticker => {
+                s.render(wide as f32, self.turn, self.flip, self.color, self.outline)
+            }
+            Some(p) => render_image(p, wide.round().max(2.0) as u32),
+            None => self.render_text(w, h, letters),
         };
         let o = self.opacity.clamp(0.0, 1.0);
         if o < 1.0 {
@@ -223,14 +409,10 @@ impl Title {
         band
     }
 
-    fn render_text(&self, w: u32, h: u32) -> Band {
+    fn render_text(&self, w: u32, h: u32, letters: Option<usize>) -> Band {
         let px = self.font_px(w, h);
         let font = self.font.font();
-        let text = if self.uppercase {
-            crate::subtitles::style::uppercase(&self.text, crate::subtitles::Language::Auto)
-        } else {
-            self.text.clone()
-        };
+        let text = self.shown_text();
         let lines: Vec<Vec<(String, bool)>> = text.lines().map(segments).collect();
         let lines = if lines.is_empty() {
             vec![Vec::new()]
@@ -257,6 +439,7 @@ impl Title {
         let mut fill = vec![0f32; bw * bh];
         let mut hi = vec![0f32; bw * bh];
         let asc = ascent(&font, px);
+        let mut left = letters.unwrap_or(usize::MAX);
         for (i, (segs, lw)) in lines.iter().zip(&widths).enumerate() {
             let mut x = match self.align {
                 Align::Left => pad,
@@ -266,7 +449,9 @@ impl Title {
             let baseline = pad + i as f32 * line_h + asc;
             for (s, marked) in segs {
                 let target = if *marked { &mut hi } else { &mut fill };
-                crate::subtitles::render::draw_text(&font, px, s, x, baseline, target, bw, bh);
+                let part: String = s.chars().take(left).collect();
+                left -= part.chars().count();
+                crate::subtitles::render::draw_text(&font, px, &part, x, baseline, target, bw, bh);
                 x += text_width(&font, px, s);
             }
         }
@@ -283,24 +468,13 @@ impl Title {
         let mut rgba = compose(&fill, &hi, bw, bh, px, colors);
         if self.boxed {
             // Rounded box under the text.
-            let r = (px * 0.3).min(bh as f32 / 2.0);
-            for y in 0..bh {
-                for x in 0..bw {
-                    let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-                    let dx = (r - fx).max(fx - (bw as f32 - r)).max(0.0);
-                    let dy = (r - fy).max(fy - (bh as f32 - r)).max(0.0);
-                    let cov = (r - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
-                    let i = (y * bw + x) * 4;
-                    let mut dst = [0f32; 4];
-                    over(&mut dst, self.box_color, cov);
-                    let top = [rgba[i], rgba[i + 1], rgba[i + 2], 255];
-                    over(&mut dst, top, rgba[i + 3] as f32 / 255.0);
-                    rgba[i] = dst[0].round() as u8;
-                    rgba[i + 1] = dst[1].round() as u8;
-                    rgba[i + 2] = dst[2].round() as u8;
-                    rgba[i + 3] = (dst[3] * 255.0).round() as u8;
-                }
-            }
+            let all = RoundBox {
+                x: (0.0, bw as f32),
+                y: (0.0, bh as f32),
+                radius: px * 0.3,
+                color: self.box_color,
+            };
+            put_under(&mut rgba, bw, &all);
         }
         Band {
             width: bw as u32,
@@ -309,8 +483,8 @@ impl Title {
         }
     }
 
-    /// The filter that lays this title (ffmpeg input `input`, a single RGBA
-    /// frame of `img` size) over `[base]` into `[out]` for a `w`x`h` video.
+    /// The filter that lays this title (ffmpeg input `input`, from
+    /// [`prepare`]: a frame of `img` size, or one per [`Title::reveal`] step) over `[base]` into `[out]` for a `w`x`h` video.
     pub fn overlay_filter(
         &self,
         input: usize,
@@ -322,17 +496,34 @@ impl Title {
         let (s, e) = (self.start, self.end);
         let a = self.anim_len();
         let ease_in = format!("(1-pow(1-clip((t-{})/{},0,1),2))", num(s), num(a));
-        let mut g = format!(
-            "[{input}:v]loop=loop=-1:size=1,setpts=N/{}/TB,trim=end={},format=rgba",
-            num(fps),
-            num(e)
-        );
-        if self.animation != Animation::None {
-            g.push_str(&format!(
-                ",fade=t=in:st={}:d={a_}:alpha=1,fade=t=out:st={}:d={a_}:alpha=1",
+        let reveal = self.reveal();
+        // A fine time base: the input's own (1/25) would make a 30 fps
+        // animation repeat frames.
+        let mut g = if let Some((_, step)) = &reveal {
+            // Each step at its time; the last one stays.
+            format!(
+                "[{input}:v]settb=1/90000,setpts='({}+N*{})/TB',fps={}:start_time=0:round=up,\
+                 tpad=stop=-1:stop_mode=clone,trim=end={},format=rgba",
                 num(s),
+                num(*step),
+                num(fps),
+                num(e)
+            )
+        } else {
+            format!(
+                "[{input}:v]loop=loop=-1:size=1,settb=1/90000,setpts=N/{}/TB,trim=end={},format=rgba",
+                num(fps),
+                num(e)
+            )
+        };
+        if self.animation != Animation::None {
+            if reveal.is_none() {
+                g.push_str(&format!(",fade=t=in:st={}:d={}:alpha=1", num(s), num(a)));
+            }
+            g.push_str(&format!(
+                ",fade=t=out:st={}:d={}:alpha=1",
                 num(e - a),
-                a_ = num(a)
+                num(a)
             ));
         }
         // Keyframes: times are from the title's start; this stream's (and
@@ -345,8 +536,14 @@ impl Title {
             ));
         }
         let var = format!("(t-{})", num(s));
-        let pop = (self.animation == Animation::Pop)
-            .then(|| format!("({POP_FROM}+{}*{ease_in})", num(1.0 - POP_FROM)));
+        let pop = match self.animation {
+            Animation::Pop => Some(format!("({POP_FROM}+{}*{ease_in})", num(1.0 - POP_FROM))),
+            Animation::Bounce => {
+                let p = format!("clip((t-{})/{},0,1)", num(s), num(self.bounce_len()));
+                Some(format!("(1-exp(-6*{p})*cos(10*{p}))"))
+            }
+            _ => None,
+        };
         let keyed = k
             .scale
             .is_animated()
@@ -375,8 +572,18 @@ impl Title {
         } else {
             String::new()
         };
+        let (dx, dy) = if self.animation == Animation::Shake {
+            let k = format!("floor((t-{})*{SHAKE_HZ})", num(s));
+            let far = num(SHAKE * h as f64);
+            (
+                format!("+{far}*sin({k}*7.3)"),
+                format!("+{far}*sin({k}*4.1+1)"),
+            )
+        } else {
+            (String::new(), dy)
+        };
         g.push_str(&format!(
-            "[t{input}];[{base}][t{input}]overlay=x='{cx}-w/2':y='{cy}-h/2{dy}':\
+            "[t{input}];[{base}][t{input}]overlay=x='{cx}-w/2{dx}':y='{cy}-h/2{dy}':\
              enable='between(t,{},{})':eof_action=pass:format=auto[{out}]",
             num(s),
             num(e)
@@ -565,31 +772,101 @@ fn render_image(path: &std::path::Path, width: u32) -> Band {
     }
 }
 
-/// A title rendered to a raw RGBA file for the export.
+/// A title rendered to a file for the export: raw RGBA, or a lossless video
+/// with a frame per step of a text that appears bit by bit.
 pub struct Prepared {
     pub path: PathBuf,
     pub width: u32,
     pub height: u32,
+    /// Holds a frame per step (a video) rather than one raw frame.
+    pub steps: bool,
+}
+
+impl Prepared {
+    /// The ffmpeg input arguments that read it.
+    pub fn input_args(&self) -> Vec<String> {
+        let mut a: Vec<String> = Vec::new();
+        if !self.steps {
+            a.extend(["-f", "rawvideo", "-pix_fmt", "rgba", "-video_size"].map(String::from));
+            a.push(format!("{}x{}", self.width, self.height));
+        }
+        a.extend(["-i".into(), self.path.to_string_lossy().into_owned()]);
+        a
+    }
+}
+
+/// Writes one frame per entry of `steps` to `out`, streamed so a long text
+/// at 4K never sits in memory or on disk uncompressed.
+fn write_steps(
+    title: &Title,
+    steps: &[usize],
+    (w, h): (u32, u32),
+    size: (u32, u32),
+    out: &std::path::Path,
+) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut child = crate::util::command("ffmpeg")
+        .args([
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+        ])
+        .args(["-video_size", &format!("{}x{}", size.0, size.1)])
+        .args(["-framerate", "25", "-i", "pipe:0"])
+        .args(["-c:v", "qtrle", "-pix_fmt", "argb", "-f", "mov"])
+        .arg(out)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    let mut pipe = child.stdin.take().expect("piped");
+    let written = steps
+        .iter()
+        .try_for_each(|&n| pipe.write_all(&title.render_part(w, h, Some(n)).rgba));
+    drop(pipe);
+    let status = child.wait()?;
+    written?;
+    if !status.success() {
+        return Err(std::io::Error::other("couldn't write the text's steps"));
+    }
+    Ok(())
 }
 
 /// Renders `title` and writes it to a temp file (named by content, so
 /// unchanged titles are reused across exports).
 pub fn prepare(title: &Title, w: u32, h: u32) -> std::io::Result<Prepared> {
     let band = title.render(w, h);
-    let hash = Sha256::digest(&band.rgba);
+    let reveal = title.reveal().map(|(steps, _)| steps);
+    let mut hash = Sha256::new();
+    hash.update(&band.rgba);
+    for n in reveal.iter().flatten() {
+        hash.update(n.to_le_bytes());
+    }
+    let hash = hash.finalize();
     let name: String = hash[..12].iter().map(|b| format!("{b:02x}")).collect();
     let dir = std::env::temp_dir().join("editify-titles");
     std::fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("{name}-{}x{}.rgba", band.width, band.height));
+    let ext = if reveal.is_some() { "mov" } else { "rgba" };
+    let path = dir.join(format!("{name}-{}x{}.{ext}", band.width, band.height));
     if !path.is_file() {
         let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, &band.rgba)?;
+        match &reveal {
+            Some(steps) => {
+                write_steps(title, steps, (w, h), (band.width, band.height), &tmp)?;
+            }
+            None => std::fs::write(&tmp, &band.rgba)?,
+        }
         std::fs::rename(&tmp, &path)?;
     }
     Ok(Prepared {
         path,
         width: band.width,
         height: band.height,
+        steps: reveal.is_some(),
     })
 }
 
@@ -642,6 +919,156 @@ mod tests {
     }
 
     #[test]
+    fn text_appears_by_letters_or_words() {
+        let t = Title {
+            text: "Bu *çok* iyi\nson".into(),
+            animation: Animation::Typewriter,
+            start: 1.0,
+            end: 6.0,
+            ..Title::default()
+        };
+        // Spaces are passed over, asterisks and line breaks don't count.
+        let (steps, step) = t.reveal().unwrap();
+        assert_eq!(steps, [1, 2, 4, 5, 6, 8, 9, 10, 11, 12, 13]);
+        assert_eq!(step, LETTER);
+        assert_eq!(t.letters_at(1.0), Some(1));
+        assert_eq!(t.letters_at(5.0), None);
+        let words = Title {
+            animation: Animation::Words,
+            ..t.clone()
+        };
+        assert_eq!(words.reveal().unwrap().0, [2, 6, 10, 13]);
+        // A short time is enough for all of it; long texts take fewer steps.
+        let long = Title {
+            text: "kelime ".repeat(100),
+            end: 3.0,
+            ..t.clone()
+        };
+        let (steps, step) = long.reveal().unwrap();
+        assert!(steps.len() <= MAX_STEPS + 1);
+        assert_eq!(steps.last(), Some(&699));
+        assert!(step * steps.len() as f64 <= 2.0 * REVEAL_PART + 1e-9);
+        // Every step is as big as the whole and only adds ink.
+        let whole = t.render(640, 360);
+        let ink = |b: &Band| b.rgba.iter().skip(3).step_by(4).filter(|a| **a > 0).count();
+        let mut last = 0;
+        for n in t.reveal().unwrap().0 {
+            let b = t.render_part(640, 360, Some(n));
+            assert_eq!((b.width, b.height), (whole.width, whole.height));
+            assert!(ink(&b) > last);
+            last = ink(&b);
+        }
+        assert_eq!(t.render_part(640, 360, Some(13)).rgba, whole.rgba);
+        assert!(Title::default().reveal().is_none());
+    }
+
+    #[test]
+    fn bounce_overshoots_and_settles_and_shake_stays_small() {
+        let t = Title {
+            animation: Animation::Bounce,
+            ..Title::default()
+        };
+        let scale = |at: f64| t.look_at(at).1;
+        assert!(scale(0.0) < 0.01);
+        assert!((0..70).any(|i| scale(i as f64 / 100.0) > 1.1));
+        assert!((scale(1.0) - 1.0).abs() < 0.01);
+        let t = Title {
+            animation: Animation::Shake,
+            ..Title::default()
+        };
+        let all: Vec<_> = (0..30).map(|i| t.shake_at(i as f64 / 10.0)).collect();
+        assert!(all.iter().all(|(x, y)| x.abs() < 0.01 && y.abs() < 0.01));
+        assert!(all.iter().any(|(x, _)| x.abs() > 0.003));
+    }
+
+    /// Each animation's export shows what the preview does, moment by moment:
+    /// `cargo test -- --ignored animated_texts`.
+    #[test]
+    #[ignore]
+    fn animated_texts_export_like_the_preview() {
+        use crate::media::encoder;
+        use crate::media::export::build_args;
+        use crate::project::Project;
+        use crate::util::command;
+        let dir = std::env::temp_dir().join("editify_title_anim");
+        std::fs::create_dir_all(&dir).unwrap();
+        for animation in Animation::ALL {
+            let mut p = Project::default();
+            p.add_black(crate::project::black_frame().unwrap(), 4.0);
+            let t = Title {
+                text: "Bir iki üç".into(),
+                start: 1.0,
+                end: 3.5,
+                pos: (0.5, 0.5),
+                animation,
+                ..Title::default()
+            };
+            p.add_title(t.clone());
+            let (w, h, _) = crate::media::export::export_format(&p);
+            let out = dir.join(format!("{animation:?}.mp4"));
+            assert!(
+                command("ffmpeg")
+                    .args(build_args(&p, &out, encoder::detect().unwrap()))
+                    .stdout(std::process::Stdio::null())
+                    .status()
+                    .unwrap()
+                    .success(),
+                "{animation:?}"
+            );
+            let raw = command("ffmpeg")
+                .args(["-loglevel", "error", "-i"])
+                .arg(&out)
+                .args(["-vf", "scale=320:180", "-f", "rawvideo"])
+                .args(["-pix_fmt", "gray", "-"])
+                .output()
+                .unwrap()
+                .stdout;
+            let light = |at: f64| {
+                let n = 320 * 180;
+                let i = (at * 30.0).round() as usize * n;
+                raw[i..i + n]
+                    .iter()
+                    .map(|v| v.saturating_sub(17) as f64)
+                    .sum::<f64>()
+                    / n as f64
+            };
+            // How much light the preview puts there: ink x opacity x area.
+            let expected = |at: f64| {
+                if !t.visible_at(at) {
+                    return 0.0;
+                }
+                let b = t.render_part(w, h, t.letters_at(at));
+                let ink: f64 = b
+                    .rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|p| p[0] as f64 * 219.0 / 255.0 * p[3] as f64 / 255.0)
+                    .sum();
+                let (a, s, _) = t.look_at(at);
+                ink * a as f64 * (s * s) as f64 / (w * h) as f64
+            };
+            let full = expected(2.5);
+            let mut line = String::new();
+            // Between frames of the steps, not on their edges.
+            for at in [0.5, 1.1, 1.2, 1.3, 1.5, 1.8, 2.5, 3.3, 3.8] {
+                let (got, want) = (light(at), expected(at));
+                line += &format!(" {at}:{:.2}/{:.2}", got / full, want / full);
+                assert!(
+                    (got - want).abs() < full * 0.08,
+                    "{animation:?} at {at} s:{line}"
+                );
+            }
+            eprintln!("{animation:?}:{line}");
+            if animation == Animation::Fade {
+                // Every frame of the fade is a new one: no stutter.
+                let v: Vec<f64> = (31..42).map(|i| light(i as f64 / 30.0)).collect();
+                assert!(v.windows(2).all(|w| w[1] > w[0] + full * 0.02), "{v:?}");
+            }
+        }
+    }
+
+    #[test]
     fn renders_text_with_outline_or_box() {
         let t = Title {
             text: "Merhaba\nDünya ğüş".into(),
@@ -688,7 +1115,9 @@ mod tests {
             ..Title::default()
         };
         let f = t.overlay_filter(3, "b", "o", (1920, 1080, 30.0), (400, 120));
-        assert!(f.starts_with("[3:v]loop=loop=-1:size=1,setpts=N/30/TB,trim=end=5,format=rgba"));
+        assert!(f.starts_with(
+            "[3:v]loop=loop=-1:size=1,settb=1/90000,setpts=N/30/TB,trim=end=5,format=rgba"
+        ));
         assert!(f.contains("fade=t=in:st=2:d=0.4:alpha=1,fade=t=out:st=4.6:d=0.4:alpha=1"));
         assert!(f.contains("scale=w='max(2,round(400*(0.6+0.4*"));
         assert!(f.contains("[b][t3]overlay=x='960-w/2':y='270-h/2':enable='between(t,2,5)'"));

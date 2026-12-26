@@ -49,11 +49,13 @@ You don't need to install anything else. The first time you use automatic subtit
 - Auto-cut: removes long silences and filler sounds like "um", "uh" in one click (see below)
 - Photos: as timeline clips (adjustable length, slow zoom / pan); photo slideshows (see below)
 - Logos and watermarks: images, including transparent PNGs, placed over the video with size, opacity and timing (see below)
+- 22 ready-made stickers and a progress bar (see below)
 - Text overlays: titles or captions anywhere on the video, with 7 fonts, colour, box, highlighted words, alignment, animation, and 8 ready-made templates (see below)
 - Colour looks and adjustments: presets, brightness, contrast, saturation, warmth, vignette (see below)
 - Green / blue screen removal: replace the background with a colour, an image or a video (see below)
-- Transitions between clips: 18 kinds (crossfade; through black / white / grey; dissolve; pixelate; zoom; wipe / slide / soft wipe in 4 directions; circle; masks; clock wipe; curtains) (see below)
-- Video effects: blur, sharpen, RGB split, shake, pulse, film grain, VHS, pixelate, mirror, negative, echo trail; several per clip (see below)
+- Transitions between clips: 22 kinds (whip pan; spin; quick zoom; camera shake; glitch; crossfade; through black / white / grey; dissolve; pixelate; zoom; wipe / slide / soft wipe in 4 directions; circle; masks; clock wipe; curtains) (see below)
+- Video effects: blur, sharpen, RGB split, shake, pulse, film grain, VHS, pixelate, mirror, negative, echo trail, punch-in zoom, flash, glitch, glow, light leak, handheld camera, cinema bars, fisheye, triple screen; several per clip, on the whole clip or one moment (see below)
+- Sound effects: 16 built-in sounds (whoosh, pop, ding, impact, riser…) or your own files, added by hand or matched to the edit in one click (see below)
 - AI control: assistants like Claude or Cursor can edit through MCP, live in the window (see below)
 - Undo / redo (100 steps). A whole drag or slider move counts as one step.
 - Copy, cut, paste and duplicate clips, texts and PiPs (⌘C / ⌘X / ⌘V / ⌘D). A pasted clip goes after the clip under the playhead; a pasted text or PiP starts at the playhead. Settings and subtitles come along.
@@ -90,7 +92,7 @@ The **Captions** section in the left rail:
 1. Choose the language (English / Turkish / Detect automatically; English by default for new projects) and click **Create subtitles**: the whole project is transcribed. **Source** says where the speech is: **Automatic** uses the speech tracks if there are any (voiceovers and audio files added as speech), otherwise the clips' own sound; or pick **Speech tracks**, **The video's own sound** or **Both**. The line under it says what will be used. Old subtitles from the source not picked are removed (undoable), so music in the video doesn't turn into text. Speech is transcribed on your computer with the Whisper large-v3-turbo model; no audio is sent to any server.
 2. Words are split into short lines automatically (at most 5 words / 32 characters; a new line at sentence ends and pauses).
 3. Click a line to fix its text, ✕ to delete it, or its time to jump there. Edits can be undone too.
-4. **Style:** two effects, both off by default: **Colour the spoken word** (the word being spoken in the highlight colour, a little larger) and **Show words as they're spoken** (the line appears word by word; words keep their place, so nothing jumps). Text, highlight and outline colours; size; position (bottom/middle/top); UPPERCASE (with Turkish i/İ rules).
+4. **Style:** pick a **ready-made look** (Classic, Viral, Word box, One word, Karaoke, Clean bar, Yellow bar, Neon; the subtitles stay where they are) or set it yourself: **Spoken word** (same as the rest, coloured and a little larger, or on a coloured box), **At once** (how many words show at most, 1 to 6 or the whole line), **Background box**, and **Show words as they're spoken** (the line appears word by word; words keep their place, so nothing jumps). Text, highlight and outline colours; size; position (bottom/middle/top); UPPERCASE (with Turkish i/İ rules).
 5. Subtitles are burned into the exported video and look exactly like the preview. **Save SRT** also gives you a separate `.srt` file.
 
 If the model download is interrupted (lost connection or cancelled), the next try continues where it stopped; a dropped connection is retried automatically a few times.
@@ -117,7 +119,8 @@ Subtitles belong to their clip or speech track: trimming, speeding up or moving 
 - **Highlighted words:** put a word between asterisks (`this is *huge*`) and it's drawn in the highlight colour.
 - **Alignment** (left / centre / right) for multi-line texts, and **UPPERCASE** (with Turkish i/İ rules).
 - Position: Top / Middle / Bottom buttons, or **drag the text in the preview** wherever you want.
-- Animation: None, Fade, Grow, Slide. The text leaves the same way.
+- Animation: None, Fade, Grow, Slide, **Typewriter** (letter by letter), **Word by word**, **Bounce**, **Shake**. Texts fade out at the end.
+- Typewriter and word by word finish within the first 60% of the text's time, so there is time left to read it.
 - A purple lane above the timeline shows when each text is on screen; drag it to move the text in time.
 - With the Text section open, Delete removes the selected text. Texts are part of undo/redo and the project file.
 
@@ -141,7 +144,15 @@ Clip inspector (right) → **Colour**:
 The look and adjustments are combined into one colour table (3D LUT) and applied with a single filter; preview and export use the same table. On a green-screen clip the colour applies to the person, not the new background.
 
 ## Effects
-Clip inspector (right) → **Effects** → **+ Add effect**: Blur, Sharpen, RGB split, Shake, Pulse (zoom), Film grain, VHS, Pixelate, Mirror, Mirror (half), Negative, Echo trail. Each effect has a strength slider; a clip can have several, ↓ changes their order and ✕ removes one. Effects scale with the frame size, so the preview looks like the export (film grain and VHS are random every frame by nature).
+Clip inspector (right) → **Effects** → **+ Add effect**: Blur, Sharpen, RGB split, Shake, Pulse (zoom), Film grain, VHS, Pixelate, Mirror, Mirror (half), Negative, Echo trail, Punch-in zoom, Flash, Glitch, Glow, Light leak, Handheld camera, Cinema bars, Fisheye, Triple screen. Each effect has a strength slider; a clip can have several, ↓ changes their order and ✕ removes one. Effects scale with the frame size, so the preview looks like the export (film grain and VHS are random every frame by nature).
+
+**Set time** limits an effect to one moment: its start (from the clip's start) and length; **⏵|** moves it to the playhead. Punch-in zoom, Flash and Glitch are added at the playhead this way by themselves. Splitting a clip keeps its effects in time.
+
+## Sound effects
+**Audio** section → **Sound effects**: click a sound to add it at the playhead, right-click to only listen. Whoosh, Fast swish, Pop, Click, Ding, Success, Wrong answer, Impact, Bass drop, Riser, Reverse hit, Glitch, Camera shutter, Typing, Heartbeat, Record scratch. Editify generates them itself, so there is nothing to download or license.
+- **From a file…** adds your own sound.
+- **Add to match** puts a fitting sound on each transition (whoosh, swish, impact or glitch), a pop on each text (typing for a typewriter text) and fitting sounds on Punch-in, Flash and Glitch effects set to a moment. Places that already have a sound are skipped; it undoes in one step.
+- Sounds show on a yellow lane under the clips; drag one to move it, click it to set its start and volume, Delete removes it, ⌘C / ⌘V / ⌘D copy it. They stay at their second when clips change, like texts.
 
 ## Green / blue screen (background removal)
 Select a clip shot in front of a green or blue screen → Clip inspector (right) → **Remove background** → **Remove green / blue screen**. The screen colour is measured from the current frame automatically (real screens are never pure green; the measured colour keys much more cleanly).
@@ -160,6 +171,11 @@ Add photos (png, jpg, jpeg, webp, bmp) to the media like videos and drag them on
 - Transitions, colour looks, green screen, texts and subtitles work on photo clips too. Photos have no sound; add music.
 - Very large photos are scaled down to a working size first, so a 12 MP photo doesn't slow down the preview.
 
+## Stickers and progress bar
+**Text** section → **Stickers**: click one to add it at the playhead for 3 seconds. There are 22: arrows, ring, underline, check, cross, question and exclamation marks, heart, star, fire, lightning, burst, crown, bell, thumbs up, play button and five faces. Editify draws them itself, so they are sharp at any size and there is nothing to license.
+- Drag it in the preview to place it; set its **size**, **turn**, **mirror**, colour, outline and animation below the list. Keyframes work too.
+- **Progress bar:** a thin bar at the bottom or top edge that fills up as the video plays. Set its thickness and colours.
+
 ## Logos and watermarks
 **Text** section → **+ Logo / image** (or right-click an image in the media → **Add as logo / watermark**). By default the image appears in the top-right corner for the whole video.
 - **Width** (% of the frame width), **Opacity** (lower it for a watermark), **Corner** buttons (↖ ↗ ↙ ↘), or drag it in the preview.
@@ -169,7 +185,7 @@ Add photos (png, jpg, jpeg, webp, bmp) to the media like videos and drag them on
 ## Transitions
 Hover the point between two clips on the timeline and click **+**: a crossfade is added. Change its type and length (0.2–2 s) in the clip inspector's **Transition to next clip** section; **Apply to all cuts** puts the same transition between every pair of clips.
 
-Types: crossfade; fade through black / white / grey; dissolve; pixelate; zoom in; wipe, slide and soft wipe (these three in ← → ↑ ↓ directions); circle open / close; circle and box masks; clock wipe; horizontal and vertical curtains. The preview draws every transition with ffmpeg's own xfade formulas; a test compares every type with a real export.
+Types: crossfade; fade through black / white / grey; dissolve; pixelate; zoom in; wipe, slide and soft wipe (these three in ← → ↑ ↓ directions); circle open / close; circle and box masks; clock wipe; horizontal and vertical curtains; and for short, fast videos **whip pan** (← → ↑ ↓), **spin**, **quick zoom**, **camera shake** and **glitch** (0.3–0.6 s suits these best). The preview draws every transition with the export's own formulas; a test compares every type with a real export.
 
 A transition spreads evenly around the cut and **doesn't change the video's total length**: in the first half the outgoing clip keeps playing while the incoming one waits on its first frame; in the second half it's the other way round. So subtitle, text and music timing doesn't shift. The sound continues through the transition. With short clips the transition is shortened automatically.
 
@@ -212,6 +228,7 @@ The red **●** button in the toolbar above the timeline (or the **R** key, or *
 Add a song in the **Audio** section of the left rail (or drop an mp3/m4a/wav/flac/ogg file on the window). The music plays under the whole video and shows as a green lane on the timeline.
 
 - **Duck under speech:** when someone speaks the music gets quieter automatically and comes back in the pauses. The speech drives the music level; no manual adjustment needed. At 100% the music drops by ~20 dB during speech.
+- **Cut to the beat:** Editify finds the beats of the song and shows them as ticks on the music lane, with the BPM in the panel. **Cut to the beat** moves the ends of the clips so the cuts fall on beats: the nearest one, or one clip every 1, 2, 4 or 8 beats for a quick montage. While you trim, clip edges snap to beats (hold Alt to trim freely). Texts and sounds stay where they are, so do this before placing them.
 - **Volume**, where in the song to **start**, **fade in / fade out** lengths, and **loop** if the video is longer.
 
 The preview plays the same mix. Music settings can be undone and are saved with the project.
@@ -253,7 +270,7 @@ AI assistants can drive Editify through the [Model Context Protocol](https://mod
 
 **Safety:** the server listens on this computer only (127.0.0.1), needs the token, and refuses requests from web pages. While a dialog in Editify waits for your answer, edits are refused until you close it.
 
-**Tools** (61): an editing guide for the assistant (how the timeline works, a good workflow, recipes for common tasks and rules such as asking before discarding work); project state and jobs; app info (versions, encoders, settings, dialogs waiting for you); every accepted option with its label; reading a media file and pictures from footage before it's added; what plays at a given moment; an export size estimate and what would block an export; where the sound and the pauses are in a clip; changing Editify's settings; answering the "files not found" dialog; new / open / save, undo / redo; import media, add to the timeline as video, picture-in-picture, speech, music or logo; seek, play, pause, select; split, delete, duplicate, move, freeze frame, markers; every clip setting (trim, speed, speed ramp and volume keyframes, reverse, rotation, fades, audio enhancement, framing, colour grade, effects, transitions, green screen); texts (templates, every style field, keyframe animation); PiP, music and speech take settings, audio sync, voiceover recording; subtitles (create, edit, style, save as .srt); auto-cut; export settings, export and cancel; waiting for background jobs; and **render_frame**, which returns a picture of any moment exactly as the export would draw it, so the assistant can check its work.
+**Tools** (68): an editing guide for the assistant (how the timeline works, a good workflow, recipes for common tasks and rules such as asking before discarding work); project state and jobs; app info (versions, encoders, settings, dialogs waiting for you); every accepted option with its label; reading a media file and pictures from footage before it's added; what plays at a given moment; an export size estimate and what would block an export; where the sound and the pauses are in a clip; changing Editify's settings; answering the "files not found" dialog; new / open / save, undo / redo; import media, add to the timeline as video, picture-in-picture, speech, music or logo; seek, play, pause, select; split, delete, duplicate, move, freeze frame, markers; every clip setting (trim, speed, speed ramp and volume keyframes, reverse, rotation, fades, audio enhancement, framing, colour grade, effects, transitions, green screen); texts (templates, every style field, keyframe animation); PiP, music, sound effect and speech take settings, audio sync, voiceover recording; subtitles (create, edit, style, save as .srt); auto-cut; export settings, export and cancel; waiting for background jobs; and **render_frame**, which returns a picture of any moment exactly as the export would draw it, so the assistant can check its work.
 
 The guide, project, subtitles, jobs and app status are also offered as MCP **resources**, and three ready-made **prompts** are included: *Make a vertical short*, *Clean up a talking video* and *Review the edit*.
 
@@ -282,7 +299,7 @@ On Windows use Ctrl instead of ⌘.
 - With unsaved changes, your work is saved automatically **every 30 seconds**. The top bar shows "✓ autosaved: just now".
 - Projects saved before are written to their own file. You can turn this off with **Project → Autosave**; the setting is remembered.
 - Projects not saved yet (or every project, with autosave off) are written to a recovery file in the app's data folder. If Editify crashes, the power goes out, or it's closed from the Dock, the next launch asks **"Unsaved work found → Restore / Delete"**. Restored work counts as unsaved until you save it.
-- Quitting after saving, or choosing "Don't save", deletes the recovery file.
+- Quitting after saving, or choosing "Don't save", deletes the recovery file. Each open window has its own, so two windows never touch each other's; if several were lost, choosing Delete moves on to the next, and the rest are offered at the next launch.
 
 ## Moved files
 If a project opens and some of its files can't be found (moved or deleted), a **Files not found** dialog opens: **Locate…** each file, or **Search a folder…** to find files with the same names in a folder (and its subfolders) automatically, then **Apply**. The project reopens with the files found; save it to write the new paths into the file. Files with the same name next to the project file are found automatically anyway.
@@ -340,7 +357,10 @@ src/
   media/sync.rs      lining a separate speech recording up with the clips' sound
   pip.rs             picture-in-picture: shape mask, border, placement, sound
   voiceover.rs       voiceover takes: mixing, ducking the video's sound
+  sfx.rs             sound effects: the built-in sounds (generated), mixing, matching to the edit
   titles.rs          texts and logos: model, drawing, animation, templates, export filter
+  stickers.rs        the ready-made stickers, drawn from shapes
+  progress_bar.rs    the bar that fills up as the video plays
   fonts.rs           bundled fonts (OFL), bold weights for variable fonts
   captions.rs        subtitle and auto-cut jobs (in the background), preview layer, SRT
   autocut.rs         auto-cut: sound islands, filler detection, cut plan
@@ -364,6 +384,7 @@ src/
   media/effects.rs   video effects (ffmpeg filters scaled to the frame)
   media/grade.rs     colour looks and adjustments (3D LUT), vignette
   media/chroma.rs    green/blue screen: key filters, new background, screen colour detection
+  media/beats.rs     finds the beats of the music (onsets, tempo, dynamic programming)
   media/transition.rs  transitions (a port of xfade's blending formulas)
   media/recorder.rs  microphone recording (WAV)
   ui/                top bar + preview, left rail + section panels, timeline + toolbar, inspector, icons, theme

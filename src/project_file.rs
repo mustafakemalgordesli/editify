@@ -22,9 +22,143 @@ use crate::subtitles::style::CaptionStyle;
 use crate::titles::Title;
 
 pub const EXTENSION: &str = "editify";
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
+/// Written when nothing in the project needs version 4 (sound effects, and
+/// effects, transitions, stickers, the progress bar, text animations and subtitle looks added since 0.9.0), so older versions can open it.
+const VERSION_BEFORE_SFX: u32 = 3;
 
-#[derive(Serialize, Deserialize, Debug, PartialEq)]
+/// What a project file mentions but couldn't be loaded, because its media
+/// wasn't found. It isn't on the timeline, but every save writes it back in
+/// its place, so the edits return once the files do.
+#[derive(Clone, Debug, Default)]
+pub struct Missing {
+    clips: Vec<MissingClip>,
+    pips: Vec<MissingPip>,
+    voiceovers: Vec<crate::voiceover::Voiceover>,
+    sfx: Vec<crate::sfx::Sfx>,
+    /// Written only while the project has no other music.
+    music: Option<Music>,
+}
+
+#[derive(Clone, Debug)]
+struct MissingClip {
+    clip: FileClip,
+    /// Ids of the loaded clips after it, nearest first.
+    before: Vec<u64>,
+}
+
+#[derive(Clone, Debug)]
+struct MissingPip {
+    pip: FilePip,
+    /// Ids of the loaded PiPs on its track, and on the tracks above it.
+    beside: Vec<u64>,
+    below: Vec<u64>,
+}
+
+impl Missing {
+    /// Whether one of the missing items uses `path`.
+    pub fn uses(&self, path: &Path) -> bool {
+        self.clips.iter().any(|m| m.clip.path == path)
+            || self.pips.iter().any(|m| m.pip.clip.path == path)
+            || self.voiceovers.iter().any(|v| v.path == path)
+            || self.sfx.iter().any(|s| s.path == path)
+            || self.music.as_ref().is_some_and(|m| m.path == path)
+    }
+
+    /// The project's clips with the missing ones back in their places.
+    fn with_clips(&self, project: &Project) -> Vec<FileClip> {
+        // The nearest later clip that still exists marks the place; else the end.
+        let place = |m: &MissingClip| {
+            let at = m.before.iter().find_map(|id| project.index_of(*id));
+            at.unwrap_or(project.clips.len())
+        };
+        let mut out = Vec::new();
+        for i in 0..=project.clips.len() {
+            let here = self.clips.iter().filter(|m| place(m) == i);
+            out.extend(here.map(|m| m.clip.clone()));
+            out.extend(project.clips.get(i).map(stored_clip));
+        }
+        out
+    }
+
+    /// The project's PiPs plus the missing ones, on tracks that keep what
+    /// was drawn over what.
+    fn with_pips(&self, project: &Project) -> Vec<FilePip> {
+        let mut tracks: Vec<u32> = project.pips.iter().map(|p| p.track).collect();
+        let mut out: Vec<FilePip> = project.pips.iter().map(file_pip).collect();
+        let index = |id: &u64| project.pip_index(*id);
+        for m in &self.pips {
+            let beside = m.beside.iter().find_map(index).map(|i| tracks[i]);
+            let above = m.below.iter().filter_map(index).map(|i| tracks[i]).min();
+            let track = beside.or(above).unwrap_or_else(|| {
+                let top = tracks.iter().max().map_or(0, |t| t + 1);
+                top.min(MAX_TRACK)
+            });
+            if beside.is_none() && above.is_some() {
+                // A track of its own, under those it was drawn under.
+                for t in tracks.iter_mut().filter(|t| **t >= track) {
+                    *t += 1;
+                }
+            }
+            tracks.push(track);
+            out.push(m.pip.clone());
+        }
+        for (p, t) in out.iter_mut().zip(tracks) {
+            p.track = Some(t);
+        }
+        out
+    }
+}
+
+/// The stand-in while a green-screen background's file is missing.
+const NO_BACKGROUND: KeyBackground = KeyBackground::Color([20, 20, 24, 255]);
+
+/// A clip as written to disk: a background whose file is missing is kept,
+/// unless another one was chosen since.
+fn stored_clip(c: &crate::project::Clip) -> FileClip {
+    let mut fc = file_clip(c);
+    if let Some(k) = &mut fc.key
+        && k.background == NO_BACKGROUND
+        && let Some(b) = k.missing_background.take()
+    {
+        k.background = b;
+    }
+    fc
+}
+
+fn needed_version(project: &Project) -> u32 {
+    let clips = project
+        .clips
+        .iter()
+        .chain(project.pips.iter().map(|p| &p.clip));
+    let missing = &project.missing;
+    let mut missing_clips = missing
+        .clips
+        .iter()
+        .map(|m| &m.clip)
+        .chain(missing.pips.iter().map(|m| &m.pip.clip));
+    let new_text = |t: &Title| {
+        use crate::titles::Animation::*;
+        t.sticker.is_some() || matches!(t.animation, Typewriter | Words | Bounce | Shake)
+    };
+    let new_transition = |c: &crate::project::Clip| c.transition.kind.is_since_0_9();
+    if project.sfx.is_empty()
+        && missing.sfx.is_empty()
+        && !missing_clips
+            .any(|c| c.transition.kind.is_since_0_9() || c.effects.iter().any(|e| e.is_since_0_9()))
+        && project.progress.is_off()
+        && !project.clips.iter().any(new_transition)
+        && !project.titles.iter().any(new_text)
+        && !project.caption_style.is_since_0_9()
+        && !clips.flat_map(|c| &c.effects).any(|e| e.is_since_0_9())
+    {
+        VERSION_BEFORE_SFX
+    } else {
+        VERSION
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 struct FileClip {
     path: PathBuf,
     in_s: f64,
@@ -69,7 +203,7 @@ fn is_still(t: &crate::keyframes::Track) -> bool {
 }
 
 /// A picture-in-picture as stored: the clip's edits plus placement.
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug)]
 struct FilePip {
     clip: FileClip,
     /// Overlay track; files from before tracks have none (see [`open`]).
@@ -176,18 +310,7 @@ fn apply_clip_edits(c: &mut crate::project::Clip, fc: FileClip) {
     };
     c.fade_in = fade(fc.fade_in);
     c.fade_out = fade(fc.fade_out);
-    c.effects = fc
-        .effects
-        .iter()
-        .map(|e| crate::media::effects::Effect {
-            amount: if e.amount.is_finite() {
-                e.amount.clamp(0.0, 1.0)
-            } else {
-                0.5
-            },
-            ..*e
-        })
-        .collect();
+    c.effects = fc.effects.iter().map(|e| e.sanitized()).collect();
     c.transition.duration = c
         .transition
         .duration
@@ -222,7 +345,7 @@ fn apply_pip_edits(p: &mut crate::pip::Pip, fp: FilePip) {
     c.muted = fp.clip.muted;
     c.rotation = Rotation::from_degrees(fp.clip.rotation);
     c.grade = fp.clip.grade;
-    c.effects = fp.clip.effects;
+    c.effects = fp.clip.effects.iter().map(|e| e.sanitized()).collect();
     let (fx, fy) = fp.clip.framing;
     if fx.is_finite() && fy.is_finite() {
         c.framing = (fx.clamp(-1.0, 1.0), fy.clamp(-1.0, 1.0));
@@ -250,7 +373,7 @@ fn apply_pip_edits(p: &mut crate::pip::Pip, fp: FilePip) {
 pub(crate) fn sanitize_title(t: &mut Title) {
     t.start = t.start.max(0.0);
     t.end = t.end.max(t.start + crate::titles::MIN_LEN);
-    let max_size = if t.image.is_some() { 1.0 } else { 0.3 };
+    let max_size = if t.is_picture() { 1.0 } else { 0.3 };
     t.size = if t.size.is_finite() {
         t.size.clamp(0.02, max_size)
     } else {
@@ -262,6 +385,11 @@ pub(crate) fn sanitize_title(t: &mut Title) {
         1.0
     };
     t.pos = (t.pos.0.clamp(0.0, 1.0), t.pos.1.clamp(0.0, 1.0));
+    t.turn = if t.turn.is_finite() {
+        t.turn.clamp(-360.0, 360.0)
+    } else {
+        0.0
+    };
     t.anim = t.anim.sanitized();
 }
 
@@ -306,6 +434,10 @@ pub(crate) fn patch_clip(c: &mut crate::project::Clip, patch: &serde_json::Value
     crate::util::merge_json(&mut v, patch);
     let mut fc: FileClip = serde_json::from_value(v).context("invalid clip fields")?;
     fc.path = c.path.clone();
+    // Not part of the JSON.
+    if let (Some(new), Some(old)) = (&mut fc.key, &c.key) {
+        new.missing_background = old.missing_background.clone();
+    }
     apply_clip_edits(c, fc);
     Ok(())
 }
@@ -358,8 +490,15 @@ struct ProjectFile {
     voiceovers: Vec<crate::voiceover::Voiceover>,
     #[serde(default)]
     voiceover_duck: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sound_effects: Vec<crate::sfx::Sfx>,
     #[serde(default, skip_serializing_if = "is_zero_f32")]
     dim: f32,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::progress_bar::ProgressBar::is_off"
+    )]
+    progress_bar: crate::progress_bar::ProgressBar,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pips: Vec<FilePip>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -384,22 +523,24 @@ fn edge_off(f: &crate::edge_fade::EdgeFade) -> bool {
 fn to_json(project: &Project, autosave_of: Option<&Path>) -> Result<String> {
     let file = ProjectFile {
         autosave_of: autosave_of.map(Path::to_path_buf),
-        version: VERSION,
-        clips: project.clips.iter().map(file_clip).collect(),
+        version: needed_version(project),
+        clips: project.missing.with_clips(project),
         caption_style: project.caption_style.clone(),
         format: project.format,
         fill: project.fill,
-        music: project.music.clone(),
+        music: project.music.clone().or(project.missing.music.clone()),
         titles: project.titles.clone(),
         export: project.export,
         media: project.media.clone(),
-        voiceovers: project.voiceovers.clone(),
+        voiceovers: [&project.voiceovers[..], &project.missing.voiceovers].concat(),
         voiceover_duck: project.voiceover_duck,
+        sound_effects: [&project.sfx[..], &project.missing.sfx].concat(),
         dim: project.dim_amount(),
+        progress_bar: project.progress,
         markers: project.markers.clone(),
         opening: project.opening,
         closing: project.closing,
-        pips: project.pips.iter().map(file_pip).collect(),
+        pips: project.missing.with_pips(project),
     };
     Ok(serde_json::to_string_pretty(&file)?)
 }
@@ -423,7 +564,8 @@ pub fn save_with(project: &Project, path: &Path, autosave_of: Option<&Path>) -> 
     Ok(())
 }
 
-/// A project loaded from disk, plus clips that could not be restored.
+/// A project loaded from disk. Items whose media is missing are kept in
+/// [`Project::missing`].
 pub struct Loaded {
     pub project: Project,
     /// Media that couldn't be found, as stored in the file.
@@ -449,16 +591,21 @@ fn from_json(
     probe: impl Fn(&Path) -> Result<MediaInfo>,
     probe_music: impl Fn(&Path) -> Result<f64>,
 ) -> Result<Loaded> {
-    let file: ProjectFile = serde_json::from_str(json).context(l(
-        "Proje dosyası okunamadı",
-        "Couldn't read the project file",
-    ))?;
-    if file.version > VERSION {
+    let unreadable = || l("Proje dosyası okunamadı", "Couldn't read the project file");
+    // The version comes first: a newer file may hold values this version
+    // can't read at all.
+    #[derive(Deserialize)]
+    struct Header {
+        version: u32,
+    }
+    let header: Header = serde_json::from_str(json).with_context(unreadable)?;
+    if header.version > VERSION {
         bail!(t!(
             "Bu proje Editify'ın daha yeni bir sürümüyle kaydedilmiş",
             "This project was saved by a newer version of Editify"
         ));
     }
+    let file: ProjectFile = serde_json::from_str(json).with_context(unreadable)?;
     let mut project = Project::default();
     project.caption_style = file.caption_style;
     project.format = file.format;
@@ -474,17 +621,13 @@ fn from_json(
     };
     let mut missing: Vec<PathBuf> = Vec::new();
     for fc in file.clips {
-        let name = fc.path.clone();
-        let Some(path) = find(&fc.path) else {
-            missing.push(name);
+        let Some((path, info)) = find(&fc.path).and_then(|p| probe(&p).ok().map(|i| (p, i))) else {
+            missing.push(fc.path.clone());
+            project.missing.clips.push(MissingClip {
+                clip: fc,
+                before: Vec::new(),
+            });
             continue;
-        };
-        let info = match probe(&path) {
-            Ok(i) => i,
-            Err(_) => {
-                missing.push(name);
-                continue;
-            }
         };
         // The key's background image/video is looked up like the clips.
         let mut key = fc.key;
@@ -495,11 +638,16 @@ fn from_json(
                 Some(found) => *p = found,
                 None => {
                     missing.push(p.clone());
-                    k.background = KeyBackground::Color([20, 20, 24, 255]);
+                    k.missing_background = Some(k.background.clone());
+                    k.background = NO_BACKGROUND;
                 }
             }
         }
         project.add_with(path, info, |c| apply_clip_edits(c, FileClip { key, ..fc }));
+        let id = project.clips.last().expect("just added").id;
+        for m in &mut project.missing.clips {
+            m.before.push(id);
+        }
     }
     // Media-area files are found like clips; missing ones stay listed (shown as missing).
     project.media = file
@@ -507,13 +655,19 @@ fn from_json(
         .into_iter()
         .map(|p| find(&p).unwrap_or(p))
         .collect();
-    // PiPs: the media is found like clips; missing ones are reported and dropped.
+    // PiPs: the media is found like clips.
+    let mut stored_tracks: Vec<(u64, u32)> = Vec::new();
     for fp in file.pips {
         let name = fp.clip.path.clone();
         let has_track = fp.track.is_some();
         let Some((path, info)) = find(&fp.clip.path).and_then(|p| probe(&p).ok().map(|i| (p, i)))
         else {
             missing.push(name);
+            project.missing.pips.push(MissingPip {
+                pip: fp,
+                beside: Vec::new(),
+                below: Vec::new(),
+            });
             continue;
         };
         if !(fp.start.is_finite() && fp.size.is_finite()) {
@@ -534,10 +688,20 @@ fn from_json(
                 .max()
                 .unwrap_or(0);
         }
+        stored_tracks.push((id, pip.track));
         project.pips.push(pip);
     }
+    for m in &mut project.missing.pips {
+        let Some(track) = m.pip.track else { continue };
+        let ids = |keep: &dyn Fn(u32) -> bool| {
+            let on = stored_tracks.iter().filter(|(_, t)| keep(*t));
+            on.map(|(id, _)| *id).collect()
+        };
+        m.beside = ids(&|t| t == track);
+        m.below = ids(&|t| t > track);
+    }
     project.settle_pips();
-    // Takes are found like clips; a missing recording is reported and dropped.
+    // Takes are found like clips.
     for mut v in file.voiceovers {
         match find(&v.path) {
             Some(p) if v.start.is_finite() && v.duration.is_finite() && v.duration > 0.0 => {
@@ -545,8 +709,29 @@ fn from_json(
                 sanitize_voiceover(&mut v);
                 project.add_voiceover(v);
             }
-            _ => missing.push(v.path.clone()),
+            Some(_) => {} // damaged times
+            None => {
+                missing.push(v.path.clone());
+                project.missing.voiceovers.push(v);
+            }
         }
+    }
+    for mut s in file.sound_effects {
+        if !(s.start.is_finite() && s.duration.is_finite()) {
+            continue;
+        }
+        if s.sound.is_none() {
+            match find(&s.path) {
+                Some(p) => s.path = p,
+                None => {
+                    missing.push(s.path.clone());
+                    project.missing.sfx.push(s);
+                    continue;
+                }
+            }
+        }
+        s.sanitize();
+        project.add_sfx(s);
     }
     project.markers = file
         .markers
@@ -561,6 +746,8 @@ fn from_json(
         from.sanitize();
         *to = from;
     }
+    project.progress = file.progress_bar;
+    project.progress.sanitize();
     project.dim = if file.dim.is_finite() {
         file.dim.clamp(0.0, Project::MAX_DIM)
     } else {
@@ -594,7 +781,10 @@ fn from_json(
                 m.offset = m.offset.clamp(0.0, d);
                 project.music = Some(m);
             }
-            _ => missing.push(m.path.clone()),
+            _ => {
+                missing.push(m.path.clone());
+                project.missing.music = Some(m);
+            }
         }
     }
     Ok(Loaded {
@@ -688,6 +878,246 @@ mod tests {
     }
 
     #[test]
+    fn only_projects_using_new_features_need_a_new_editify() {
+        use crate::media::effects::{Effect, EffectKind};
+        let mut p = Project::default();
+        p.add_black("/x.png".into(), 4.0);
+        p.clips[0].effects = vec![Effect::new(EffectKind::Blur)];
+        assert_eq!(needed_version(&p), 3);
+        p.clips[0].effects = vec![Effect::new(EffectKind::Glow)];
+        assert_eq!(needed_version(&p), 4);
+        p.clips[0].effects = vec![Effect {
+            len: 1.0,
+            ..Effect::new(EffectKind::Blur)
+        }];
+        assert_eq!(needed_version(&p), 4);
+        p.clips[0].effects.clear();
+        p.add_title(Title::default());
+        assert_eq!(needed_version(&p), 3);
+        p.titles[0].animation = crate::titles::Animation::Bounce;
+        assert_eq!(needed_version(&p), 4);
+        p.titles.clear();
+        p.clips[0].transition.kind = transition::TransitionKind::Whip;
+        assert_eq!(needed_version(&p), 4);
+        p.clips[0].transition.kind = transition::TransitionKind::Fade;
+        p.caption_style.words_shown = 3;
+        assert_eq!(needed_version(&p), 4);
+        p.caption_style.words_shown = 0;
+        assert_eq!(needed_version(&p), 3);
+        p.progress.on = true;
+        assert_eq!(needed_version(&p), 4);
+        p.progress.on = false;
+        p.add_sfx(crate::sfx::Sfx::built_in(crate::sfx::Sound::Pop, 1.0));
+        assert_eq!(needed_version(&p), 4);
+    }
+
+    #[test]
+    fn stickers_and_the_progress_bar_are_saved() {
+        let dir = std::env::temp_dir().join("editify_sticker_file");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut p = Project::default();
+        p.add_title(Title {
+            turn: -45.0,
+            flip: true,
+            ..Title::sticker(crate::stickers::Sticker::Fire, true)
+        });
+        assert_eq!(needed_version(&p), 4);
+        p.progress.on = true;
+        p.progress.top = true;
+        let file = dir.join("p.editify");
+        save(&p, &file).unwrap();
+        let back = open(&file).unwrap().project;
+        assert_eq!(back.progress, p.progress);
+        let (a, b) = (&back.titles[0], &p.titles[0]);
+        assert_eq!(
+            (a.sticker, a.turn, a.flip, a.size),
+            (b.sticker, b.turn, b.flip, b.size)
+        );
+        assert!(a.is_picture() && a.has_content());
+        // A plain text's part of the file is as before.
+        let plain = serde_json::to_string(&Title::default()).unwrap();
+        assert!(
+            !["sticker", "turn", "flip"]
+                .iter()
+                .any(|k| plain.contains(k))
+        );
+    }
+
+    /// Opens `json` with `gone` missing on disk.
+    fn load_without(json: &str, dir: &Path, gone: &[&str]) -> Loaded {
+        let hidden = |n: &str| dir.join(format!("{n}.away"));
+        for n in gone {
+            std::fs::rename(dir.join(n), hidden(n)).unwrap();
+        }
+        let l = from_json(
+            json,
+            dir,
+            &Default::default(),
+            |_| Ok(info(10.0)),
+            |_| Ok(60.0),
+        )
+        .unwrap();
+        for n in gone {
+            std::fs::rename(hidden(n), dir.join(n)).unwrap();
+        }
+        l
+    }
+
+    fn names(p: &Project) -> Vec<String> {
+        p.clips.iter().map(|c| c.name()).collect()
+    }
+
+    /// Four clips a-d, plus one of everything else that holds a file.
+    fn full_project(dir: &Path) -> Project {
+        let file = |n: &str| {
+            std::fs::write(dir.join(n), b"x").unwrap();
+            dir.join(n)
+        };
+        let mut p = Project::default();
+        for n in ["a.mp4", "b.mp4", "c.mp4", "d.mp4"] {
+            p.add(file(n), info(10.0));
+        }
+        p.clips[1].speed = 2.0;
+        p.clips[1].in_s = 3.0;
+        p.clips[0].key = Some(ChromaKey {
+            background: KeyBackground::Image(file("beach.png")),
+            ..Default::default()
+        });
+        p.add_pip(file("under.mp4"), info(5.0), 1.0);
+        p.add_pip(file("over.mp4"), info(5.0), 2.0);
+        p.add_voiceover(crate::voiceover::Voiceover {
+            path: file("take.wav"),
+            start: 1.25,
+            duration: 3.5,
+            ..Default::default()
+        });
+        p.add_sfx(crate::sfx::Sfx {
+            sound: None,
+            path: file("boom.wav"),
+            ..crate::sfx::Sfx::built_in(crate::sfx::Sound::Pop, 1.0)
+        });
+        p.add_title(Title::image(file("logo.png"), 0.0, 4.0));
+        p.music = Some(Music {
+            path: file("song.mp3"),
+            duration: 60.0,
+            volume_db: -9.0,
+            ..Default::default()
+        });
+        p
+    }
+
+    const ALL_BUT_A: [&str; 10] = [
+        "b.mp4",
+        "c.mp4",
+        "d.mp4",
+        "beach.png",
+        "under.mp4",
+        "over.mp4",
+        "take.wav",
+        "boom.wav",
+        "logo.png",
+        "song.mp3",
+    ];
+
+    #[test]
+    fn saving_without_the_media_loses_nothing() {
+        let dir = temp_dir("missing_all");
+        let json = to_json(&full_project(&dir), None).unwrap();
+        let l = load_without(&json, &dir, &ALL_BUT_A);
+        assert_eq!(l.missing.len(), ALL_BUT_A.len());
+        assert_eq!(names(&l.project), ["a.mp4"]);
+        assert!(l.project.uses(&dir.join("take.wav")));
+        // Nothing was edited, so the file comes out the same, however often
+        // it's saved while the files are away.
+        let again = to_json(&l.project, None).unwrap();
+        assert_eq!(again, json);
+        let l = load_without(&again, &dir, &ALL_BUT_A);
+        assert_eq!(to_json(&l.project, None).unwrap(), json);
+        // With every file gone too.
+        let mut all = ALL_BUT_A.to_vec();
+        all.push("a.mp4");
+        let l = load_without(&json, &dir, &all);
+        assert!(l.project.clips.is_empty());
+        assert_eq!(to_json(&l.project, None).unwrap(), json);
+    }
+
+    #[test]
+    fn missing_items_return_to_their_places_after_edits() {
+        let dir = temp_dir("missing_edit");
+        let json = to_json(&full_project(&dir), None).unwrap();
+        let mut p = load_without(&json, &dir, &["b.mp4", "beach.png", "under.mp4"]).project;
+        assert_eq!(names(&p), ["a.mp4", "c.mp4", "d.mp4"]);
+        // Split the clip before the gap, delete the one after it, and patch
+        // the clip whose background is missing.
+        assert!(p.split_at(4.0));
+        let c = p.clips.iter().position(|c| c.name() == "c.mp4").unwrap();
+        p.remove(c);
+        patch_clip(&mut p.clips[0], &serde_json::json!({"muted": true})).unwrap();
+        let back = load_without(&to_json(&p, None).unwrap(), &dir, &[]);
+        assert!(back.missing.is_empty());
+        let q = back.project;
+        assert_eq!(names(&q), ["a.mp4", "a.mp4", "b.mp4", "d.mp4"]);
+        assert_eq!((q.clips[2].speed, q.clips[2].in_s), (2.0, 3.0));
+        for c in &q.clips[..2] {
+            let k = c.key.as_ref().unwrap();
+            assert_eq!(k.background, KeyBackground::Image(dir.join("beach.png")));
+        }
+        // Still drawn under the other PiP.
+        let order: Vec<_> = q.pips.iter().map(|p| (p.clip.name(), p.track)).collect();
+        assert_eq!(order, [("under.mp4".into(), 0), ("over.mp4".into(), 1)]);
+    }
+
+    #[test]
+    fn replaced_or_removed_missing_media_stays_away() {
+        let dir = temp_dir("missing_drop");
+        let json = to_json(&full_project(&dir), None).unwrap();
+        // New music and a new background win over the missing ones.
+        let mut p = load_without(&json, &dir, &["song.mp3", "beach.png"]).project;
+        let music = Music {
+            path: dir.join("take.wav"),
+            duration: 5.0,
+            ..Default::default()
+        };
+        p.music = Some(music);
+        let green = KeyBackground::Color([0, 255, 0, 255]);
+        p.clips[0].key.as_mut().unwrap().background = green.clone();
+        let q = load_without(&to_json(&p, None).unwrap(), &dir, &[]).project;
+        assert_eq!(q.music.unwrap().path, dir.join("take.wav"));
+        assert_eq!(q.clips[0].key.as_ref().unwrap().background, green);
+        // Removed on purpose: not saved any more.
+        let mut l = load_without(&json, &dir, &ALL_BUT_A);
+        l.project.forget_missing(&l.missing);
+        let q = load_without(&to_json(&l.project, None).unwrap(), &dir, &[]).project;
+        assert_eq!(names(&q), ["a.mp4"]);
+        assert!(q.pips.is_empty() && q.voiceovers.is_empty() && q.sfx.is_empty());
+        assert!(q.titles.is_empty() && q.music.is_none());
+    }
+
+    #[test]
+    fn a_newer_file_says_so_even_with_unknown_values() {
+        let mut p = Project::default();
+        p.add_black("/x.png".into(), 4.0);
+        let json = to_json(&p, None).unwrap();
+        let newer = json
+            .replace("\"version\": 3", "\"version\": 99")
+            .replace("\"motion\": \"None\"", "\"motion\": \"FromTheFuture\"");
+        assert!(newer.contains("99") && newer.contains("FromTheFuture"));
+        let open = |j: &str| {
+            let none = Default::default();
+            let r = from_json(j, Path::new("."), &none, |_| Ok(info(1.0)), |_| Ok(1.0));
+            format!("{:#}", r.err().unwrap())
+        };
+        let e = open(&newer);
+        assert!(
+            e.contains("newer version") || e.contains("daha yeni"),
+            "{e}"
+        );
+        // The same value in a file of this version is still an error.
+        let e = open(&newer.replace("99", "3"));
+        assert!(e.contains("FromTheFuture"), "{e}");
+    }
+
+    #[test]
     fn patches_change_only_named_fields_and_stay_in_range() {
         let mut p = Project::default();
         p.add(PathBuf::from("/media/a.mp4"), info(10.0));
@@ -774,6 +1204,7 @@ mod tests {
             ..Default::default()
         });
         p.voiceover_duck = 0.4;
+        p.add_sfx(crate::sfx::Sfx::built_in(crate::sfx::Sound::Ding, 2.5));
         p.markers = vec![1.5, 4.0];
         let pid = p.add_pip(media.clone(), info(10.0), 1.5);
         {
@@ -801,8 +1232,10 @@ mod tests {
         let bg = dir.join("beach.png");
         std::fs::write(&bg, b"x").unwrap();
         p.clips[0].effects = vec![crate::media::effects::Effect {
-            kind: crate::media::effects::EffectKind::Vhs,
             amount: 0.8,
+            start: 1.0,
+            len: 0.5,
+            ..crate::media::effects::Effect::new(crate::media::effects::EffectKind::Vhs)
         }];
         p.clips[0].grade = Grade {
             preset: Preset::Cinematic,
@@ -885,6 +1318,12 @@ mod tests {
         );
         assert_eq!(c.effects[0].kind, crate::media::effects::EffectKind::Vhs);
         assert_eq!(c.effects[0].amount, 0.8);
+        assert_eq!((c.effects[0].start, c.effects[0].len), (1.0, 0.5));
+        let s = &loaded.project.sfx;
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].sound, Some(crate::sfx::Sound::Ding));
+        assert_eq!((s[0].start, s[0].volume_db), (2.5, -6.0));
+        assert!(s[0].id > 0);
         assert_eq!(c.grade.preset, Preset::Cinematic);
         assert_eq!(
             (c.grade.amount, c.grade.warmth, c.grade.vignette),

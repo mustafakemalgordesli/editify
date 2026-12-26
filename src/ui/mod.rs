@@ -1,3 +1,4 @@
+mod effects_ui;
 pub mod icons;
 mod inspector;
 mod keyframe_ui;
@@ -8,6 +9,7 @@ mod pip_panel;
 mod preview;
 mod projects;
 mod rail;
+mod sfx_panel;
 mod subtitles_panel;
 pub mod theme;
 pub mod timeline;

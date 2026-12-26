@@ -19,6 +19,8 @@ Cmd/Ctrl+Z in the window).
   (`clip.framing` picks which part shows), while the main clip's sound plays on.
 - There is one **music** track; it plays under everything. While a speech take plays,
   clip sound and music get quieter (`voiceover_duck` in `set_project_settings`).
+- **Sound effects** (whoosh, pop, ding, riser…) sit at timeline times too, over all other
+  sound. They don't move when clips change, so add them after the cut is settled.
 - Times are in seconds. Timeline times count from the start of the video. A clip's
   `in_s`/`out_s` are times in its source file. Keyframe times (`t`) count from the
   start of the item they belong to.
@@ -52,7 +54,8 @@ Cmd/Ctrl+Z in the window).
 - **Remove pauses and filler words:** `auto_cut`, then `wait_for_jobs`. It needs the
   speech model (see `get_app_info`), which downloads once.
 - **Subtitles:** `generate_captions`, then `wait_for_jobs`. Fix the words with
-  `edit_caption` and change the look with `update_caption_style`. They are burned into
+  `edit_caption` and change the look with `update_caption_style` (its `template` applies a
+  ready-made look; for short vertical videos use one that shows 1-4 words at a time). They are burned into
   the export; `export_srt` writes a separate file and `import_srt` loads a
   ready-made .srt/.vtt instead of transcribing.
 - **Subtitles from your script:** `generate_captions`, `wait_for_jobs`, then
@@ -68,6 +71,17 @@ Cmd/Ctrl+Z in the window).
   loudness_lufs -14 (two-pass loudnorm) and crf (e.g. 20; lower is better quality).
 - **Colour:** `update_clip` with `grade` (preset and sliders), then `apply_grade_to_all`
   to use the same look on every clip.
+- **Montage on the beat:** add the clips and the music, then `cut_to_beat` (`every` 2 or 4
+  for a quick montage, 0 to only nudge the cuts). `get_beats` gives the beat times for texts,
+  `Flash` or `PunchIn`. Clips where someone speaks may get cut off: check them.
+- **Punchy short-form edit:** `update_clip` with effects at a moment, e.g.
+  `{"kind": "PunchIn", "amount": 0.4, "start": 2.1, "len": 1.2}` on a key word, `Flash` on a
+  beat, `Glitch` before a reveal (`start` counts from the clip's start). Then
+  `add_matching_sounds`, or `add_sound_effect` for single sounds. Don't overdo it: one
+  accent every few seconds.
+- **Stickers and progress bar:** `add_title` with `sticker` (e.g. `Arrow` with `turn` to
+  point at something, `Ring` around it, `Fire`, `Laugh`) and `fields.pos`. A bar that fills
+  up as the video plays: `set_project_settings` with progress_bar {"on": true}.
 - **Green screen:** `detect_chroma_key` picks the key colour, and `set_key_background`
   chooses what shows behind it.
 - **Speed:** `update_clip` with `speed`, or `apply_speed_ramp` for a ready-made ramp.

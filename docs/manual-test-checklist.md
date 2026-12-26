@@ -55,7 +55,7 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 - [ ] Turkish characters (ğ, ş, ı, İ, ö, ü, ç) are right when the language is Turkish; the subtitle shows in the preview with the coloured word highlight.
 - [ ] Click a line to fix its text; change the style (colour, size, position).
 
-- [ ] Style: with both boxes off, the whole line shows plainly. "Colour the spoken word": the current word is coloured. "Show words as they're spoken": words appear one by one without the line shifting. The export looks the same as the preview.
+- [ ] Style: with Spoken word on "Same", the whole line shows plainly. "Coloured": the current word is coloured. "Boxed": it sits on a coloured box. "Show words as they're spoken": words appear one by one without the line shifting. The export looks the same as the preview.
 - [ ] Separate speech: add a video that has only music, then a speech recording (m4a/wav) → choose "Speech / narration". "Create subtitles" (Source: Automatic) makes subtitles from the speech only; the video's music gets none. The lines show under "Speech track lines" and can be edited.
 - [ ] An audio file added as music → Audio tab → "This is speech, not music": it moves to the orange lane, and "Create subtitles" uses it.
 
@@ -113,6 +113,9 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 - [ ] Save with Ctrl/⌘+S, close, reopen: everything is in place.
 - [ ] Make a change and close the window → the "Unsaved changes" prompt appears. Ctrl/⌘+Q shows it too.
 - [ ] Make a change, wait 30 s, force-quit the app from Task Manager / Activity Monitor → on reopening, "Restore" is offered and the work comes back.
+- [ ] Open two windows, change something in both, wait 30 s, force-quit one and open a new window: only the lost window's work is offered; the other window keeps working and saving.
+- [ ] Quit (Ctrl/⌘+Q) during an export: it asks first; "Stop and quit" leaves no partial file.
+- [ ] Windows: a project with more than 100 clips plays and exports.
 
 ## 16. AI control (MCP)
 - [ ] Project → AI control (MCP)… → turn it on: the top bar shows "● AI"; the window shows the address and setup lines. Turning it off removes "● AI".
@@ -121,3 +124,15 @@ As test material use **a talking video shot on a phone** (on an iPhone, leave HD
 - [ ] Ask for a picture of a moment (render_frame): it matches the preview.
 - [ ] Ask it to export: the export progress window appears and the file plays.
 - [ ] Minimise Editify and ask for a change: it still happens (visible when you bring the window back).
+
+## Sound effects and timed effects (0.9.0)
+- [ ] Audio → Sound effects: right-click plays each sound; click adds it at the playhead. All 16 sound right, none is harsh or too loud next to speech.
+- [ ] Dragging a sound on the yellow lane, ⌘D, Delete and ⌘Z work; the sound plays at its place in the preview and the export.
+- [ ] Add to match with a transition, a text and a Flash: three sounds appear, a second click adds none.
+- [ ] Add Punch-in zoom with the playhead in mid-clip: it shows only there; ⏵| moves it; splitting the clip inside it doesn't restart it.
+- [ ] Text animations Typewriter, Word by word, Bounce and Shake play smoothly in the preview and look the same in the export.
+- [ ] Subtitles: each ready-made look applies with one click, keeps the position, is undone with ⌘Z, and looks the same in the export.
+- [ ] Transitions Whip pan, Spin, Quick zoom, Camera shake and Glitch play smoothly in the preview and look the same in the export.
+- [ ] Add a song with a clear beat: its BPM and beat ticks appear; Cut to the beat moves the cuts onto the ticks, ⌘Z undoes it; clip edges snap to ticks while trimming (Alt: free).
+- [ ] Stickers: a click adds one at the playhead; drag, turn, mirror and recolour it; the progress bar fills to the end; both look the same in the export.
+- [ ] Drag a text in the preview, then move the playhead: no keyframe appears by itself.
